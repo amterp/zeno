@@ -1,4 +1,4 @@
-//! `zeno pane describe`, `get`, `call` and `next-event`: using a pane by what its type declares
+//! `zeno pane describe`, `get`, `items`, `call` and `next-event`: using a pane by what its type declares
 //! (`docs/pane-types.md`, section 8). Each asks the daemon, so none needs a window.
 
 use std::collections::BTreeMap;
@@ -46,6 +46,30 @@ pub enum Task {
 
         /// The field; omit for every one
         field: Option<String>,
+    },
+
+    /// Print the items of a list in a pane that draws rows, each as one line of JSON
+    ///
+    /// They are those that the list's filter leaves, on the screen or not. When there are more, the
+    /// last line says how to read on. With --json, `items` holds them, and `matching` and `total`
+    /// say how many there are with the filter and without it.
+    Items {
+        /// The pane
+        #[arg(value_name = "REF", value_parser = reference)]
+        pane: String,
+
+        /// The list; omit when the pane has one
+        list: Option<String>,
+
+        /// The position of the first item to print, counted from 1
+        #[arg(long, value_name = "N", default_value_t = 1,
+              value_parser = clap::value_parser!(u64).range(1..))]
+        from: u64,
+
+        /// How many to print, 512 at most
+        #[arg(long, value_name = "N", default_value_t = 100,
+              value_parser = clap::value_parser!(u32).range(1..=512))]
+        limit: u32,
     },
 
     /// Run a method that a pane's type declares, and print what it returns
@@ -99,6 +123,7 @@ impl Task {
         match self {
             Task::Describe { .. } => "`zeno pane describe`",
             Task::Get { .. } => "`zeno pane get`",
+            Task::Items { .. } => "`zeno pane items`",
             Task::Call { .. } => "`zeno pane call`",
             Task::NextEvent { .. } => "`zeno pane next-event`",
         }
@@ -136,6 +161,18 @@ pub(crate) fn run(
                 message_json("zeno.api.PaneFields", &held).to_string()
             } else {
                 legible(fields(held.fields, one), io::stdout().is_terminal())
+            })
+        }
+        Task::Items { pane, list, from, limit } => {
+            let asked = api::ListPaneItems { pane: pane_id(&known, &pane)?, list, from, limit };
+            let Detail::PaneItems(page) = ask(&mut stream, pane_request::Request::Items(asked))?
+            else {
+                return Err(another_answer());
+            };
+            Ok(if json {
+                message_json("zeno.api.PaneItems", &page).to_string()
+            } else {
+                items(page)
             })
         }
         Task::Call { pane: named, method, args, operation } => {
@@ -382,6 +419,15 @@ fn legible(text: String, for_a_terminal: bool) -> String {
     text.split('\n').map(line).collect::<Vec<_>>().join("\n")
 }
 
+fn items(page: api::PaneItems) -> String {
+    let next = page.from + page.items.len() as u64;
+    let left = (page.matching + 1).saturating_sub(next);
+    let items = page.items.into_iter().map(|item| json_line(&Value::from(item)));
+    let more = (left > 0).then(|| format!("{left} more follow. Read on with --from {next}."));
+    let loading = page.loading.then(|| "The list is still loading.".to_string());
+    items.chain(more).chain(loading).collect::<Vec<_>>().join("\n")
+}
+
 /// The value alone when one field was asked for, else a line for each.
 fn fields(held: Option<api::Value>, one: bool) -> String {
     let Some(Value::Object(held)) = held.map(Value::from) else { return String::new() };
@@ -392,13 +438,27 @@ fn fields(held: Option<api::Value>, one: bool) -> String {
     lines.collect::<Vec<_>>().join("\n")
 }
 
+/// JSON on one line that a terminal can show: with the control characters escaped that JSON lets
+/// through as they are.
+fn json_line(value: &Value) -> String {
+    let mut line = String::new();
+    for character in value.to_string().chars() {
+        if character.is_control() {
+            let _ = write!(line, "\\u{:04x}", u32::from(character));
+        } else {
+            line.push(character);
+        }
+    }
+    line
+}
+
 /// A value on one line: a text as it is where that is one line, and JSON otherwise.
 fn shown(value: &Value) -> String {
     match value {
         Value::String(text) if !text.is_empty() && !text.chars().any(char::is_control) => {
             text.clone()
         }
-        value => printable(&value.to_string()),
+        value => json_line(value),
     }
 }
 
@@ -411,7 +471,7 @@ fn happened(news: &api::PaneNews) -> String {
         What::Field(field) => format!("{}  field  {}", news.revision, printable(field)),
         What::Event(event) => {
             let value = event.value.clone().map_or(Value::Null, Value::from);
-            let value = printable(&value.to_string());
+            let value = json_line(&value);
             format!("{}  event  {}  {value}", news.revision, printable(&event.name))
         }
     }
@@ -434,6 +494,21 @@ mod tests {
         assert_eq!(fields(of(&json!({ "note": "one\ntwo" })), true), "one\ntwo");
         assert_eq!(fields(of(&json!({ "count": 3 })), true), "3");
         assert_eq!(fields(of(&json!({})), true), "");
+    }
+
+    #[test]
+    fn an_item_with_a_control_character_is_still_json() {
+        let item = json!({ "name": "a\u{1b}\u{7f}\u{9b}2J" });
+        let page = api::PaneItems {
+            items: vec![of(&item).unwrap()],
+            from: 1,
+            matching: 1,
+            total: 1,
+            ..Default::default()
+        };
+        let line = items(page);
+        assert!(!line.contains(char::is_control), "{line:?}");
+        assert_eq!(serde_json::from_str::<Value>(&line).unwrap(), item);
     }
 
     #[test]

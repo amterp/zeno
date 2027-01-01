@@ -29,7 +29,7 @@ pub(super) struct Spawns {
 struct State {
     jobs: HashMap<ProcessId, Job>,
     /// The programs on other machines, which count toward the same limit.
-    elsewhere: HashMap<ProcessId, (PluginIdentity, Program)>,
+    elsewhere: HashMap<ProcessId, Elsewhere>,
     max_spawns: u32,
 }
 
@@ -113,8 +113,10 @@ impl Spawns {
         let mut state = poison::lock(&self.state, "plugin.spawn");
         state.has_room(plugin)?;
         let run = Run::of_state(id.state());
+        let awaits_start = request.await_start;
         let program = work.spawn(&run, directory, request, self.ready(id))?;
-        state.elsewhere.insert(id, (plugin.clone(), program));
+        let elsewhere = Elsewhere { plugin: plugin.clone(), program, awaits_start };
+        state.elsewhere.insert(id, elsewhere);
         Ok(())
     }
 
@@ -131,8 +133,8 @@ impl Spawns {
         if let Some(job) = state.jobs.get(&id) {
             job.cancel();
         }
-        if let Some((_, program)) = state.elsewhere.get(&id) {
-            program.stop();
+        if let Some(elsewhere) = state.elsewhere.get(&id) {
+            elsewhere.program.stop();
         }
     }
 
@@ -142,10 +144,12 @@ impl Spawns {
 
     pub(super) fn take(&self, id: ProcessId) -> Vec<ProcessEvent> {
         let mut state = poison::lock(&self.state, "plugin.spawn");
-        let reported = match (state.jobs.get(&id), state.elsewhere.get(&id)) {
-            (Some(job), _) => job.reports.take(),
-            (None, Some((_, program))) => program.take(),
-            (None, None) => return Vec::new(),
+        let reported = if let Some(job) = state.jobs.get(&id) {
+            job.reports.take()
+        } else if let Some(elsewhere) = state.elsewhere.get_mut(&id) {
+            elsewhere.take()
+        } else {
+            return Vec::new();
         };
         let Reported { start, batches, exit } = reported;
         let mut events = Vec::with_capacity(3);
@@ -168,10 +172,37 @@ impl Spawns {
     }
 }
 
+/// A program on another machine.
+struct Elsewhere {
+    plugin: PluginIdentity,
+    program: Program,
+    /// Somebody waits to hear whether it started, and has not heard yet.
+    awaits_start: bool,
+}
+
+impl Elsewhere {
+    /// What the program has reported. One whose machine was lost may end without a word of its
+    /// start.
+    fn take(&mut self) -> Reported {
+        let mut reported = self.program.take();
+        if self.awaits_start {
+            let exit = reported.exit.as_ref();
+            reported.start = reported.start.or_else(|| exit.map(|exit| Err(never_started(exit))));
+        }
+        self.awaits_start &= reported.start.is_none();
+        reported
+    }
+}
+
+/// A program that surely never ran says so itself, so this one may have.
+fn never_started(exit: &SpawnExit) -> IoFailure {
+    IoFailure { error: exit.error.clone(), ..IoFailure::new("unknown") }
+}
+
 impl State {
     /// Whether `plugin` may start another program.
     fn has_room(&self, plugin: &PluginIdentity) -> Result<(), IoFailure> {
-        let elsewhere = self.elsewhere.values().filter(|(owner, _)| owner == plugin).count();
+        let elsewhere = self.elsewhere.values().filter(|each| &each.plugin == plugin).count();
         let (active, stopping) = self.jobs.values().filter(|job| &job.plugin == plugin).fold(
             (elsewhere, 0),
             |(active, stopping), job| {
@@ -368,5 +399,17 @@ mod tests {
         }
         let expected = (1..=LINES).map(|line| line.to_string().into_bytes());
         assert!(lines.iter().cloned().eq(expected), "{} lines came", lines.len());
+    }
+
+    #[test]
+    fn a_program_that_ended_without_a_word_of_its_start_may_have_run() {
+        let away = SpawnExit {
+            reason: Some("unreachable"),
+            error: Some("The machine was away.".to_string()),
+            ..SpawnExit::default()
+        };
+        let failure = never_started(&away);
+        assert_eq!(failure.reason, "unknown");
+        assert_eq!(failure.error.as_deref(), Some("The machine was away."));
     }
 }

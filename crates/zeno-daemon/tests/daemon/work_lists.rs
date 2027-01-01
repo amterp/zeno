@@ -211,6 +211,28 @@ fn a_list_is_read_again_when_it_is_told_to() {
     assert_eq!(each(&shown, "text"), ["one", "two"]);
 }
 
+/// The keys of a log's lines go on meaning the same when it was only out of the way for a while.
+#[test]
+fn a_log_that_comes_back_after_several_looks_has_the_lines_it_had() {
+    let mut machines = Machines::start();
+    let (log, aside) = (machines.file("log"), machines.file("aside"));
+    fs::write(&log, "one\n").unwrap();
+    let far = machines.far_machine.clone();
+    let near = &mut machines.near;
+    let list = near.list(&far, &log, &lines());
+    let first = near.items(list, json!({ "count": 9 }));
+    fs::rename(&log, &aside).unwrap();
+    for count in [8, 7] {
+        near.tell("list_reload", list, json!({}));
+        near.tell("list_ask", list, json!({ "count": count }));
+        near.shows(list, |shown| shown["state"] == "failed" && shown["count"] == count);
+    }
+    fs::rename(&aside, &log).unwrap();
+    near.tell("list_reload", list, json!({}));
+    let back = near.shows(list, |shown| shown["state"] == "ready");
+    assert_eq!((&back["items"], &back["generation"]), (&first["items"], &first["generation"]));
+}
+
 #[test]
 fn a_page_beside_the_screen_leaves_the_screen_alone() {
     let mut machines = Machines::start();
@@ -349,4 +371,70 @@ fn only_so_many_lists_are_kept_for_one_daemon() {
     }
     let refused = near.list(&far, &directory, &json!({ "run": 3 }));
     assert_eq!(near.shows(refused, |_| true)["reason"], "cancelled");
+}
+
+/// Nobody tells these lists to read again.
+#[test]
+fn lists_of_this_machine_keep_up_while_they_are_on_screen() {
+    let mut machines = Machines::start();
+    let (directory, log) = (machines.file("listed"), machines.file("log"));
+    fs::create_dir(&directory).unwrap();
+    fs::write(directory.join("a"), "").unwrap();
+    fs::write(&log, "one\n").unwrap();
+    let here = machines.near_machine.clone();
+    let near = &mut machines.near;
+    let entries = near.list(&here, &directory, &json!({}));
+    near.items(entries, json!({ "count": 9 }));
+    let text = near.list(&here, &log, &json!({ "lines": true, "follow": true }));
+    let first = near.items(text, json!({ "count": 9 }));
+
+    fs::write(directory.join("b"), "").unwrap();
+    near.shows(entries, |shown| each(shown, "name") == ["a", "b"]);
+    fs::write(directory.join("a"), "four").unwrap();
+    near.shows(entries, |shown| shown["items"][0]["file"]["size_bytes"] == 4);
+    fs::remove_file(directory.join("a")).unwrap();
+    near.shows(entries, |shown| each(shown, "name") == ["b"]);
+
+    OpenOptions::new().append(true).open(&log).unwrap().write_all(b"two\n").unwrap();
+    let grown = near.shows(text, |shown| shown["total"] == 2 && shown["state"] == "ready");
+    assert_eq!(grown["generation"], first["generation"]);
+    fs::remove_file(&log).unwrap();
+    near.shows(text, |shown| shown["state"] == "failed");
+    fs::write(&log, "other\n").unwrap();
+    let other = near.shows(text, |shown| shown["state"] == "ready");
+    assert_eq!(each(&other, "text"), ["other"]);
+    assert_ne!(other["generation"], first["generation"]);
+}
+
+/// A list that waits to be told has the same time to notice something, and does not.
+#[test]
+fn a_list_that_nobody_sees_or_that_follows_nothing_is_left_alone() {
+    let mut machines = Machines::start();
+    let (directory, log) = (machines.file("listed"), machines.file("log"));
+    fs::create_dir(&directory).unwrap();
+    fs::write(&log, "one\n").unwrap();
+    let (here, far) = (machines.near_machine.clone(), machines.far_machine.clone());
+    let near = &mut machines.near;
+    let follow = json!({ "lines": true, "follow": true });
+    let hidden = near.list(&here, &directory, &json!({}));
+    let still = [near.list(&here, &log, &lines()), near.list(&far, &log, &follow)];
+    let seen = near.list(&here, &directory, &json!({}));
+    for list in [hidden, still[0], still[1], seen] {
+        near.items(list, json!({ "count": 9 }));
+    }
+    near.tell("list_on_screen", hidden, json!({ "is_on_screen": false }));
+    fs::write(&log, "one\ntwo\n").unwrap();
+    for name in ["a", "b", "c"] {
+        fs::write(directory.join(name), "").unwrap();
+        loop {
+            let shown = near.answer();
+            assert_eq!(shown["id"], seen, "another list showed something: {shown}");
+            if each(&shown, "name").contains(&&json!(name)) {
+                break;
+            }
+        }
+    }
+    near.tell("list_on_screen", seen, json!({ "is_on_screen": false }));
+    near.tell("list_on_screen", hidden, json!({ "is_on_screen": true }));
+    near.shows(hidden, |shown| each(shown, "name") == ["a", "b", "c"]);
 }

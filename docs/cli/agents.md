@@ -330,6 +330,12 @@ from an earlier key can end it before the last key has drawn. Send one key per c
 must land before the next.
 Read the pane after moving a selection to check where it landed.
 
+In a pane whose type draws rows, such as a file browser, the type itself says what became of the
+send, so nothing is read back. Its text goes to the input or the filter that has the keys. Where
+nothing takes text, exit 1 says so, and neither the text nor a key or Return sent with it does
+anything: press the keys of a list with `--key j`. Exit 4 says that the type is still busy with
+earlier input and has yet to come to this.
+
 Whether Return submits is the receiving harness's to decide, and exit 0 says the daemon took the
 text and the keys rather than that the agent heard them. Where that matters, ask:
 

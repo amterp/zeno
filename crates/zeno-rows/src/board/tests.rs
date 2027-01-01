@@ -71,6 +71,22 @@ fn screen(board: &mut Board, fields: &JsonMap) -> Vec<String> {
 }
 
 #[test]
+fn a_list_with_no_row_to_draw_in_keeps_its_place() {
+    let mut fields = JsonMap::new();
+    let list = selecting("text", &lines(9));
+    let title = || Piece::Line(Row::plain("title"));
+    let mut board = board(vec![title(), Piece::List(list)], &mut fields);
+    press(&mut board, "down", &mut fields);
+    board.resize(Size { rows: 1, ..SIZE });
+    board.settle(&mut fields);
+    press(&mut board, "down", &mut fields);
+    assert_eq!(fields["selected"], 3);
+    board.resize(SIZE);
+    board.settle(&mut fields);
+    assert_eq!(screen(&mut board, &fields), ["title", ">line 3", "line 4", "line 5"]);
+}
+
+#[test]
 fn a_list_and_its_field_follow_each_other() {
     let mut fields = JsonMap::new();
     let mut board = board(vec![Piece::List(selecting("text", &lines(9)))], &mut fields);

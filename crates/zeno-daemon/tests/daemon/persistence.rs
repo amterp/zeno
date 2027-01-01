@@ -573,7 +573,12 @@ fn a_name_a_client_took_while_restoring_is_kept_in_a_copy_of_the_file() {
     };
     assert!(first.restoring, "{TABS} tabs take longer than one answer to bring back");
     let taken = format!("p{}", TABS - 1);
-    let made = make(&mut control, create(&taken, in_new_tab("tx")));
+    // Zeno's own type, since one of a plugin has to wait until the plugins have loaded.
+    let terminal = Some("terminal".to_string());
+    let made = make(
+        &mut control,
+        pane_request::Create { r#type: terminal, ..create(&taken, in_new_tab("tx")) },
+    );
 
     let events = events_until_from(&mut control, made.events, "the restore to end", |events| {
         restored(events).is_some()

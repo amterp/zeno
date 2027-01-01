@@ -8,14 +8,14 @@ use proto::Outcome;
 use proto::input_event::{self, Input as Event};
 use proto::pane_request::{self, Create};
 use proto::session_request;
-use zeno_harness::{Input, LUA_TERMINAL, TEST_TYPES, write_script};
+use zeno_harness::{Input, LUA_TERMINAL, TEST_TYPES, until_some, write_script};
 
 use crate::persistence::{record, state_file, stop, until_restored, until_saved};
 use crate::reopen::{close, reopened};
 use crate::support::*;
 
 pub(crate) const TYPES: (&str, &str) = (TEST_TYPES, "1");
-const FAULT: &str = "ZENO_DAEMON_HANDOFF_FAULT";
+pub(crate) const FAULT: &str = "ZENO_DAEMON_HANDOFF_FAULT";
 
 pub(crate) fn row(name: &str, placement: proto::Placement, text: &str) -> Create {
     Create {
@@ -33,7 +33,7 @@ fn refusal(control: &mut Control, create: Create) -> String {
 fn until_drawn(control: &mut Control, name: &str, shown: &str) {
     until_text(control, name, shown);
     let title = shown.split(',').next().unwrap();
-    let titled = |control: &mut Control| record(&snapshot(control), name).title == title;
+    let titled = |control: &mut Control| record(&snapshot(control), name).type_title == title;
     until("the pane's title", || titled(control), ());
 }
 
@@ -247,6 +247,7 @@ fn a_pane_whose_type_is_gone_says_so_and_keeps_what_it_saved() {
     let mut control = daemon.connect();
     until_restored(&mut control, 1);
     until_text(&mut control, "rows", "No plugin provides the pane type test.row.");
+    assert_eq!(record(&snapshot(&mut control), "rows").type_title, "hello");
     make(&mut control, create("p1", in_new_tab("t2")));
     until_saved(&daemon, "\"p1\"");
     stop(&mut daemon, &mut control);
@@ -423,6 +424,12 @@ impl Listening {
         make(&mut control, made);
         until_text(&mut control, "keys", "ready");
         Listening { control, input: Input::connect(daemon.socket_path()), heard }
+    }
+
+    /// Speaks to the daemon that serves now.
+    pub(crate) fn reconnect(&mut self, daemon: &Daemon) {
+        self.control = daemon.connect();
+        self.input = Input::connect(daemon.socket_path());
     }
 
     pub(crate) fn take(&mut self, chord: &str) {
@@ -607,8 +614,7 @@ fn another_daemon_taking_over_a_shell_keeps_its_types_keys_and_program() {
 
     let replaced = daemon.replace(None);
     assert_eq!(replaced.outcome(), Outcome::Done, "{replaced:?}");
-    pane.control = daemon.connect();
-    pane.input = Input::connect(daemon.socket_path());
+    pane.reconnect(&daemon);
     until_says(&mut pane.control, None);
     assert_eq!(keys_of(&mut pane.control), [COUNT, FAIL, HANG]);
     pane.take(COUNT);
@@ -638,8 +644,7 @@ fn a_types_key_pressed_during_a_handoff_is_told_once() {
         let answer = daemon.finish_replacing(replacing);
         assert_eq!(answer.outcome(), outcome, "{faults}: {}", answer.reason);
 
-        pane.control = daemon.connect();
-        pane.input = Input::connect(daemon.socket_path());
+        pane.reconnect(&daemon);
         pane.until_says("pressed 1, opened 2", false);
         pane.take(COUNT);
         pane.until_says("pressed 2, opened 2", false);
@@ -698,7 +703,12 @@ fn a_types_key_is_not_told_twice_when_the_new_daemon_dies_after_it_starts() {
     assert_eq!(log.matches("daemon.type.failed").count(), 1, "{log}");
 }
 
-fn restart_type(control: &mut Control, name: &str, start_over: bool, outcome: Outcome) -> String {
+pub(crate) fn restart_type(
+    control: &mut Control,
+    name: &str,
+    start_over: bool,
+    outcome: Outcome,
+) -> String {
     let restart = pane_request::RestartType { pane: name.to_string(), start_over };
     expect(control, pane(pane_request::Request::RestartType(restart)), outcome).answer.reason
 }
@@ -772,21 +782,23 @@ fn a_type_with_nothing_to_start_is_refused_and_forgets_nothing() {
     daemon.restart();
     let mut control = daemon.connect();
     until_restored(&mut control, 2);
-    let why = restart_type(&mut control, "keys", true, Outcome::Refused);
+    let why = until_some("the plugins to have loaded", || {
+        let why = restart_type(&mut control, "keys", true, Outcome::Refused);
+        (!why.contains("still loading")).then_some(why)
+    });
     assert!(why.contains("No plugin provides"), "{why}");
     stop(&mut daemon, &mut control);
 
     daemon.set_environment(TYPES.0, Some(TYPES.1));
     daemon.restart();
-    pane.control = daemon.connect();
-    pane.input = Input::connect(daemon.socket_path());
+    pane.reconnect(&daemon);
     until_restored(&mut pane.control, 2);
     pane.take(COUNT);
     pane.until_says("pressed 2, opened 2", false);
 }
 
 /// Hands the daemon over to one started with `environment`, as `env` takes it.
-fn taken_over_with(daemon: &mut Daemon, environment: &str) -> proto::Answer {
+pub(crate) fn taken_over_with(daemon: &mut Daemon, environment: &str) -> proto::Answer {
     let program = daemon.root().join("next-daemon");
     let built = env!("CARGO_BIN_EXE_zeno-daemon");
     write_script(&program, &format!("exec env {environment} {built} \"$@\"\n"));

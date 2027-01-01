@@ -9,6 +9,9 @@ use crate::host::{
 };
 use crate::spawn_output::SpawnOutput;
 
+/// Where the files of other machines are kept, which this machine does not have.
+pub(super) const MACHINES: &str = "/machines";
+
 #[derive(Debug, Default)]
 pub(super) struct Files {
     entries: BTreeMap<PathBuf, Entry>,
@@ -128,6 +131,33 @@ impl Files {
             }
             None => None,
         })
+    }
+
+    /// What is in a directory, by name.
+    pub(super) fn entries(
+        &self,
+        path: &str,
+        home: &str,
+    ) -> Result<BTreeMap<String, FileStat>, IoFailure> {
+        match self.stat(path, home)? {
+            None => return Err(IoFailure::new("not_found")),
+            Some(stat) if stat.kind != "directory" => {
+                let error = Some("Not a directory".to_string());
+                return Err(IoFailure { reason: "io_error", error });
+            }
+            Some(_) => {}
+        }
+        let path = path_in_home(path, home)?;
+        let known = self.entries.keys().map(PathBuf::as_path);
+        // The directories that lead home are there without anybody making them.
+        let known = known.chain(Path::new(home).ancestors());
+        let inside =
+            known.filter(|known| known.parent() == Some(&path) && *known != Path::new(MACHINES));
+        let entry = |known: &Path| {
+            let name = known.file_name()?.to_string_lossy().into_owned();
+            Some((name, self.stat(&known.to_string_lossy(), home).ok()??))
+        };
+        Ok(inside.filter_map(entry).collect())
     }
 
     pub(super) fn remove(&mut self, path: &str, home: &str) -> Result<(), IoFailure> {

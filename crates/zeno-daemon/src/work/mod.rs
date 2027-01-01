@@ -40,7 +40,6 @@ mod spawn;
 mod streams;
 
 pub(crate) use exec::Ended;
-pub(crate) use lists::ListOf;
 pub(crate) use spawn::Program;
 
 use connections::Connections;
@@ -401,7 +400,7 @@ impl<T: Send + 'static> Answering<T> {
         answers.give(cancel, move || {
             // Until here the end of its run still cancels it.
             drop(held);
-            done(result.map_err(failure::worded));
+            done(result.map_err(IoFailure::worded));
         });
     }
 }

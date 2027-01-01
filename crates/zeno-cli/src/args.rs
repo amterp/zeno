@@ -2163,6 +2163,9 @@ enum Doing {
     },
 
     /// Print what a pane has on it, as far back as the window will go
+    ///
+    /// A pane that draws rows gives those on the screen, cut to its width. `zeno pane items` reads
+    /// the whole of a list.
     //
     // The half of a pane an agent could not see. `zeno window` says what state every agent
     // is in and what it claims to be doing; neither of those is the output, and until now
@@ -4587,6 +4590,24 @@ fn plugin_status_parses_its_sort_keys() {
     }
     let error = Cli::try_parse_from(["zeno", "plugin", "status", "--sort", "wat"]).unwrap_err();
     assert_eq!(error.kind(), clap::error::ErrorKind::InvalidValue);
+}
+
+#[cfg(test)]
+#[test]
+fn the_commands_in_the_pane_type_guide_are_ones_zeno_takes() {
+    let guide = include_str!("../../../docs/cli/pane-type-guide.md");
+    let commands: Vec<&str> =
+        guide.lines().filter_map(|line| line.strip_prefix("    zeno ")).collect();
+    assert!(!commands.is_empty());
+    for command in commands {
+        // Only what is between double quotes keeps its spaces.
+        let words = command.split('"').enumerate().flat_map(|(at, part)| {
+            if at % 2 == 1 { vec![part] } else { part.split_whitespace().collect() }
+        });
+        if let Err(error) = Cli::try_parse_from(std::iter::once("zeno").chain(words)) {
+            panic!("zeno {command}: {error}");
+        }
+    }
 }
 
 #[cfg(test)]

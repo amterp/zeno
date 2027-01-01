@@ -5,9 +5,14 @@
 pub struct TypeFacts {
     /// The chords it takes before the pane's program.
     pub keys: Vec<String>,
+    /// Every key is for the type and none for an input method: nothing in its pane of rows takes
+    /// text.
+    pub takes_all_keys: bool,
     pub notice: Option<TypeNotice>,
     /// Whether the type has code that can be started again.
     pub restarts: bool,
+    /// What the type calls the pane, empty when it gives it no title.
+    pub title: String,
 }
 
 /// What a pane's type says in the pane's header.

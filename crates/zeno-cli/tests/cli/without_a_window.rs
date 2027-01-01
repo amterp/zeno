@@ -17,7 +17,8 @@ use zeno::proto::{OpenWindow, Request, Response, Startup, request, response};
 use zeno_daemon_proto::{self as proto, session_request};
 use zeno_harness::requests::{
     among_helpers, beside, close_request, close_with_idle_helpers, create, expect, helper,
-    in_new_tab, make, pane, read_text, session, snapshot, until_deaf, until_text,
+    in_new_tab, make, pane, read_text, running_core_actions_request, session, snapshot, until_deaf,
+    until_text,
 };
 use zeno_harness::{Daemon, PATIENCE, until_some};
 
@@ -394,6 +395,45 @@ fn a_pane_is_made_from_a_type_and_its_arguments() {
     assert!(why.contains("zeno pane next-event"), "{why}");
 }
 
+/// The app has the question on a screen, and the pane is `blocked` to a program that asks the
+/// daemon, whatever the pane's own program does.
+#[test]
+fn a_pane_whose_type_asks_the_person_is_blocked_and_says_why() {
+    use proto::control_message::Message;
+
+    let types = [("ZENO_DAEMON_TEST_TYPES", "1")];
+    let here = Here::new(Daemon::start_with(zeno_harness::built_daemon(), &types));
+    let pane = made_id(&here, &["--type", "test.asks"]);
+    let mut app = here.daemon.connect();
+    expect(&mut app, running_core_actions_request(true), proto::Outcome::Done);
+    let call = ["pane", "call", &pane, "input", "title=What name?"];
+    let program = here.command(&call).stdout(Stdio::piped()).spawn().unwrap();
+    let Some(Message::PaneQuestion(asked)) = app.next_pane_question(PATIENCE) else {
+        panic!("no question came")
+    };
+    let id = asked.prompt.unwrap().id;
+    let taken = proto::PaneQuestionTaken { id, shown: true };
+    let taken = session(session_request::Request::PaneQuestionTaken(taken));
+    expect(&mut app, taken, proto::Outcome::Done);
+
+    ok(&here.zeno(&["pane", "wait", "--pane", &pane, "--until", "blocked", "--timeout", "10"]));
+    let shown = ok(&here.zeno(&["window"]));
+    assert!(shown.contains("test.asks asks: What name?"), "{shown}");
+    let shown: Value = serde_json::from_str(&ok(&here.zeno(&["--json", "window"]))).unwrap();
+    assert!(shown.to_string().contains(r#""title":"What name?""#), "{shown}");
+
+    let answered = proto::AnswerPluginPrompt {
+        id,
+        answer: Some("Ada".into()),
+        ..proto::AnswerPluginPrompt::default()
+    };
+    let answered = session(session_request::Request::AnswerPluginPrompt(answered));
+    expect(&mut app, answered, proto::Outcome::Done);
+    assert_eq!(ok(&program.wait_with_output().unwrap()), "Ada");
+    let shown = ok(&here.zeno(&["window"]));
+    assert!(!shown.contains("asks:"), "{shown}");
+}
+
 /// The fields a type makes public are read, and waited on, with no window. `test.row` keeps in
 /// `opens` how many times its code was started.
 #[test]
@@ -421,6 +461,17 @@ fn a_pane_is_used_by_what_its_type_declares() {
     let now = held["revision"].as_str().unwrap();
     let why = refused_with(&here.zeno(&["pane", "get", &row, "closes"]), 1);
     assert!(why.contains("it has opens"), "{why}");
+
+    let list = made_id(&here, &["--type", "test.list"]);
+    let read = ["pane", "items", &list, "--from", "2", "--limit", "2"];
+    let printed = until_some("the list to be drawn", || {
+        let ran = here.zeno(&read);
+        ran.status.success().then(|| ok(&ran))
+    });
+    let next = "9997 more follow. Read on with --from 4.";
+    assert_eq!(printed, format!("{{\"name\":\"item 2\"}}\n{{\"name\":\"item 3\"}}\n{next}"));
+    let why = refused_with(&here.zeno(&["pane", "items", &shell]), 1);
+    assert!(why.contains("shows no list"), "{why}");
 
     let counter = made_id(&here, &["--type", "test.counter"]);
     let add = |given: &[&str]| here.zeno(&[&["pane", "call", &counter, "add"], given].concat());

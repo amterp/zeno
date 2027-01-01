@@ -167,6 +167,18 @@ fn a_declared_key_is_the_types_from_its_press_to_its_release() {
 }
 
 #[test]
+fn an_input_method_sees_no_key_of_a_pane_where_nothing_takes_text() {
+    let panes = two_panes();
+    let press = event(KeyAction::Press, Key::KeyK, Modifiers::NONE);
+    assert!(!panes.plain.send_before_input_method(&press));
+    panes.plain.type_keys().take_all(true);
+    assert!(panes.plain.send_before_input_method(&press));
+    let repeats = event(KeyAction::Repeated, Key::KeyK, Modifiers::NONE);
+    assert!(panes.plain.send_before_input_method(&repeats));
+    assert_eq!(told(&panes.sink), ["plain press KeyK", "plain repeated KeyK"]);
+}
+
+#[test]
 fn a_key_held_for_a_type_reaches_no_program_when_the_keyboard_moves() {
     let panes = two_panes();
     panes.typed.send(&event(KeyAction::Press, Key::KeyJ, Modifiers::SUPER));

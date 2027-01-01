@@ -49,6 +49,7 @@ pub struct FixturePane {
     pub block_since_ms: Option<u64>,
     pub wait: Option<Wait>,
     pub crash: Option<Crash>,
+    pub asks: Option<Asks>,
     pub orphan: Option<Orphan>,
     /// The context generation: raised whenever the agent's context starts over.
     pub context_generation: u64,
@@ -121,6 +122,7 @@ impl Default for FixturePane {
             block_since_ms: None,
             wait: None,
             crash: None,
+            asks: None,
             orphan: None,
             context_generation: 0,
             rest_since_ms: None,
@@ -140,6 +142,15 @@ impl Default for FixturePane {
             tags: Vec::new(),
         }
     }
+}
+
+/// What a fixture pane's type asks the person.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Asks {
+    pub r#type: String,
+    pub title: String,
+    pub since_ms: u64,
 }
 
 /// A tag on a fixture pane.
@@ -249,6 +260,11 @@ impl FixturePane {
             if report.source() == api::StateSource::Unspecified {
                 report.source = api::StateSource::Osc7501.into();
             }
+        }
+        if pane.asks.is_some() {
+            pane.set_display_state(api::DisplayState::Blocked);
+            pane.display_state_source = pane.state_source;
+            return;
         }
         let report = ProgramStatuses::select(
             &pane.program_status,

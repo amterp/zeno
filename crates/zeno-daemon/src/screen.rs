@@ -108,6 +108,19 @@ impl Appearance {
         appearance
     }
 
+    /// The background of a selected row: the theme's own, with some of the color of its text.
+    /// Every color a row's text has stays about as easy to read on it, which holds for no entry of
+    /// the palette in every theme, light and dark.
+    fn highlight(&self) -> Option<Rgb> {
+        const TEXT_PERCENT: u16 = 16;
+        let mix = |back: u8, text: u8| {
+            let mixed = u16::from(back) * (100 - TEXT_PERCENT) + u16::from(text) * TEXT_PERCENT;
+            u8::try_from((mixed + 50) / 100).expect("between the two colors")
+        };
+        let (back, text) = (self.background?, self.foreground?);
+        Some(Rgb { r: mix(back.r, text.r), g: mix(back.g, text.g), b: mix(back.b, text.b) })
+    }
+
     fn answers(&self) -> Answers {
         let mut answers = Answers {
             color_scheme: self.scheme,
@@ -179,6 +192,7 @@ pub(crate) struct Screen {
     /// The settings last applied, by generation, with the two a newer one is compared with.
     generation: u64,
     scheme: Option<ColorScheme>,
+    highlight: Option<Rgb>,
     scrollback: usize,
     scroll_multiplier: f64,
     /// The bridge drawing this pane, if one is attached.
@@ -265,6 +279,7 @@ impl Screen {
             progress: String::new(),
             generation: settled.generation,
             scheme: settled.appearance.scheme,
+            highlight: None,
             scrollback: settled.scrollback,
             scroll_multiplier: settled.scroll_multiplier,
             bridge: None,
@@ -390,7 +405,13 @@ impl Screen {
         Some(settling)
     }
 
+    /// The background of a selected row, when an app has said which theme it has.
+    pub(crate) fn highlight(&self) -> Option<Rgb> {
+        self.highlight
+    }
+
     fn appear(&mut self, appearance: &Appearance) {
+        self.highlight = appearance.highlight();
         self.terminal.set_default_palette(&appearance.palette);
         self.terminal.set_default_colors(
             appearance.foreground,
@@ -867,6 +888,12 @@ impl Screen {
             commands: CommandSettings::of(&settings),
         };
         Screen::new(grid, &settled).expect("a terminal")
+    }
+
+    pub(crate) fn set_theme_for_tests(&mut self, foreground: u32, background: u32) {
+        let palette = proto::Palette { foreground, background, ..proto::Palette::default() };
+        let settings = proto::Settings { palette: Some(palette), ..proto::Settings::default() };
+        self.appear(&Appearance::of(&settings));
     }
 }
 

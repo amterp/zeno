@@ -715,8 +715,8 @@ keys = {
 - **Each stretch between two waits is kept or undone by itself**, and `changed` and `title` follow each. The other
   functions of the type run while it waits, so read `view.fields` again afterwards.
 - Eight may wait at a time, and a pane may hold 100 loads and tasks. File calls are made one at a time.
-- A load or a task that a key started may ask the person, and so may what it starts. Until the Zeno window can
-  show such a question, it is answered as one that nobody could be asked.
+- A load or a task that a key started may ask the person, and so may what it starts. The
+  question is shown over the pane.
 - A load, a task or a method has the CPU of one handler between two waits, and 1 s over all of them.
 - When the code stops, all of them end. After a handoff that failed they go on: a program that was waited for has
   ended with the reason `handoff`.
@@ -943,7 +943,9 @@ have none running. A program past either limit waits its turn, oldest first, and
 toward its timeout or its `duration_ms`. Up to 256 of one plugin may wait, and past that either form
 returns `{ ok = false, reason = "exec_limit" }`. Set `exec_concurrency` (1 to 8) or `exec_timeout_ms`
 (1 to 300,000) in `[plugins.<name>]` when the plugin declares those integer settings in its manifest.
-They set how many of that plugin's programs run at once and their default timeout.
+They set how many of that plugin's programs run at once and their default timeout. These limits count
+the programs on the plugin's own machine. A program on another machine starts at once, and that machine
+runs at most eight for each daemon that asks.
 
 A process result contains `ok`, `matched`, `exit_code`, `signal`, `stdout`, `stderr`,
 `stdout_truncated`, `stderr_truncated`, `timed_out` and `duration_ms`. `ok` means the exit
@@ -1066,6 +1068,27 @@ Reads can follow symlinks to regular files. Writes accept regular files or a new
 write syncs the temporary file before the rename. After a crash, the directory can still name
 the previous file. A failed call returns `{ ok = false, reason, error? }`. Reads or writes over the
 byte limit return `reason = "too_large"`. Invalid arguments raise an error.
+
+Since Lua API 0.14, two calls give a list for a pane to show. Its items stay out of Lua, so a directory of 100,000
+entries or a log of a gigabyte costs the plugin's memory nothing.
+
+| Call | Its items |
+|---|---|
+| `zeno.fs.open_list(directory)` | The entries of a directory: directories first, then by name, whatever the case. An item's key is its `file`. |
+| `zeno.fs.open_lines(file, opts?)` | The lines of a regular file, read as the pane needs them. An item's key is the line's number, from 1. `follow = true` adds lines as the file grows. |
+
+Both take a path or a file, on any linked machine, and return at once: a handler does not wait for them, and what
+goes wrong while the list loads is shown where the items would be. Only code that may change the pane can open a
+list, so `title` cannot, and `init.lua` has no pane to show one in. A pane holds at most 16 of them at a time. Keep each in
+`view.scratch` and open another only for another file: a list that nothing holds any more ends, on its machine too.
+
+While a window shows the pane, a list of a directory on the daemon's machine is looked at every second, and a file
+there that is followed every 250 ms. A pane that comes back on screen has its lists looked at once right away. A list is
+read again only when it changed, and looked at less often when a look takes long. Every other list reads again when its
+machine was away and is back.
+
+In `zeno plugin test` both read the files of `t.file_fixture`. A directory of this machine, and a file here that is
+followed, keep up with the fixtures.
 
 ### 7.2 Budgets
 
@@ -1814,7 +1837,7 @@ end)
 |---|---|
 | `t.pane{...}`, `t.group{...}`, `t.close(pane)`, `t.forget(pane)` | Build the world. `t.pane{ machine = "devenv", owned = false }` makes a mirrored pane and adds `devenv` to `zeno.machines()`. |
 | `t.pane_text(pane, { rows, [oldest_row], [turn_row], [turn_moved], [alternate] })` | Set what `zeno.pane.read` finds in a pane. `rows` is a list of strings, oldest first, numbered from `oldest_row` (0 when left out). Without `turn_row`, a read of the turn returns `cannot`. |
-| `t.pane_type(pane, { [description], [fields], [revision] })` | Set what `zeno.pane.describe` and `zeno.pane.get` find for a pane. `description` has any fields that `zeno.pane.describe` returns, and lists left out are empty. |
+| `t.pane_type(pane, { [description], [fields], [revision], [items] })` | Set what `zeno.pane.describe`, `zeno.pane.get` and `zeno.pane.items` find for a pane. `description` has any fields that `zeno.pane.describe` returns, and lists left out are empty. `items` is a table of lists by their ids. |
 | `t.latest_calls()` | List what `zeno.pane.call_latest` was asked for, oldest first, each as `{ pane, method, args }`. |
 | `t.group_log(group, { entries, [held_after], [deleted] })` | Set the log `zeno.msg.history` finds for a group. Each entry is as the API gives it, such as `{ number = 4, post = { author = "otter", body = "Done" } }`. One with no `number` follows the one before it. `t.post` adds its post to the log. |
 | `t.forwards([forwards])` | Set the SSH forwards `zeno.forward.list` finds, such as `{ machine = "devenv", listen = "127.0.0.1:3000", to = "127.0.0.1:3000" }`. `id` is made up and `active` is true when left out. Called with nothing, the read returns `unsupported`, as it does on an SSH machine. |

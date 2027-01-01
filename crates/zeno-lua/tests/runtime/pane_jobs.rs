@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use serde_json::json;
-use zeno_lua::host::{ExecResult, IoFailure, Json};
+use zeno_lua::host::{ExecResult, Intent, IoFailure, Json};
 use zeno_lua::pane_code::{Behavior, Call, CallEnd, Told};
 use zeno_verbs::{Ending, Reason};
 
@@ -52,11 +52,15 @@ impl Typed {
     }
 
     fn call(&self, id: u64, method: &str, args: Json) {
+        self.call_through(id, method, args, &[]);
+    }
+
+    fn call_through(&self, id: u64, method: &str, args: Json, through: &[&str]) {
         let call = Call {
             method: method.to_string(),
             args: object(args),
             caller: Some("p1caller".to_string()),
-            through: Vec::new(),
+            through: through.iter().map(ToString::to_string).collect(),
         };
         self.code.tell(Told::Call { id, call });
     }
@@ -220,6 +224,36 @@ fn a_load_waits_for_files_one_at_a_time_and_for_a_verb() {
     assert!(log.ends_with(";shut refused;"), "{log}, and said {notice:?}");
 }
 
+/// A pane refuses a call that a method of its own led to, so each call has to say which did.
+#[test]
+fn a_call_says_which_pane_makes_it_and_whose_methods_led_to_it() {
+    let mut typed = typed(
+        "methods = { pass = { run = function()
+             zeno.pane.call_latest('id-other', 'show')
+             zeno.pane.call('id-other', 'show')
+           end } },
+         keys = { ['cmd+j'] = function()
+             zeno.pane.call_latest('id-other', 'show')
+             zeno.pane.call('id-other', 'show')
+           end }",
+    );
+    typed.bench.pane("other");
+    typed.call_through(1, "pass", json!({}), &["p3first"]);
+    typed.key("cmd+j");
+    let own = typed.pane.id.clone();
+    let recorded = typed.bench.host.recorded();
+    let calls = recorded.submissions.iter().map(|sent| match &sent.intent {
+        Intent::Call { caller, through, .. } => (caller.clone(), through.clone()),
+        other => panic!("{other:?}"),
+    });
+    let from_method = (Some(own.clone()), vec!["p3first".to_string(), own.clone()]);
+    let expected = [from_method, (Some(own), Vec::new())];
+    assert_eq!(calls.collect::<Vec<_>>(), expected);
+    let latest = recorded.latest_calls.iter();
+    let latest = latest.map(|call| (call.caller.clone(), call.through.clone()));
+    assert_eq!(latest.collect::<Vec<_>>(), expected);
+}
+
 #[test]
 fn a_method_answers_with_what_it_returns_and_knows_its_caller() {
     let mut typed = typed(
@@ -347,4 +381,60 @@ fn a_timer_may_begin_a_load() {
     typed.bench.advance(Duration::from_secs(2));
     typed.end_program(0, &said("done"));
     assert_eq!(typed.log(), "done;");
+}
+
+#[test]
+fn a_pane_that_closes_as_a_handler_is_kept_ends_its_programs() {
+    let mut typed = typed(
+        "keys = {
+           ['cmd+j'] = function(view) view:load('one', function() run('git') end) end,
+           ['cmd+k'] = function(view) note(view, 'late') end,
+         }",
+    );
+    typed.key("cmd+j");
+    assert!(typed.bench.host.next_exec().is_some());
+    typed.shown().gone = true;
+    typed.key("cmd+k");
+    typed.bench.advance(Duration::from_secs(1));
+    assert_eq!(typed.bench.host.next_exec(), None, "its program is stopped");
+}
+
+#[test]
+fn a_method_that_fails_after_starting_a_program_may_have_done_something() {
+    for (starts, fails) in [
+        ("zeno.exec({ 'git' }, { on_exit = function() end })", "error('boom', 0)"),
+        ("zeno.spawn({ 'tail' })", "error('boom', 0)"),
+        ("zeno.exec({ 'git' }, { on_exit = function() end })", "view:fail('boom')"),
+    ] {
+        let typed =
+            typed(&format!("methods = {{ it = {{ run = function(view) {starts} {fails} end }} }}"));
+        typed.bench.host.expect_spawn(Vec::new());
+        typed.call(1, "it", json!({}));
+        let ends = typed.ends();
+        assert_eq!(ends, [(1, CallEnd::Unknown("boom".to_string()))], "{starts} {fails}");
+    }
+    let typed = typed("methods = { it = { run = function(view) error('boom', 0) end } }");
+    typed.call(1, "it", json!({}));
+    assert_eq!(typed.ends(), [(1, CallEnd::Refused("boom".to_string()))]);
+}
+
+#[test]
+fn a_full_pane_may_still_replace_a_load() {
+    let typed = typed(
+        "keys = {
+           ['cmd+j'] = function(view)
+             for i = 1, 100 do view:task('all', function() run('git') end) end
+           end,
+           ['cmd+k'] = function(view) view:load('one', function() note(view, 'more') end) end,
+           ['cmd+l'] = function(view)
+             view:cancel('all')
+             view:load('one', function() note(view, 'instead') end)
+           end,
+         }",
+    );
+    assert_eq!(typed.key("cmd+j"), None);
+    let full = typed.key("cmd+k").expect("there is no room");
+    assert!(full.contains("100 loads and tasks already"), "{full}");
+    assert_eq!(typed.key("cmd+l"), None);
+    assert_eq!(typed.log(), "instead;");
 }

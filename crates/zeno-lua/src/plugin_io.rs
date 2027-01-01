@@ -10,10 +10,11 @@ use crate::convert::{json_to_lua, lua_to_json};
 use crate::crew::Lane;
 use crate::host::{
     DEFAULT_EXEC_CONCURRENCY, DEFAULT_EXEC_OUTPUT_BYTES, DEFAULT_EXEC_TIMEOUT, Exec, ExecId,
-    ExecResult, FileAnswer, FileCall, IoFailure, MAX_EXEC_OUTPUT_BYTES, MAX_EXEC_STDIN_BYTES,
-    MAX_EXEC_TIMEOUT, PANE_EXEC_CONCURRENCY, expand_home,
+    ExecResult, FileAnswer, FileCall, FileList, IoFailure, MAX_EXEC_OUTPUT_BYTES,
+    MAX_EXEC_STDIN_BYTES, MAX_EXEC_TIMEOUT, PANE_EXEC_CONCURRENCY, expand_home,
 };
 use crate::instance::Task;
+use crate::pane_source;
 use crate::plugin::{Shared, located};
 use crate::prompt::MOST_WAITING;
 
@@ -90,6 +91,9 @@ pub(crate) fn register_exec(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> mlu
             if let Err(failure) = shared.env.host().exec(shared.identity(), id, exec) {
                 shared.state().execs.remove(&id);
                 return Ok((exec_refusal(lua, &failure)?, false));
+            }
+            if let Some(pane) = shared.pane() {
+                pane.started_program();
             }
             let mut state = shared.state();
             state.counters.exec_total += 1;
@@ -372,18 +376,19 @@ pub(crate) fn register_fs(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> mlua:
             call_on_file(lua, &this, "zeno.fs.stat", FileCall::Stat { file })
         })?,
     )?;
+    register_file_names(lua, &fs, shared)?;
+    register_lists(lua, &fs, shared)?;
+    #[cfg(test)]
+    lua.set_named_registry_value("reference.fs", fs.clone())?;
+    raw.raw_set("fs", fs)
+}
+
+/// The functions that only name a file.
+fn register_file_names(lua: &Lua, fs: &Table, shared: &Arc<Shared>) -> mlua::Result<()> {
     let this = Arc::clone(shared);
     fs.raw_set(
         "file",
-        located(lua, move |lua, path: Value| {
-            let machine = this.world().machine.clone();
-            let path = expand_home(&file_path(path)?, &machine.home);
-            let Some(path) = normalized(&path) else {
-                return Err(fs_error("a file has an absolute path, or one that begins with `~/`"));
-            };
-            let (daemon, machine) = (machine.daemon, machine.name);
-            file_value(lua, &FileRef { daemon, machine, path, ..FileRef::default() })
-        })?,
+        located(lua, move |lua, path: Value| file_value(lua, &file_here(&this, path)?))?,
     )?;
     fs.raw_set(
         "parent",
@@ -400,10 +405,47 @@ pub(crate) fn register_fs(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> mlua:
             let FileRef { daemon, machine, .. } = file;
             file_value(lua, &FileRef { daemon, machine, path, ..FileRef::default() })
         })?,
+    )
+}
+
+fn register_lists(lua: &Lua, fs: &Table, shared: &Arc<Shared>) -> mlua::Result<()> {
+    let this = Arc::clone(shared);
+    fs.raw_set(
+        "open_list",
+        located(lua, move |lua, directory: Value| {
+            let directory = file_or_here(&this, directory)?;
+            let what = "zeno.fs.open_list";
+            pane_source::open_list(lua, &this, what, &directory, FileList::Entries)
+        })?,
     )?;
-    #[cfg(test)]
-    lua.set_named_registry_value("reference.fs", fs.clone())?;
-    raw.raw_set("fs", fs)
+    let this = Arc::clone(shared);
+    fs.raw_set(
+        "open_lines",
+        located(lua, move |lua, (file, opts): (Value, Option<Table>)| {
+            let file = file_or_here(&this, file)?;
+            let mut follow = false;
+            for entry in opts.iter().flat_map(Table::pairs::<Value, Value>) {
+                let (key, value) = entry?;
+                match (option_name(key)?.as_str(), value) {
+                    ("follow", Value::Boolean(value)) => follow = value,
+                    ("follow", _) => return Err(fs_error("follow must be a boolean")),
+                    (unknown, _) => {
+                        return Err(fs_error(format!("unknown open_lines option {unknown}")));
+                    }
+                }
+            }
+            let what = "zeno.fs.open_lines";
+            pane_source::open_list(lua, &this, what, &file, FileList::Lines { follow })
+        })?,
+    )
+}
+
+/// A file, or a path of this machine.
+fn file_or_here(shared: &Shared, file: Value) -> mlua::Result<FileRef> {
+    match file {
+        Value::Table(file) => file_table(FS, file),
+        path => file_here(shared, path),
+    }
 }
 
 /// Makes a call on a file. A job of a pane waits for it, and so does a plugin's state, which has
@@ -416,9 +458,10 @@ fn call_on_file(
 ) -> mlua::Result<Value> {
     if shared.pane().is_some() {
         let wait = shared.begin_wait(lua, what)?;
+        let asked_by = shared.pane().and_then(|pane| pane.call_id());
         shared.send(move |shared| {
             if let Some(pane) = shared.pane() {
-                pane.waits().add_file_call(wait, call);
+                pane.waits().add_file_call(wait, asked_by, call);
             }
             shared.make_file_call();
         })?;
@@ -476,6 +519,17 @@ impl Shared {
         let here = &self.world().machine.daemon;
         directory.take_if(|directory| directory.daemon == *here)
     }
+}
+
+/// The file at a path of this machine.
+fn file_here(shared: &Shared, path: Value) -> mlua::Result<FileRef> {
+    let machine = shared.world().machine.clone();
+    let path = expand_home(&file_path(path)?, &machine.home);
+    let Some(path) = normalized(&path) else {
+        return Err(fs_error("a file has an absolute path, or one that begins with `~/`"));
+    };
+    let (daemon, machine) = (machine.daemon, machine.name);
+    Ok(FileRef { daemon, machine, path, ..FileRef::default() })
 }
 
 /// A path on this machine, or a file, which names its own.

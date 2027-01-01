@@ -163,6 +163,9 @@ public struct PaneAgent: Equatable, Sendable, ExpressibleByStringLiteral {
   public var adapter = ""
   /// Set while the pane's program has stopped reading its input, agent or not.
   public var unreadInput: UnreadInput?
+  /// What the pane's agent is doing while the pane reads `blocked` because its type asks the
+  /// person; nil while its type asks nothing.
+  public var stateUnderQuestion: String?
   /// Whether the core would mark it unread: an agent it paints idle.
   public var markableUnread = false
 
@@ -213,6 +216,7 @@ public struct PaneAgent: Equatable, Sendable, ExpressibleByStringLiteral {
         bytes: Int(unread.bytes), sinceMS: unread.sinceMs, program: unread.program,
         pid: Int(unread.pid))
     }
+    if changed.hasAsks { stateUnderQuestion = changed.asks.agentState }
     if changed.hasProgress {
       progress = Progress(
         state: changed.progress.state,

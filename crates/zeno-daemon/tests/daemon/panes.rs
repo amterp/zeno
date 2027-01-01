@@ -365,7 +365,9 @@ fn a_pane_whose_process_exits_closes_and_says_how() {
             | proto::control_message::Message::OpenUrl(_)
             | proto::control_message::Message::CanvasEvent(_)
             | proto::control_message::Message::Overlays(_)
-            | proto::control_message::Message::OverlayFeedback(_) => {}
+            | proto::control_message::Message::OverlayFeedback(_)
+            | proto::control_message::Message::PaneQuestion(_)
+            | proto::control_message::Message::PaneQuestionWithdrawn(_) => {}
         }
         if answered { closed.take() } else { None }
     });

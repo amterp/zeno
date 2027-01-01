@@ -51,6 +51,14 @@ protocol ConversationWindow: AnyObject {
 }
 
 @MainActor
+protocol PaneQuestionWindow: AnyObject {
+  /// Shows what the code of a pane's type asks, over the window that shows the pane.
+  func ask(_ prompt: Core.PluginPrompt, in pane: PaneKey)
+  /// Takes a question back. A window that was not asked it ignores this.
+  func withdrawQuestion(daemonID: String, id: UInt64)
+}
+
+@MainActor
 protocol CanvasWindow: AnyObject {
   func apply(pane: PaneKey, canvasRevision: UInt64, reset: Bool)
   func deliver(canvas pane: PaneKey, event: CanvasPageEvent)

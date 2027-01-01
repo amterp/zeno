@@ -62,6 +62,7 @@ fn every_change_is_in_the_corpus() {
         "rang",
         "notified",
         "progressChanged",
+        "paneAsks",
     ] {
         assert!(
             covered.contains(&kind),
@@ -93,6 +94,7 @@ fn read_change(given: &Value) -> Result<Change, CaseError> {
             unseen: given.get("unseen").and_then(Value::as_bool).unwrap_or_default(),
         },
         "paneRelabelled" => Change::PaneRelabelled(PaneId::new(text("pane")?)),
+        "paneAsks" => Change::PaneAsks(PaneId::new(text("pane")?)),
         "agentDescribed" => Change::AgentDescribed(PaneId::new(text("pane")?)),
         "tabAdded" => Change::TabAdded(TabId::new(text("tab")?)),
         "tabRelabelled" => Change::TabRelabelled(TabId::new(text("tab")?)),

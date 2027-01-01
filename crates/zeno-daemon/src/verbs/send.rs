@@ -1,4 +1,4 @@
-//! The verb `send`: raw text and keys typed into any terminal pane, through the function the
+//! The verb `send`: raw text and keys typed into any pane with a terminal or rows, through the function the
 //! API's `pane.send` types through.
 
 use std::sync::Arc;
@@ -35,12 +35,13 @@ pub(super) fn carry(
         Ok(typed) => typed,
         Err(unsent) => return Carried::Ended(refused(&asked.pane, unsent)),
     };
-    if !typed.is_read_back() {
+    if !typed.is_waited_for() {
         return Carried::Ended(Ending::done());
     }
     let work = {
         let (verbs, shared, use_id) = (Arc::clone(verbs), Arc::clone(shared), use_id.clone());
-        move || verbs.ended(use_id, read_back(&typed, &shared))
+        let pane = asked.pane.clone();
+        move || verbs.ended(use_id, read_back(&pane, &typed, &shared))
     };
     match std::thread::Builder::new().name("verb send".to_string()).spawn(work) {
         Ok(_) => Carried::Working,
@@ -64,9 +65,12 @@ pub(super) fn carry(
     }
 }
 
-fn read_back(typed: &Typed, shared: &Shared) -> Ending {
+fn read_back(pane: &str, typed: &Typed, shared: &Shared) -> Ending {
     match typed.finish(shared) {
         Ok(()) => Ending::done(),
+        Err(Unconfirmed::Refused(why)) if typed.refused_did_nothing() => {
+            refused(pane, Unsent::Cannot(why))
+        }
         // A refused verb may be tried again, and this send was typed: the pane may yet read it.
         Err(Unconfirmed::Refused(why) | Unconfirmed::Unknown(why)) => unknown(why),
     }

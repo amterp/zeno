@@ -121,6 +121,8 @@ pub enum Change {
         pane: PaneId,
         unseen: bool,
     },
+    /// The code of the pane's type asks the person something, or no longer does.
+    PaneAsks(PaneId),
     /// What this pane is called has moved - its name, its directory, or the harness detected
     /// in it.
     ///
@@ -203,6 +205,7 @@ impl Change {
             Change::PaneRemoved { .. } => "pane_removed",
             Change::AgentStateChanged { .. } => "agent_state",
             Change::FinishedUnseen { .. } => "finished_unseen",
+            Change::PaneAsks(_) => "pane_asks",
             Change::PaneRelabelled(_) => "pane_relabelled",
             Change::PaneTitleChanged => "pane_title_changed",
             Change::PaneRecolored => "pane_recolored",
@@ -241,6 +244,7 @@ impl Change {
                 | Change::AgentStateChanged { .. }
                 | Change::FinishedUnseen { .. }
                 | Change::AgentDescribed(_)
+                | Change::PaneAsks(_)
                 | Change::PaneRelabelled(_)
                 | Change::PaneTitleChanged
                 | Change::PaneRecolored
@@ -277,6 +281,7 @@ impl Change {
             || matches!(
                 self,
                 Change::PaneRelabelled(_)
+                    | Change::PaneAsks(_)
                     | Change::PaneTitleChanged
                     | Change::PaneRecolored
                     | Change::CanvasChanged { reset: true, .. }
@@ -302,6 +307,7 @@ impl Change {
             Change::AgentStateChanged { pane, .. }
             | Change::FinishedUnseen { pane, .. }
             | Change::AgentDescribed(pane)
+            | Change::PaneAsks(pane)
             | Change::ProgressChanged(pane)
             | Change::PaneAdded(pane) => Some(pane),
             _ => None,

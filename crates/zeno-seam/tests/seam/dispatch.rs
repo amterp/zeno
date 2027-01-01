@@ -179,6 +179,91 @@ fn a_config_created_after_startup_takes_effect_on_reload() {
     std::fs::remove_file(&config).unwrap();
 }
 
+/// The names of the person's own plugins that each daemon is told to run.
+fn pushed_plugins() -> Vec<String> {
+    let settings = zeno::testing::daemon_settings().expect("the daemons are told something");
+    settings.plugin_code.plugins.into_iter().map(|plugin| plugin.name).collect()
+}
+
+#[test]
+fn a_persons_plugins_run_without_a_config_file() {
+    let _turn = zeno::testing::fresh_session();
+    let home = zeno_harness::scratch_home("no-config-plugins");
+    let plugin = |name: &str| {
+        let directory = home.join("plugins").join(name);
+        std::fs::create_dir_all(&directory).unwrap();
+        std::fs::write(directory.join("plugin.toml"), format!("name = \"{name}\"\n")).unwrap();
+        std::fs::write(directory.join("init.lua"), "").unwrap();
+    };
+    plugin("before");
+    let opened = answer(&Request::new(request::Payload::Startup(Startup {
+        config_path: home.join("config.toml").to_string_lossy().into_owned(),
+        config_may_be_absent: true,
+        ..Startup::default()
+    })));
+    assert!(is_ok(&opened));
+    assert_eq!(pushed_plugins(), ["before"], "at launch");
+
+    let reload = || {
+        answer(&Request::new(request::Payload::ReloadConfig(zeno::proto::ReloadConfig::default())))
+    };
+    plugin("during");
+    assert!(is_ok(&reload()));
+    assert_eq!(pushed_plugins(), ["before", "during"], "after a reload");
+
+    std::fs::create_dir(home.join("panes")).unwrap();
+    std::fs::write(home.join("panes/clock.lua"), "").unwrap();
+    assert!(is_ok(&reload()));
+    assert!(
+        pushed_plugins().iter().any(|name| name == "user"),
+        "a pane type of the person's own was not read: {:?}",
+        pushed_plugins()
+    );
+}
+
+#[test]
+fn deleting_a_refused_first_config_file_takes_its_problem_away() {
+    use std::sync::Mutex;
+
+    use zeno::proto::{Event, event};
+
+    static CONFIG_PROBLEM: Mutex<Option<String>> = Mutex::new(None);
+
+    extern "C" fn record_problem(bytes: *const u8, len: usize) {
+        // SAFETY: The event buffer is valid for the duration of this callback.
+        let bytes = unsafe { std::slice::from_raw_parts(bytes, len) };
+        if let Some(event::Payload::ProblemsChanged(changed)) =
+            Event::decode(bytes).unwrap().payload
+        {
+            *CONFIG_PROBLEM.lock().unwrap() = changed
+                .problems
+                .into_iter()
+                .find(|problem| problem.key == "config")
+                .map(|problem| problem.detail);
+        }
+    }
+
+    let _turn = zeno::testing::fresh_session();
+    zeno::ffi::zeno_set_event_callback(Some(record_problem));
+    let config = zeno_harness::scratch_home("refused-first-config").join("config.toml");
+    assert!(is_ok(&answer(&Request::new(request::Payload::Startup(Startup {
+        config_path: config.to_string_lossy().into_owned(),
+        config_may_be_absent: true,
+        ..Startup::default()
+    })))));
+    let reload = || {
+        answer(&Request::new(request::Payload::ReloadConfig(zeno::proto::ReloadConfig::default())))
+    };
+
+    std::fs::write(&config, "[keymap\n").unwrap();
+    assert!(is_ok(&reload()));
+    assert!(CONFIG_PROBLEM.lock().unwrap().is_some(), "the window reports the refusal");
+
+    std::fs::remove_file(&config).unwrap();
+    assert!(is_ok(&reload()));
+    assert_eq!(*CONFIG_PROBLEM.lock().unwrap(), None);
+}
+
 #[test]
 fn a_refused_include_keeps_the_running_config_until_the_next_valid_reload() {
     use std::sync::Mutex;

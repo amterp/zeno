@@ -18,6 +18,13 @@ pub const PROTOCOL: Version = Version { major: 1, minor: 32 };
 /// rows as one with nothing in it.
 pub const PANE_TYPES: u32 = 32;
 
+/// The first minor whose app shows a question from the code of a pane's type
+/// (`ControlMessage.PaneQuestion`). An older one would never answer, so it is not asked.
+pub const PANE_QUESTIONS: u32 = 32;
+
+/// The first minor that is told which panes the app shows (`PanesOnScreen`).
+pub const PANES_ON_SCREEN: u32 = 32;
+
 /// The first minor that works on files and runs programs for a linked daemon (`WorkFrame`).
 pub const FAR_WORK: u32 = 32;
 

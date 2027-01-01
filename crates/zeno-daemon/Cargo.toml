@@ -8,6 +8,10 @@ publish.workspace = true
 name = "zeno-daemon"
 path = "src/main.rs"
 
+[features]
+# The pane types made for tests, in a release build that is measured.
+test-types = []
+
 [dependencies]
 base64 = "0.22"
 flexid.workspace = true

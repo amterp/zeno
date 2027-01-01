@@ -1588,6 +1588,7 @@ dependencies = [
 name = "zeno-rows"
 version = "0.40.2"
 dependencies = [
+ "regex",
  "serde_json",
  "zeno-core",
 ]

@@ -8,7 +8,7 @@ use serde_json::Value as Json;
 use zeno_core::diagnostics::poison;
 
 use crate::JsonMap;
-use crate::source::{Asked, At, From, Item, Key, ListSource, Page, Paged, Shown, State, Ticket};
+use crate::source::{Asked, From, Item, Key, ListSource, Page, Paged, Shown, State, Ticket};
 
 /// How a type describes the items it will give.
 #[derive(Debug, Clone, Default)]
@@ -294,30 +294,11 @@ impl Held {
     }
 }
 
-/// The page asked for, of all the items or of those at the positions in `found`.
 fn page(items: &Items, found: Option<&[usize]>, asked: &Asked) -> Page {
-    let total = items.list.len();
-    let matching = found.map_or(total, <[usize]>::len);
-    let count = asked.count.min(Asked::MOST);
-    let last_page = matching.saturating_sub(count);
-    let (from, at) = match &asked.from {
-        From::Index(index) => (*index, None),
-        From::End => (last_page, None),
-        From::Around(key) => {
-            let at = items.list.iter().position(|item| item.key() == *key);
-            let at = at.map(|at| match found.map(|found| found.binary_search(&at)) {
-                None => At { index: at, exact: true },
-                Some(Ok(index)) => At { index, exact: true },
-                Some(Err(index)) => At { index, exact: false },
-            });
-            (at.map_or(0, |at| at.index.saturating_sub(count / 2)), at)
-        }
+    let place = |key: &Key| {
+        items.list.iter().position(|item| item.key() == *key).map(|position| (position, true))
     };
-    let from = from.min(last_page);
-    let positions = from..matching.min(from + count);
-    let position = |index| found.map_or(index, |found| found[index]);
-    let items = positions.map(|index| items.list[position(index)].clone()).collect::<Vec<_>>();
-    Page { total, matching, from, items, at }
+    Page::of(items.list.len(), found, asked, place, |position| items.list[position].clone())
 }
 
 impl ListSource for MemoryList {
@@ -359,6 +340,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::source::At;
 
     fn values(values: Json) -> Vec<JsonMap> {
         serde_json::from_value(values).unwrap()

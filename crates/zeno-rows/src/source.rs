@@ -26,6 +26,10 @@ pub trait ListSource: Debug + Send + Sync {
     /// Reads again what the items were made from.
     fn reload(&self);
 
+    /// Whether some window shows the list. A source that looks for changes on a clock does so only
+    /// meanwhile, and once when it is shown again. It counts as shown until this is called.
+    fn on_screen(&self, _is_on_screen: bool) {}
+
     /// Reads items without changing what the screen asked for. `done` is called at most once, from
     /// any thread, and can be called before this returns.
     fn page(&self, asked: Asked, done: Paged) -> Ticket;
@@ -104,6 +108,38 @@ pub struct At {
 }
 
 impl Page {
+    /// The page asked for, of `total` items or of those at the positions in `found`. `place` says
+    /// where the item of a key is, or would be, and whether it is there.
+    pub fn of(
+        total: usize,
+        found: Option<&[usize]>,
+        asked: &Asked,
+        place: impl Fn(&Key) -> Option<(usize, bool)>,
+        item: impl Fn(usize) -> Item,
+    ) -> Page {
+        let matching = found.map_or(total, <[usize]>::len);
+        let count = asked.count.min(Asked::MOST);
+        let last_page = matching.saturating_sub(count);
+        let (from, at) = match &asked.from {
+            From::Index(index) => (*index, None),
+            From::End => (last_page, None),
+            From::Around(key) => {
+                let at = place(key).map(|(position, is_there)| {
+                    match found.map(|found| found.binary_search(&position)) {
+                        None => At { index: position, exact: is_there },
+                        Some(Ok(index)) => At { index, exact: is_there },
+                        Some(Err(index)) => At { index, exact: false },
+                    }
+                });
+                (at.map_or(0, |at| at.index.saturating_sub(count / 2)), at)
+            }
+        };
+        let from = from.min(last_page);
+        let positions = from..matching.min(from + count);
+        let items = positions.map(|index| item(found.map_or(index, |found| found[index])));
+        Page { total, matching, from, items: items.collect(), at }
+    }
+
     /// The item at a position, when it is among these.
     pub fn item(&self, index: usize) -> Option<&Item> {
         self.items.get(index.checked_sub(self.from)?)

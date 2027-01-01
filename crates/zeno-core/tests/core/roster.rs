@@ -274,17 +274,28 @@ fn a_canvas_roster_label_uses_its_name_or_title() {
 }
 
 #[test]
-fn a_pane_of_rows_is_labelled_by_the_title_its_type_gives_it() {
-    for (name, title, label) in [
-        (None, Some("Files"), "otter · Files"),
-        (Some("Notes"), Some("Files"), "Notes"),
-        (None, None, "otter"),
+fn a_pane_is_labelled_by_the_title_its_type_gives_it() {
+    let rows = json!({ "content": "rows" });
+    let shell = json!({ "title": "amterp@mac:~/src/zeno" });
+    let agent = json!({ "title": "Fix the build", "agent": "claude" });
+    let canvas = json!({ "canvas": { "revision": 1, "kind": "markdown", "title": "Report" } });
+    for (holds, name, title, label) in [
+        (&rows, None, Some("Files"), "otter · Files"),
+        (&rows, Some("Notes"), Some("Files"), "Notes"),
+        (&rows, None, None, "otter"),
+        (&shell, None, Some("3 failed"), "otter · 3 failed"),
+        (&shell, Some("Tests"), Some("3 failed"), "Tests"),
+        (&shell, None, Some(" "), "otter · zeno"),
+        (&shell, None, None, "otter · zeno"),
+        (&agent, None, Some("3 failed"), "otter · zeno · claude"),
+        (&canvas, None, Some("Draft"), "otter · Draft"),
+        (&canvas, None, None, "otter · Report"),
     ] {
-        let mut pane = json!({
-            "id": "p1", "callsign": "otter", "cwd": "/src/zeno", "content": "rows",
-            "type": "files.browser",
-        });
-        for (field, value) in [("name", name), ("title", title)] {
+        let mut pane = json!({ "id": "p1", "callsign": "otter", "cwd": "/src/zeno" });
+        for (field, value) in holds.as_object().unwrap() {
+            pane[field] = value.clone();
+        }
+        for (field, value) in [("name", name), ("typeTitle", title)] {
             if let Some(value) = value {
                 pane[field] = json!(value);
             }
@@ -294,7 +305,11 @@ fn a_pane_of_rows_is_labelled_by_the_title_its_type_gives_it() {
             "worlds": {"laptop": {"panes": [pane], "tabs": [{"id": "t1", "root": "p1"}]}},
         }))
         .unwrap();
-        assert_eq!(roster.tabs().next().unwrap().panes[0].label, label);
+        let row = &roster.tabs().next().unwrap().panes[0];
+        assert_eq!(row.label, label);
+        assert_eq!(row.type_title.as_deref(), title.filter(|title| !title.trim().is_empty()));
+        let task = (holds == &agent).then_some("Fix the build");
+        assert_eq!(row.subtitle.as_deref(), task, "{label}");
     }
 }
 

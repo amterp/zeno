@@ -106,7 +106,9 @@ Zeno's principles, adapted to that evidence:
   focus twice, with the daemon answering and with every request that changes its workspace held, and fails a
   switch that did not show its tab on return or was slower held than answered: navigation waits for no daemon
   (Fencil: `window-action-order`). It then times a key from where the app hands it to the core, with no keys
-  declared by the pane's type and with 100, since that is where a declared key is looked up. Agent
+  declared by the pane's type and with 100, since that is where a declared key is looked up. Last it times a key
+  that moves the selection in a list of 10,000 items beside the same key in `cat`, idle and with a plugin that
+  never rests in the same daemon (`docs/pane-types.md`, section 17). Agent
   detection is checked against what herdr did: the first test in
   `crates/zeno-daemon/tests/daemon/detection.rs` reruns the `detection` scenario recorded in
   `corpus/herdr-0.8.0/detection/` with the same fake agent and override manifest, and prints each state's settle

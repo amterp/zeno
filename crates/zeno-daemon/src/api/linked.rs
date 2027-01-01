@@ -760,6 +760,7 @@ impl Linked {
             pane.block = None;
             pane.wait = None;
             pane.unread_input = None;
+            pane.asks = None;
             pane.pending.clear();
             held.take(hub, pane, None);
         }

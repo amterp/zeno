@@ -63,6 +63,7 @@ fn turn_ended(pane: &str, agent: Option<&str>, waiting: bool) {
 fn set_reported_field(record: &mut proto::Pane, what: Reported) -> Result<bool, Reported> {
     match what {
         Reported::Title(title) => Ok(replaced(&mut record.title, title)),
+        Reported::TypeTitle(title) => Ok(replaced(&mut record.type_title, title)),
         Reported::TypeNotice(notice) => Ok(replaced(&mut record.type_notice, notice)),
         Reported::Cwd(directory) => {
             let directory = directory.display().to_string();
@@ -75,6 +76,7 @@ fn set_reported_field(record: &mut proto::Pane, what: Reported) -> Result<bool, 
         Reported::ShiftCapture(capture) => Ok(replaced(&mut record.shift_capture, capture)),
         Reported::UnreadInput(unread) => Ok(replaced(&mut record.unread_input, unread)),
         Reported::ImagePaste(ready) => Ok(replaced(&mut record.image_paste, ready)),
+        Reported::TakesText(takes) => Ok(replaced(&mut record.takes_text, takes)),
         Reported::ProgramStatus(records) => {
             Ok(crate::program_status::apply_to_pane(record, records))
         }
@@ -1256,8 +1258,21 @@ impl Session {
         let Some(index) = self.panes.iter().position(|pane| pane.serial == report.serial) else {
             return;
         };
-        if report.what == Reported::TypeNews {
-            return self.tell_type_news(&self.panes[index]);
+        match report.what {
+            Reported::TypeNews => return self.tell_type_news(&self.panes[index]),
+            Reported::RestartType { start_over } => {
+                let pane = self.panes[index].record.pane.clone();
+                // What stops it is said in the pane.
+                let _ = self.restart_type(&pane, start_over);
+                return;
+            }
+            Reported::TypeCaughtUp => {
+                if let Some(view) = &self.panes[index].view {
+                    view.caught_up();
+                }
+                return;
+            }
+            _ => {}
         }
         let name = self.panes[index].record.pane.clone();
         let pane = &mut self.panes[index];
@@ -1296,6 +1311,7 @@ impl Session {
         match what {
             // Applied above; and a settle is answered by the publisher, never applied here.
             Reported::Title(_)
+            | Reported::TypeTitle(_)
             | Reported::TypeNotice(_)
             | Reported::Cwd(_)
             | Reported::ShiftCapture(_)
@@ -1304,6 +1320,9 @@ impl Session {
             | Reported::ProgramStatus(_)
             | Reported::RunEnded(_)
             | Reported::TypeNews
+            | Reported::TakesText(_)
+            | Reported::TypeCaughtUp
+            | Reported::RestartType { .. }
             | Reported::Settled(_) => {}
             Reported::AgentEnded(exit) => self.agent_ended(index, exit),
             Reported::CompactionHeard => {

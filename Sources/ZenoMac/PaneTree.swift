@@ -209,7 +209,8 @@ extension Roster.Pane {
       showInSidebar: !pane.hasShowInSidebar || pane.showInSidebar,
       hasTypeKeys: pane.hasTypeKeys_p,
       typeNotice: pane.hasTypeNotice ? .init(pane.typeNotice) : nil,
-      typeRestarts: pane.typeRestarts)
+      typeRestarts: pane.typeRestarts,
+      typeTitle: pane.typeTitle)
   }
 }
 

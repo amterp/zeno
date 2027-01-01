@@ -1,5 +1,8 @@
 # Using a pane by its type
 
+This page is about panes whose type somebody else wrote. `zeno docs pane-type-guide` builds a type of your
+own from an empty directory.
+
 Every pane has a type. Zeno ships `terminal`, `canvas` and `conversation`, and a plugin may add its
 own, such as a file browser. A plugin's type can declare what other panes, agents and scripts may use:
 **fields** to read, **methods** to run, and **events** to wait for. `zeno window --json` gives each
@@ -7,14 +10,28 @@ pane's `type`, and these commands use what the type declares:
 
     zeno pane describe otter              what it declares, and what each method takes
     zeno pane get otter                   every field; name one to print its value alone
+    zeno pane items otter                 the items of a list, on the screen or not
     zeno pane call otter sort by=size     run a method, and print what it returns
     zeno pane next-event otter            wait for an event, or for a field to change
 
 The names `sort`, `path` and `opened` below stand for whatever `describe` lists. Each command asks the
 daemon, so it works with no window open, and on a pane of a linked machine too. A terminal declares
 nothing, and `describe` says so. Use `zeno pane send`, `read` and `wait` on a pane with a shell.
+`send` and `read` work on a pane that draws rows as well.
 
 Add `--json` to any of them for the message that the API gives (`zeno docs api`).
+
+## Reading a list
+
+`zeno pane read` gives what is drawn, cut to the pane's width. `items` gives what a list holds, one
+line of JSON for each item its filter leaves:
+
+    zeno pane items otter files --from 101 --limit 50
+
+It prints 100 items unless `--limit` says otherwise, 512 at most, and the last line says how to read on
+when there are more. The list's name can be left out when the pane has one list. It works while the
+type's code is busy or broken. With `--json`, `matching` and `total` count the items with the filter
+and without it.
 
 ## Making a pane of a type
 
@@ -72,8 +89,8 @@ Wait with `next-event` there.
 
 ## From a plugin or a program
 
-In Lua, `zeno.pane.describe`, `zeno.pane.get`, `zeno.pane.call` and the event `pane.type_event` do the
-same (`zeno docs plugins`). `zeno.pane.call_latest` is for a pane that follows another, such as a
-preview that follows a selection: when calls come faster than the method ends, only the newest waits,
-and those between are dropped. The API has `pane.describe`, `pane.get`, `pane.call` and
-`pane.next_event` (`zeno docs api`).
+In Lua, `zeno.pane.describe`, `zeno.pane.get`, `zeno.pane.items`, `zeno.pane.call` and the event
+`pane.type_event` do the same (`zeno docs plugins`). `zeno.pane.call_latest` is for a pane that follows
+another, such as a preview that follows a selection: when calls come faster than the method ends, only
+the newest waits, and those between are dropped. The API has `pane.describe`, `pane.get`,
+`pane.items`, `pane.call` and `pane.next_event` (`zeno docs api`).

@@ -704,6 +704,8 @@ impl Place {
             self.top = index;
             return;
         }
+        // A list that other pieces leave no row still has a place, as one with a single row has.
+        let height = height.max(1);
         let highest = (index + 1).saturating_sub(height);
         self.top = self.top.clamp(highest, index).min(matching.saturating_sub(height));
     }

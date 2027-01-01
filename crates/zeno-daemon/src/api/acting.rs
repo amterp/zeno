@@ -150,6 +150,12 @@ fn answered(correlation: String, reply: &Reply) -> api::Answer {
         proto::Outcome::NotThere => {
             refused(correlation, api::Refusal::NotFound, reply.reason.clone())
         }
+        proto::Outcome::Queued => api::Answer {
+            correlation,
+            outcome: api::Outcome::Unknown.into(),
+            reason: reply.reason.clone(),
+            ..api::Answer::default()
+        },
         proto::Outcome::Refused | proto::Outcome::Unspecified => {
             refused(correlation, api::Refusal::Unspecified, reply.reason.clone())
         }

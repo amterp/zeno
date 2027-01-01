@@ -104,7 +104,7 @@ pub(crate) struct Watch {
     /// Whether the caller asked to hear [`Seen::Layout`].
     layout: bool,
     /// What was last sent about each pane, so a change heard twice is sent once.
-    sent: BTreeMap<PaneKey, (String, i64, Option<String>)>,
+    sent: BTreeMap<PaneKey, Said>,
     /// What was last sent about each daemon. One missing is connected, so a watch on a window
     /// whose daemons are all answering says nothing about daemons at all.
     health: BTreeMap<DaemonId, Health>,
@@ -363,7 +363,11 @@ impl Drop for Watch {
     }
 }
 
-fn watch_key(agent: &PaneAgent) -> (String, i64, Option<String>) {
+/// The state, since when, what covers the prompt, and what the pane's type asks.
+type Said = (String, i64, Option<String>, Option<String>);
+
+fn watch_key(agent: &PaneAgent) -> Said {
+    let asks = agent.asks.as_ref().map(|asks| asks.asks.said());
     if !agent.has_agent
         && agent.watch_state != AgentState::Unreachable
         && let Some(program) = agent.program_status.displayed()
@@ -372,9 +376,11 @@ fn watch_key(agent: &PaneAgent) -> (String, i64, Option<String>) {
             program.state.to_string(),
             i64::try_from(program.since_ms).unwrap_or(i64::MAX),
             agent.prompt_covered_by.clone(),
+            asks,
         );
     }
-    (agent.watch_state.as_str().to_string(), agent.since_ms, agent.prompt_covered_by.clone())
+    let state = agent.watch_state.as_str().to_string();
+    (state, agent.since_ms, agent.prompt_covered_by.clone(), asks)
 }
 
 /// A pane's state, with its label when `labelled`: a watch is read by a person as often as by a

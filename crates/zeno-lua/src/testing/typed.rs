@@ -1,7 +1,7 @@
 //! Panes of the types that the plugin under test defines, each with its code running
 //! (`docs/lua-plugins.md`, section 5.4).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde::Deserialize;
@@ -15,7 +15,7 @@ use crate::command::read_params;
 use crate::host::{Json, JsonMap};
 use crate::pane_code::{Behavior, Call, CallEnd, Sink, Told, Update};
 use crate::pane_run::{PaneCode, TypeCode};
-use crate::runtime::PluginType;
+use crate::runtime::{FirstCommand, PluginType};
 
 /// The size of a pane that a test opens without one.
 const SIZE: GivenSize = GivenSize { cols: 80, rows: 24 };
@@ -44,6 +44,8 @@ struct Held {
     failed: Option<String>,
     events: Vec<Json>,
     ended: BTreeMap<u64, CallEnd>,
+    /// Every call made in the pane.
+    called: BTreeSet<u64>,
     /// Set once the code that shows itself here has been replaced or its pane is closed.
     gone: bool,
 }
@@ -63,8 +65,12 @@ impl Sink for Shown {
         if let Some(fields) = update.fields {
             held.fields = fields;
         }
-        held.focus = update.focus.or(held.focus.take());
-        held.title = update.title.or(held.title.take());
+        if let Some(focus) = update.focus {
+            held.focus = Some(focus).filter(|focus| !focus.is_empty());
+        }
+        if let Some(title) = update.title {
+            held.title = Some(title).filter(|title| !title.is_empty());
+        }
         held.notice = update.notice.or(held.notice.take());
         held.ended.extend(update.answers.into_iter().map(|answer| (answer.id, answer.end)));
         held.events.extend(
@@ -153,6 +159,10 @@ impl Harness {
         let said = found.read.map_err(wrong)?;
         let args = named("args", given.remove("args"))?;
         let args = read_params(name, &said.declaration.args, &args, &*self.clock).map_err(wrong)?;
+        let is_given_command = given.remove("command").is_some();
+        if let Some(FirstCommand::From(code)) = found.first_command.filter(|_| !is_given_command) {
+            code.first_command(&args).map_err(wrong)?;
+        }
         let fields = named("fields", given.remove("fields"))?;
         let size: GivenSize = match given.remove("size") {
             Some(size) => serde_json::from_value(size)
@@ -225,19 +235,20 @@ impl Harness {
         self.last_call += 1;
         let id = self.last_call;
         let call = Call { method: method.to_string(), args, caller, through: Vec::new() };
-        self.typed_pane("t.call", reference)?.code.tell(Told::Call { id, call });
+        let typed = self.typed_pane("t.call", reference)?;
+        typed.shown.held().called.insert(id);
+        typed.code.tell(Told::Call { id, call });
         self.settle();
         self.call_of_type(reference, id)
     }
 
     /// How a call stands that waited when it was made.
     pub(super) fn call_of_type(&mut self, reference: &str, id: u64) -> Result<Called, String> {
-        if id == 0 || id > self.last_call {
-            return Err(format!("t.call_ended: there is no call {id}"));
+        let held = self.typed_pane("t.call_ended", reference)?.shown.held();
+        if !held.called.contains(&id) {
+            return Err(format!("t.call_ended: there is no call {id} of this pane"));
         }
-        let ended =
-            self.typed_pane("t.call_ended", reference)?.shown.held().ended.get(&id).cloned();
-        Ok(ended.map_or(Called::Waits(id), Called::Ended))
+        Ok(held.ended.get(&id).cloned().map_or(Called::Waits(id), Called::Ended))
     }
 
     pub(super) fn cancel_call_of_type(&mut self, reference: &str, id: u64) -> Result<(), String> {
@@ -287,12 +298,23 @@ impl Harness {
             typed.end();
             let held = {
                 let mut held = typed.shown.held();
+                let called = std::mem::take(&mut held.called);
+                let mut ended = std::mem::take(&mut held.ended);
+                for id in &called {
+                    ended.entry(*id).or_insert_with(|| {
+                        CallEnd::Unknown(
+                            "The code of the pane's type was stopped before the method ended."
+                                .to_string(),
+                        )
+                    });
+                }
                 Held {
                     fields: std::mem::take(&mut held.fields),
                     focus: held.focus.take(),
                     title: held.title.take(),
                     events: std::mem::take(&mut held.events),
-                    ended: std::mem::take(&mut held.ended),
+                    ended,
+                    called,
                     ..Held::default()
                 }
             };

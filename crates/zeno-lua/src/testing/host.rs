@@ -6,15 +6,17 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use zeno_core::diagnostics::poison;
-use zeno_core::file_ref::FileRef;
+use zeno_core::file_ref::{FileKind, FileRef};
 use zeno_core::input::{Chord, check_key_count};
 use zeno_core::overlay::{Draft, Owner, Rejection, RejectionCode, Scope};
+use zeno_rows::{Item, ListSource};
 use zeno_verbs::asked::{self, Bindings, Change, Effect, Standing};
 use zeno_verbs::{Ending, Reason, Rules, UseId, lines};
 
 use super::FixtureWorld;
 use super::fixtures::Tag;
-use super::io::{Execs, Files, Processes, SpawnFixtureEvent};
+use super::io::{Execs, Files, MACHINES, Processes, SpawnFixtureEvent};
+use super::lists::Lists;
 use crate::crew::StateId;
 use crate::host::{
     Bound, Called, Clock, Decoration, FakeClock, Holding, Host, Intent, Json, JsonMap,
@@ -25,7 +27,7 @@ use crate::host::{
     Exec, ExecId, ExecResult, FileStat, IoFailure, PidInfo, PidWatch, ProcessEvent, ProcessId,
     Spawn, WriteFile,
 };
-use crate::host_io::{FileCall, FileDone};
+use crate::host_io::{FileCall, FileDone, FileList, Wake};
 use crate::plugin::expect_to_json;
 
 type LinkedSettings = BTreeMap<String, JsonMap>;
@@ -127,7 +129,7 @@ pub struct Recorded {
     pub canvases: BTreeMap<String, crate::host::CanvasRead>,
     /// The rows `zeno.pane.read` finds, by pane ID. A pane with none is blank.
     pub pane_rows: BTreeMap<String, super::pane_text::PaneRows>,
-    /// What `zeno.pane.describe` and `zeno.pane.get` find, by pane ID.
+    /// What `zeno.pane.describe`, `zeno.pane.get` and `zeno.pane.items` find, by pane ID.
     pub pane_types: BTreeMap<String, super::pane_type::PaneType>,
     pub latest_calls: Vec<crate::host::LatestCall>,
     /// The logs `zeno.msg.history` finds, by group. A group with none has an empty one.
@@ -412,6 +414,7 @@ pub struct RecordingHost {
     execs: Arc<Mutex<Execs>>,
     processes: Arc<Mutex<Processes>>,
     files: Arc<Mutex<Files>>,
+    pub(super) lists: Lists,
 }
 
 impl RecordingHost {
@@ -430,12 +433,47 @@ impl RecordingHost {
         host
     }
 
+    /// Whether `file` is one of this machine.
+    pub(super) fn has_here(&self, file: &FileRef) -> bool {
+        file.daemon.is_empty() || file.daemon == self.recorded().world.machine.daemon
+    }
+
+    fn reach(&self, file: &FileRef) -> Result<String, IoFailure> {
+        if self.recorded().down.contains(&file.daemon) {
+            return Err(IoFailure::new("unreachable"));
+        }
+        Ok(self.fixture_path(file))
+    }
+
+    pub(super) fn content_of(&self, file: &FileRef) -> Result<Vec<u8>, IoFailure> {
+        self.read_file(&self.reach(file)?, usize::MAX)
+    }
+
+    /// The entries of a directory, in no order.
+    pub(super) fn entries_of(&self, directory: &FileRef) -> Result<Vec<Item>, IoFailure> {
+        let path = self.reach(directory)?;
+        let home = self.recorded().world.machine.home.clone();
+        let entries = poison::lock(&self.files, "plugin.test.fs").entries(&path, &home)?;
+        let item = |(name, stat): (String, FileStat)| {
+            let is_file = stat.kind == "file";
+            let file = FileRef {
+                path: format!("{}/{name}", directory.path.trim_end_matches('/')),
+                kind: Some(if is_file { FileKind::File } else { FileKind::Directory }),
+                size_bytes: is_file.then_some(stat.size_bytes),
+                ..directory.clone()
+            };
+            let modified_at_ms = stat.modified_at_ms.and_then(|at_ms| u64::try_from(at_ms).ok());
+            Item::Entry { file, name, modified_at_ms }
+        };
+        Ok(entries.into_iter().map(item).collect())
+    }
+
     /// Where the test keeps `file`: a file of another machine is apart from this one's.
     pub(super) fn fixture_path(&self, file: &FileRef) -> String {
-        if file.daemon.is_empty() || file.daemon == self.recorded().world.machine.daemon {
+        if self.has_here(file) {
             file.path.clone()
         } else {
-            format!("/machines/{}{}", file.daemon, file.path)
+            format!("{MACHINES}/{}{}", file.daemon, file.path)
         }
     }
 
@@ -452,7 +490,9 @@ impl RecordingHost {
             )
         } else {
             let home = self.recorded().world.machine.home.clone();
-            poison::lock(&self.files, "plugin.test.fs").remove(path, &home)
+            poison::lock(&self.files, "plugin.test.fs").remove(path, &home)?;
+            self.lists.files_changed();
+            Ok(())
         }
     }
 
@@ -646,7 +686,19 @@ impl Host for RecordingHost {
             content,
             options,
             self.clock.now_ms(),
-        )
+        )?;
+        self.lists.files_changed();
+        Ok(())
+    }
+
+    fn open_list(
+        &self,
+        _: StateId,
+        file: &FileRef,
+        of: FileList,
+        wake: Wake,
+    ) -> Result<Arc<dyn ListSource>, IoFailure> {
+        Ok(self.lists.open(self, file, of, wake))
     }
 
     fn stat_file(&self, path: &str) -> Result<Option<FileStat>, IoFailure> {
@@ -701,6 +753,10 @@ impl Host for RecordingHost {
 
     fn pane_fields(&self, pane: &str, field: Option<&str>) -> Result<Json, Reason> {
         self.typed(pane)?.read(field)
+    }
+
+    fn pane_items(&self, asked: zeno_api::ListPaneItems) -> Result<Json, Reason> {
+        self.typed(&asked.pane)?.items(&asked)
     }
 
     fn history(&self, asked: &crate::host::HistoryAsked) -> Result<zeno_api::Page, Reason> {

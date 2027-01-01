@@ -57,3 +57,13 @@ t.case("caps name their occupants and cancel updates the badge", function()
   t.eq(t.run_command("watch cancel --pane owner").exit, 0)
   t.eq(#t.decorations(owner), 0)
 end)
+
+t.case("a question of a pane's type counts as blocked whatever its agent does", function()
+  local owner = t.pane{ callsign = "owner" }
+  local target = t.pane{ callsign = "target", harness = "codex" }
+  t.state(target, "working")
+  t.eq(t.run_command("watch add --pane target --until blocked", { pane = owner }).exit, 0)
+  t.expect_no_intent()
+  t.update_pane(target, { asks = { type = "files.browser", title = "Delete it?", since_ms = 1 } })
+  t.expect_intent{ intent = "post", to = { owner.id } }
+end)

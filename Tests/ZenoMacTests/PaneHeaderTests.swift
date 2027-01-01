@@ -205,6 +205,22 @@ func focusedHeaderTintFollowsTheRaisedColor() throws {
   #expect(drawn.shownStateWord == nil)
 }
 
+@Test("a canvas is called what its type calls it, before its document's title")
+@MainActor func aCanvasSaysTheTitleOfItsType() {
+  for (beside, text) in [("Draft", "otter  Draft"), ("Report", "otter  Report")] {
+    let pane = Roster.Pane(
+      key: PaneKey(daemon: "local", pane: "p1"), label: "otter · \(beside)", onScreen: true,
+      callsign: "otter", besideCallsign: beside, typeTitle: beside == "Draft" ? "Draft" : "")
+    let header = PaneHeaderView(frame: CGRect(x: 0, y: 0, width: 240, height: 24))
+    header.showCanvas(title: "Report")
+    header.show(
+      SidebarModel.paneRow(
+        pane, in: "w1:t1", agent: PaneAgent(state: "unknown"), now: epoch, presses: (0, 1),
+        onScreen: true))
+    #expect(header.shownName == text)
+  }
+}
+
 @Test("a web page's own title gives way to the name somebody gave its pane")
 @MainActor func aPagesOwnTitleYieldsToAGivenName() {
   for (givenName, text) in [("", "otter  Docs"), ("Release", "otter  Release")] {

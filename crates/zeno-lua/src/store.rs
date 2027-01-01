@@ -81,6 +81,12 @@ pub struct StoredRecord {
     pub set_at_ms: Option<u64>,
 }
 
+impl StoredRecord {
+    fn is_of(&self, namespace: &str, key: &str, pane: Option<&str>) -> bool {
+        self.namespace == namespace && self.key == key && self.pane.as_deref() == pane
+    }
+}
+
 impl Stored {
     pub fn empty(plugin: &PluginIdentity) -> Stored {
         Stored {
@@ -165,13 +171,21 @@ pub(crate) struct SharedStore {
     /// Held for as long as one state changes the plugin's own keys, so that nobody writes between
     /// what `store:update` reads and what it writes. Readers do not wait for it.
     writing: Mutex<()>,
+    /// Held from the moment a record is kept until the host has taken or refused it, so that no
+    /// other state takes a record that may be refused for the one to go back to, and none is saved.
+    publishing: Mutex<()>,
     /// Held while the store is written to disk, so that an older copy never lands on a newer one.
     saving: Mutex<()>,
 }
 
 impl SharedStore {
     pub(crate) fn new(kept: Kept) -> SharedStore {
-        SharedStore { kept: Mutex::new(kept), writing: Mutex::new(()), saving: Mutex::new(()) }
+        SharedStore {
+            kept: Mutex::new(kept),
+            writing: Mutex::new(()),
+            publishing: Mutex::new(()),
+            saving: Mutex::new(()),
+        }
     }
 
     pub(crate) fn kept(&self) -> MutexGuard<'_, Kept> {
@@ -180,6 +194,10 @@ impl SharedStore {
 
     pub(crate) fn writing(&self) -> MutexGuard<'_, ()> {
         poison::lock(&self.writing, "plugin.store.writing")
+    }
+
+    pub(crate) fn publishing(&self) -> MutexGuard<'_, ()> {
+        poison::lock(&self.publishing, "plugin.store.publishing")
     }
 
     pub(crate) fn saving(&self) -> MutexGuard<'_, ()> {
@@ -362,9 +380,21 @@ impl Kept {
         self.recount();
     }
 
-    /// Puts back the records as they were before a publication the host then refused.
-    pub fn restore_records(&mut self, records: Vec<StoredRecord>) {
-        self.stored.records = records;
+    /// The record of a key as it stands.
+    pub fn record(&self, namespace: &str, key: &str, pane: Option<&str>) -> Option<&StoredRecord> {
+        self.stored.records.iter().find(|record| record.is_of(namespace, key, pane))
+    }
+
+    /// Puts one record back as it was `before` a publication that the host then refused, unless
+    /// another of the plugin's states has set it since and it no longer stands as `after`.
+    pub fn undo_record(&mut self, after: Option<&StoredRecord>, before: Option<StoredRecord>) {
+        let Some(either) = after.or(before.as_ref()) else { return };
+        let (namespace, key) = (either.namespace.as_str(), either.key.as_str());
+        if self.record(namespace, key, either.pane.as_deref()) != after {
+            return;
+        }
+        self.stored.records.retain(|record| Some(record) != after);
+        self.stored.records.extend(before);
         self.recount();
     }
 
@@ -382,9 +412,7 @@ impl Kept {
         set_at_ms: u64,
         others_bytes: usize,
     ) -> Result<(), Refused> {
-        let same = |record: &StoredRecord| {
-            record.namespace == namespace && record.key == key && record.pane.as_deref() == pane
-        };
+        let same = |record: &StoredRecord| record.is_of(namespace, key, pane);
         let Some(value) = value else {
             if self.stored.records.iter().any(same) {
                 self.stored.records.retain(|record| !same(record));
@@ -720,6 +748,26 @@ mod tests {
         assert_eq!(kept.schedule(timer(5), 0), Ok(None));
         assert_eq!(kept.schedule(timer(9), 0), Ok(Some(timer(5))));
         assert_eq!(kept.timers(), [timer(9)]);
+    }
+
+    #[test]
+    fn a_refused_record_takes_back_only_itself() {
+        let mut kept = Kept::new(Stored::empty(&plugin()));
+        let set = |kept: &mut Kept, key: &str, value: u64| {
+            kept.keep_record("n", key, None, Some(value.into()), value, 0).unwrap();
+            kept.record("n", key, None).cloned()
+        };
+        let first = set(&mut kept, "mine", 1);
+        let refused = set(&mut kept, "mine", 2);
+        let others = set(&mut kept, "others", 3);
+        kept.undo_record(refused.as_ref(), first.clone());
+        assert_eq!(kept.record("n", "mine", None), first.as_ref());
+        assert_eq!(kept.record("n", "others", None), others.as_ref());
+
+        let refused = set(&mut kept, "mine", 4);
+        let newer = set(&mut kept, "mine", 5);
+        kept.undo_record(refused.as_ref(), first);
+        assert_eq!(kept.record("n", "mine", None), newer.as_ref());
     }
 
     #[test]

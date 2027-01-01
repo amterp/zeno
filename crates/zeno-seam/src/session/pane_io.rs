@@ -983,6 +983,9 @@ fn send_ordered(
     match answer.outcome() {
         zeno_daemon_proto::Outcome::Done | zeno_daemon_proto::Outcome::AlreadySo => Ok(()),
         zeno_daemon_proto::Outcome::NotThere => Err(Refusal::NotThere(answer.reason)),
+        zeno_daemon_proto::Outcome::Queued => {
+            Err(Refusal::Unanswered { detail: answer.reason, made: None })
+        }
         _ => Err(Refusal::Declined(answer.reason)),
     }
 }

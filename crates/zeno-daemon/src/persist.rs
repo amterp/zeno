@@ -531,6 +531,11 @@ impl Pane {
         self.rows.is_some() || self.typed.is_some()
     }
 
+    /// What its type called it.
+    pub(crate) fn type_title(&self) -> String {
+        self.typed.as_ref().map(|typed| typed.title.clone()).unwrap_or_default()
+    }
+
     /// The type its record names.
     pub(crate) fn type_record(&self) -> Option<proto::PaneType> {
         match &self.typed {
@@ -560,6 +565,9 @@ pub(crate) struct PaneType {
     /// The piece that has the keys.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) focus: Option<String>,
+    /// What the code last called the pane, which it is called until the code runs again.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) title: String,
 }
 
 /// The window a pane floats over. Its rev is the pane's `window_float_rev`.

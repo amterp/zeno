@@ -59,6 +59,18 @@ t.case("it hears of a new size, and keeps its fields through a reload and a rest
   end
 end)
 
+t.case("a call whose code is loaded again has an unknown end", function()
+  local pane, other = open(), open()
+  t.exec_fixture{ at = "5s" }
+  local call = t.call(pane, "fetch").call
+  t.eq(pcall(t.call_ended, other, call), false)
+  t.exec_fixture{}
+  t.exec_fixture{}
+  t.reload()
+  t.advance("5s")
+  t.eq(t.call_ended(pane, call).ended, "unknown")
+end)
+
 t.case("what a type does not have is refused by name", function()
   local pane = open()
   t.eq(pcall(t.key, pane, "cmd+x"), false)

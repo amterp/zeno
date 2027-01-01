@@ -13,8 +13,8 @@ use zeno_core::link_rules::{
     LinkRule, PluginLayer, PluginLinkFailure, PluginLinkRule, PluginLinkRules,
 };
 use zeno_core::mirror::backend::{
-    Adapter, AgentFacts, ClosedPane, CopyNode, Pane, PaneId, PaneKind, PluginAction, PluginPaneUse,
-    Progress, ProgressState, Resume, SplitAxis, Tab, TabId, UnreadInput,
+    Adapter, AgentFacts, ClosedPane, CopyNode, Pane, PaneAsks, PaneId, PaneKind, PluginAction,
+    PluginPaneUse, Progress, ProgressState, Resume, SplitAxis, Tab, TabId, UnreadInput,
 };
 use zeno_core::mirror::{BackendEvent, Restored, Snapshot};
 use zeno_core::pane_type::{PaneType, TypeFacts, TypeNotice};
@@ -304,18 +304,9 @@ pub fn pane(mut record: proto::Pane) -> Pane {
     let episodes = Box::new(record.episodes());
     let type_facts = type_facts(&mut record);
     let facts = record.facts.unwrap_or_default();
-    let kind = match record.kind {
-        Some(proto::pane::Kind::Canvas(canvas)) => PaneKind::Canvas(canvas_metadata(canvas)),
-        Some(proto::pane::Kind::Conversation(conversation)) => {
-            PaneKind::Conversation(read_conversation(conversation))
-        }
-        Some(proto::pane::Kind::Terminal(_)) => PaneKind::Terminal,
-        Some(proto::pane::Kind::Rows(_)) => PaneKind::Rows,
-        None => PaneKind::Unknown,
-    };
     Pane {
         id: PaneId::new(record.pane),
-        kind,
+        kind: pane_kind(record.kind),
         pane_type,
         // Which tab holds it is the tab trees' to say; the mirror sets it.
         tab: TabId::new(""),
@@ -360,6 +351,11 @@ pub fn pane(mut record: proto::Pane) -> Pane {
             program: unread.program,
             pid: unread.pid,
         }),
+        asks: record.asks.map(|asks| PaneAsks {
+            type_name: asks.r#type,
+            title: asks.title,
+            since_ms: asks.since_ms,
+        }),
         quiet: record.quiet,
         quick_terminal: record.quick_terminal,
         show_in_sidebar: record.show_in_sidebar,
@@ -389,14 +385,32 @@ pub fn pane(mut record: proto::Pane) -> Pane {
     }
 }
 
+fn pane_kind(kind: Option<proto::pane::Kind>) -> PaneKind<zeno_core::canvas::CanvasMetadata> {
+    match kind {
+        Some(proto::pane::Kind::Canvas(canvas)) => PaneKind::Canvas(canvas_metadata(canvas)),
+        Some(proto::pane::Kind::Conversation(conversation)) => {
+            PaneKind::Conversation(read_conversation(conversation))
+        }
+        Some(proto::pane::Kind::Terminal(_)) => PaneKind::Terminal,
+        Some(proto::pane::Kind::Rows(_)) => PaneKind::Rows,
+        None => PaneKind::Unknown,
+    }
+}
+
+pub(crate) fn takes_all_keys(record: &proto::Pane) -> bool {
+    matches!(record.kind, Some(proto::pane::Kind::Rows(_))) && !record.takes_text
+}
+
 fn type_facts(record: &mut proto::Pane) -> TypeFacts {
     TypeFacts {
         keys: std::mem::take(&mut record.type_keys),
+        takes_all_keys: takes_all_keys(record),
         notice: record
             .type_notice
             .take()
             .map(|notice| TypeNotice { text: notice.text, fault: notice.fault }),
         restarts: record.type_restarts,
+        title: std::mem::take(&mut record.type_title),
     }
 }
 

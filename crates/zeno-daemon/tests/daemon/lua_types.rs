@@ -10,9 +10,14 @@ use zeno_harness::requests::machine_link;
 
 use crate::api_linked::{LogsOnFailure, identity};
 use crate::machine_links::{Ssh, set};
+use crate::pane_calls::call;
 use crate::pane_types::{Listening, keys_of, until_says};
 use crate::persistence::record;
-use crate::pushed_plugins::{file, init_lua, pushed};
+use crate::plugin_isolation::HeldFile;
+use crate::pushed_plugins::{
+    answer_to, before_it_reads_the_code, file, init_lua, pushed, set_plugins,
+};
+use crate::reopen::{close, reopened};
 use crate::support::*;
 use crate::workspace::{put, workstation};
 
@@ -84,7 +89,7 @@ fn counter(says: &str) -> String {
 }
 
 fn until_called(pane: &mut Listening, title: &str) {
-    let called = || record(&snapshot(&mut pane.control), "keys").title == title;
+    let called = || record(&snapshot(&mut pane.control), "keys").type_title == title;
     until(&format!("the pane to be called {title}"), called, ());
 }
 
@@ -125,6 +130,93 @@ fn a_shell_runs_the_lua_of_its_type_and_outlives_its_mistakes() {
 
     pane.press('b', proto::KeyAction::Press);
     pane.until_heard(b"b");
+
+    let untitled = "return { content = 'shell' }";
+    pushed(&mut control, with_types(&[("counter", untitled)]), &Value::Null);
+    until_called(&mut pane, "");
+}
+
+#[test]
+fn the_program_in_a_shell_and_its_type_each_have_a_title() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    pushed(&mut control, with_types(&[("counter", &counter("pressed"))]), &Value::Null);
+    make_of_type(&mut control, "p1", "user.counter");
+    let titles = |control: &mut Control| {
+        let snapshot = snapshot(control);
+        let record = record(&snapshot, "p1");
+        (record.title.clone(), record.type_title.clone())
+    };
+    daemon.type_into("p1", "printf '\\033]2;%s\\007' the-program; cat");
+    until(
+        "both titles",
+        || titles(&mut control) == ("the-program".to_string(), "pressed 0".to_string()),
+        || format!("{:?}", titles(&mut daemon.connect())),
+    );
+}
+
+/// It is the new code's to do, and not the copy's that makes way.
+#[test]
+fn a_types_key_pressed_while_its_plugin_loads_again_is_told_once() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    pushed(&mut control, with_types(&[("counter", &counter("pressed"))]), &Value::Null);
+    make_of_type(&mut control, "first", "user.counter");
+    let mut pane = Listening::of_type(&daemon, "user.counter", &serde_json::json!({}));
+    until_called(&mut pane, "pressed 0");
+
+    let disk = HeldFile::new(&daemon, "slow");
+    let mut slow = init_lua("zeno.fs.read('~/slow')");
+    slow.files.push(file("panes/counter.lua", &counter("counted")));
+    let asked = control.send(set_plugins(vec![slow], &Value::Null));
+    disk.until_read();
+    pane.take("cmd+j");
+    disk.release();
+    assert_eq!(answer_to(&mut control, asked).outcome(), Outcome::Done);
+    until_called(&mut pane, "counted 1");
+    pane.take("cmd+j");
+    until_called(&mut pane, "counted 2");
+}
+
+/// The daemon that took over has not read the plugins yet when the key comes.
+#[test]
+fn a_types_key_pressed_after_a_handoff_waits_for_the_plugins() {
+    let mut daemon = daemon();
+    let mut control = daemon.connect();
+    pushed(&mut control, with_types(&[("counter", &counter("pressed"))]), &Value::Null);
+    make_of_type(&mut control, "first", "user.counter");
+    let mut pane = Listening::of_type(&daemon, "user.counter", &serde_json::json!({}));
+    until_called(&mut pane, "pressed 0");
+
+    let hold = before_it_reads_the_code(&mut daemon, |daemon| {
+        let replaced = daemon.replace(None);
+        assert_eq!(replaced.outcome(), Outcome::Done, "{replaced:?}");
+    });
+    pane.reconnect(&daemon);
+    pane.take("cmd+j");
+    pane.press('a', proto::KeyAction::Press);
+    pane.until_heard(b"a");
+    assert_eq!(record(&snapshot(&mut pane.control), "keys").type_title, "pressed 0");
+    std::fs::remove_file(&hold).unwrap();
+    until_called(&mut pane, "pressed 1");
+    pane.take("cmd+j");
+    until_called(&mut pane, "pressed 2");
+}
+
+#[test]
+fn a_reopened_shell_keeps_its_title_when_its_type_is_gone() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    pushed(&mut control, with_types(&[("counter", &counter("pressed"))]), &Value::Null);
+    make_of_type(&mut control, "p1", "user.counter");
+    let title = |control: &mut Control| record(&snapshot(control), "p1").type_title.clone();
+    until("the pane to have its title", || title(&mut control) == "pressed 0", ());
+
+    close(&mut control, "p1");
+    pushed(&mut control, vec![init_lua("")], &Value::Null);
+    refused_until(&mut control, "user.counter", "no pane type");
+    reopened(&mut control, "p1", "t2");
+    assert_eq!(title(&mut control), "pressed 0");
 }
 
 /// It has the source of a type that Zeno's own code is, and is not one.
@@ -164,7 +256,7 @@ fn a_type_opens_a_pane_beside_its_own_and_knows_its_id_at_once() {
 
     pane.take("cmd+j");
     let opened = || {
-        let title = record(&snapshot(&mut pane.control), "keys").title.clone();
+        let title = record(&snapshot(&mut pane.control), "keys").type_title.clone();
         title.strip_suffix(" known").map(str::to_string)
     };
     let id = until_some("the pane to name the one it opened", opened);
@@ -174,6 +266,36 @@ fn a_type_opens_a_pane_beside_its_own_and_knows_its_id_at_once() {
     let made = record(&snapshot, &id).r#type.clone().map(|named| named.name);
     assert_eq!(made.as_deref(), Some("user.opener"));
     assert_eq!(tab_shape(&mut control, "t1"), format!("[keys/{id} 0.25]"));
+}
+
+/// Each waits for the other's method to end, so the second call back is refused.
+#[test]
+fn two_panes_whose_methods_call_each_other_are_stopped() {
+    let text = "return { content = 'shell',
+        fields = { said = { type = 'string', default = 'nothing' } },
+        title = function(view) return view.fields.said end,
+        methods = {
+          begin = { args = { other = 'string' }, run = function(view, args)
+            local called = zeno.pane.call(args.other, 'back', { to = view.pane },
+              { await = true })
+            view.fields.said = called.outcome .. ' ' .. called.result.said
+          end },
+          back = { args = { to = 'string' }, run = function(view, args)
+            local called = zeno.pane.call(args.to, 'begin', { other = view.pane },
+              { await = true })
+            return { said = called.outcome .. ' ' .. called.reason .. ' from ' .. view.caller }
+          end },
+        } }";
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    pushed(&mut control, with_types(&[("caller", text)]), &Value::Null);
+    make_of_type(&mut control, "p1", "user.caller");
+    make_of_type(&mut control, "p2", "user.caller");
+    let args = serde_json::json!({ "other": "p2" });
+    let asked = call("p1", "begin", &args, "begin", 0);
+    daemon.api().ask(on_pane(asked));
+    let mut stopped = || record(&snapshot(&mut control), "p1").type_title.clone();
+    until("the call back to be refused", || stopped() == "done refused call_loop from p1", ());
 }
 
 /// A type works in a directory of whichever machine it is on: it writes and reads a file there,
@@ -223,7 +345,7 @@ fn a_load_works_on_the_files_of_another_machine_as_on_its_own() {
         Input::connect(ssh.near.socket_path())
             .send(name, Event::TypeKey(input_event::TypeKey { chord: "cmd+j".to_string() }));
         let expected = format!("a note, a note {name}, no such thing, {name} streams, 0");
-        let worked = || record(&snapshot(&mut control), name).title == expected;
+        let worked = || record(&snapshot(&mut control), name).type_title == expected;
         until(&format!("the work on the {name} machine"), worked, ());
     }
 }

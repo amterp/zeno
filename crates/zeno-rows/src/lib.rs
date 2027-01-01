@@ -15,6 +15,7 @@
 
 mod bindings;
 mod board;
+mod files;
 mod frame;
 mod layout;
 mod memory;
@@ -25,6 +26,7 @@ mod text;
 
 pub use bindings::{Bindings, Bound};
 pub use board::{Board, Outcome, RowsInput, Wanted};
+pub use files::{EntryName, Search, line_text};
 pub use frame::{Cursor, Frame, FrameRow, Height, Listed, Part, Size};
 pub use layout::{Clusters, Laid, LaidRow, Placed, Under, one_cell_each};
 pub use memory::{Kept, ListOf, MemoryList, Room};

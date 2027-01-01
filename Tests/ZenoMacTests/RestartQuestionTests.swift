@@ -15,6 +15,15 @@ struct RestartQuestionTests {
     #expect(!RestartQuestion.asks(PaneAgent(state: "crashed"), optionHeld: false))
   }
 
+  @Test("a question of the pane's type leaves it to the agent's own state")
+  func aQuestionOfTheType() {
+    var agent = PaneAgent(state: "blocked")
+    agent.stateUnderQuestion = "idle"
+    #expect(!RestartQuestion.asks(agent, optionHeld: false))
+    agent.stateUnderQuestion = "working"
+    #expect(RestartQuestion.asks(agent, optionHeld: false))
+  }
+
   @Test(
     "an agent doing anything else asks",
     arguments: [

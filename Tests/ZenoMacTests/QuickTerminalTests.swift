@@ -116,6 +116,51 @@ struct QuickTerminalTests {
     #expect(!picker.isShown)
   }
 
+  @Test("its own pane's type asks over it while it shows, and not while it is hidden", .ownsTheSeam)
+  func paneQuestion() async throws {
+    let recording = seam(RecordingDispatcher())
+    let controller = QuickTerminalController { _, _, _ in }
+    let picker = offscreenPanel()
+    let moved = Panel()
+    controller.makePicker = { picker }
+    controller.presenting = { _ in moved }
+    let pane = PaneKey(daemon: "local", pane: "quick")
+    let prompt = try #require(
+      Core.PluginPrompt(
+        .with {
+          $0.daemonID = "local"
+          $0.id = 7
+          $0.title = "Branch name"
+          $0.input = .init()
+        }))
+    #expect(!controller.ask(prompt, in: pane))
+
+    var shown = Zeno_QuickTerminalChanged()
+    shown.presentation = 1
+    shown.visible = true
+    shown.machine.daemonID = "local"
+    shown.machine.daemonSocket = "/nonexistent/daemon.sock"
+    shown.pane.paneID = "quick"
+    shown.pane.linkSocketPath = "/nonexistent/link.sock"
+    controller.apply(shown)
+    #expect(!controller.ask(prompt, in: PaneKey(daemon: "local", pane: "other")))
+    #expect(controller.ask(prompt, in: pane))
+    #expect(picker.headingTitle.stringValue == "Branch name")
+
+    var hidden = shown
+    hidden.presentation = 2
+    hidden.visible = false
+    controller.apply(hidden)
+    await until("the question to be ended") {
+      recording.requests.contains {
+        if case .answerPluginPrompt(let ended) = $0.payload { ended.windowClosed } else { false }
+      }
+    }
+    #expect(!picker.isShown)
+    #expect(!controller.ask(prompt, in: pane))
+    controller.apply(.with { $0.presentation = 3 })
+  }
+
   @Test("changing the theme recolors a plugin prompt open over the Quick Terminal", .ownsTheSeam)
   func themeChangeRecolorsPrompt() async throws {
     let _ = seam(

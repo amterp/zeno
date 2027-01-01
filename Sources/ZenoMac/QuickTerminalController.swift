@@ -16,6 +16,8 @@ public final class QuickTerminalController: NSObject {
   var openExternalURL: (URL) -> Bool = { NSWorkspace.shared.open($0) }
   var makePicker: () -> PickerPanel = { PickerPanel() }
   var makeConfirm: () -> ConfirmPanel = { ConfirmPanel() }
+  /// What moves the panel, overridable by tests so they never bring one on screen.
+  var presenting: (QuickTerminalPanel) -> any QuickTerminalPresenting = { $0 }
   /// The questions of the plugin actions run from the panel since it was last shown.
   private var prompts: PluginPrompts?
   private var hideOnFocusLoss = true
@@ -108,7 +110,7 @@ public final class QuickTerminalController: NSObject {
   func makePanel() {
     let panel = QuickTerminalPanel()
     WindowLook.current.apply(to: panel)
-    let presentation = QuickTerminalPresentation(panel: panel) { revision in
+    let presentation = QuickTerminalPresentation(panel: presenting(panel)) { revision in
       Core.setQuickTerminal(visible: false, presentation: revision)
     }
     panel.heightFraction = heightFraction
@@ -198,6 +200,21 @@ public final class QuickTerminalController: NSObject {
       })
     prompts = made
     return made
+  }
+
+  /// Asks what the code of the panel's own pane wants to know. False when the panel is hidden.
+  func ask(_ prompt: Core.PluginPrompt, in pane: PaneKey) -> Bool {
+    guard let panel, placement?.pane == pane, presentation?.visible == true else { return false }
+    questions(over: panel).ask(prompt, in: pane)
+    return true
+  }
+
+  func withdrawQuestion(daemonID: String, id: UInt64) {
+    prompts?.withdraw(daemonID: daemonID, id: id)
+  }
+
+  func connectionLost(to daemonID: String) {
+    prompts?.connectionLost(to: daemonID)
   }
 
   /// Ends what is being asked over the panel, as closing a window does. An action still running

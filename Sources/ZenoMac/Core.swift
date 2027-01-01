@@ -1348,19 +1348,9 @@ public enum Core {
       switch answer {
       case .ok(let ok): self = .done(text: ok.note, json: ok.hasResultJson ? ok.resultJson : nil)
       case .pluginPrompt(let prompt):
-        let asks: PluginPrompt.Asks
-        switch prompt.asks {
-        case .pick(let pick): asks = .pick(pick)
-        case .input(let input): asks = .input(placeholder: input.placeholder)
-        case .confirm(let confirm): asks = .confirm(confirm)
-        case nil:
-          self = .failed("The action asked a question this version of Zeno cannot show.")
-          return
-        }
-        self = .asks(
-          PluginPrompt(
-            daemonID: prompt.daemonID, id: prompt.id, plugin: prompt.plugin, title: prompt.title,
-            asks: asks))
+        self =
+          PluginPrompt(prompt).map(Self.asks)
+          ?? .failed("The action asked a question this version of Zeno cannot show.")
       case .pluginAnswerUndelivered(let undelivered): self = .undelivered(undelivered.reason)
       case .failure(let failure): self = .failed(failure.reason)
       case .unanswered(let unanswered): self = .failed(unanswered.reason)
@@ -3918,6 +3908,9 @@ public enum Core {
         window.apply(daemon: backend.daemonID, health: backend.state, detail: backend.detail)
         (window as? ZenoWindow)?.pluginActionsChanged()
       }
+      if backend.state != "connected" {
+        QuickTerminalController.current?.connectionLost(to: backend.daemonID)
+      }
     case .pluginActionsChanged:
       for window in windows(for: event) {
         (window as? ZenoWindow)?.pluginActionsChanged()
@@ -4185,6 +4178,24 @@ public enum Core {
         NSApp.activate(ignoringOtherApps: true)
         window(for: event)?.raise()
       }
+    case .paneQuestion(let asked):
+      guard let prompt = PluginPrompt(asked.prompt) else { break }
+      let pane = PaneKey(daemon: prompt.daemonID, pane: asked.paneID)
+      if asked.inQuickTerminal {
+        if QuickTerminalController.current?.ask(prompt, in: pane) == true { break }
+      } else if let window = window(for: event) as? PaneQuestionWindow {
+        window.ask(prompt, in: pane)
+        break
+      }
+      // The window went while the question was on its way.
+      answerPluginPrompt(prompt, .windowClosed) { _ in }
+    case .paneQuestionWithdrawn(let withdrawn):
+      for window in Windows.all {
+        (window as? PaneQuestionWindow)?.withdrawQuestion(
+          daemonID: withdrawn.daemonID, id: withdrawn.id)
+      }
+      QuickTerminalController.current?.withdrawQuestion(
+        daemonID: withdrawn.daemonID, id: withdrawn.id)
     case .canvasChanged(let changed):
       let pane = PaneKey(daemon: changed.daemonID, pane: changed.paneID)
       if changed.reset { ZenoWindow.resetPendingCanvas(pane) }
@@ -4346,3 +4357,19 @@ private func coreEventArrived(_ bytes: UnsafePointer<UInt8>?, _ length: Int) {
 /// Every view the core has sent, so a main thread that fell behind applies only each window's
 /// newest.
 private let views = ViewSequence()
+
+extension Core.PluginPrompt {
+  /// Nil for a kind of question this version cannot show.
+  init?(_ prompt: Zeno_PluginPrompt) {
+    switch prompt.asks {
+    case .pick(let pick): asks = .pick(pick)
+    case .input(let input): asks = .input(placeholder: input.placeholder)
+    case .confirm(let confirm): asks = .confirm(confirm)
+    case nil: return nil
+    }
+    daemonID = prompt.daemonID
+    id = prompt.id
+    plugin = prompt.plugin
+    title = prompt.title
+  }
+}

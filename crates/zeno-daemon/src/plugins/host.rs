@@ -9,14 +9,18 @@ use zeno_api::answer::Detail;
 use zeno_api::pane_request::Request as Asked;
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
+use zeno_core::file_ref::FileRef;
 
 use zeno_lua::crew::StateId;
 use zeno_lua::host::{
-    Bound, Called, Cause, Clock, Exec, ExecId, FileAnswer, FileCall, FileDone, FileStat, Holding,
-    Host, Intent, IoFailure, JsonMap, Machine, PanePlacement, PidInfo, PidWatch, PluginId,
-    PluginIdentity, ProcessEvent, ProcessId, Publication, RecordPane, Refused, Spawn, SystemClock,
-    World, WriteFile,
+    Bound, Called, Cause, Clock, Exec, ExecId, FileAnswer, FileCall, FileDone, FileList, FileStat,
+    Holding, Host, Intent, IoFailure, JsonMap, Machine, PaneAnswered, PanePlacement, PidInfo,
+    PidWatch, PluginId, PluginIdentity, ProcessEvent, ProcessId, Publication, RecordPane, Refused,
+    Spawn, SystemClock, Wake, World, WriteFile,
 };
+
+use zeno_lua::prompt::Prompt;
+use zeno_rows::ListSource;
 
 use super::pool::aside;
 use crate::clock::{self, Moment};
@@ -234,6 +238,17 @@ impl Host for DaemonHost {
         })
     }
 
+    fn open_list(
+        &self,
+        asker: StateId,
+        file: &FileRef,
+        of: FileList,
+        wake: Wake,
+    ) -> Result<Arc<dyn ListSource>, IoFailure> {
+        let shared = self.shared.upgrade().ok_or_else(|| IoFailure::new("fs_unavailable"))?;
+        shared.work.open_list(&Run::of_state(asker), file, of, wake)
+    }
+
     fn beside(&self, work: Box<dyn FnOnce() + Send>) {
         // The work stays here when no thread starts, and then holds up the state that asked.
         let work = Arc::new(Mutex::new(Some(work)));
@@ -320,10 +335,19 @@ impl Host for DaemonHost {
         }
     }
 
+    fn pause_panes(&self, panes: &[String]) {
+        if panes.is_empty() {
+            return;
+        }
+        if let Some(shared) = self.shared.upgrade() {
+            shared.lock().pause_types_of(panes);
+        }
+    }
+
     fn call_latest(&self, call: zeno_lua::host::LatestCall) -> Result<(), zeno_verbs::Reason> {
         let shared = self.shared.upgrade().ok_or(zeno_verbs::Reason::Cannot)?;
-        let zeno_lua::host::LatestCall { pane, method, args, through } = call;
-        let call = crate::pane_view::Call { method, args, caller: None, through };
+        let zeno_lua::host::LatestCall { pane, method, args, caller, through } = call;
+        let call = crate::pane_view::Call { method, args, caller, through };
         crate::verbs::calling::latest(&shared, &pane, call)
     }
 
@@ -337,6 +361,18 @@ impl Host for DaemonHost {
         match self.read_pane_type(&Asked::Get(asked))? {
             Detail::PaneFields(held) => {
                 Ok(zeno_api::json::message_json("zeno.api.PaneFields", &held))
+            }
+            _ => Err(zeno_verbs::Reason::Cannot),
+        }
+    }
+
+    fn pane_items(
+        &self,
+        asked: zeno_api::ListPaneItems,
+    ) -> Result<serde_json::Value, zeno_verbs::Reason> {
+        match self.read_pane_type(&Asked::Items(asked))? {
+            Detail::PaneItems(page) => {
+                Ok(zeno_api::json::message_json("zeno.api.PaneItems", &page))
             }
             _ => Err(zeno_verbs::Reason::Cannot),
         }
@@ -467,6 +503,18 @@ impl Host for DaemonHost {
             &shared,
             zeno_daemon_proto::EmitCanvas { pane: pane.to_string(), name, data_json },
         )
+    }
+
+    fn ask_in_pane(&self, pane: &str, prompt: Prompt, answered: PaneAnswered) {
+        if let Some(shared) = self.shared.upgrade() {
+            shared.lock().ask_in_pane(pane, prompt, answered);
+        }
+    }
+
+    fn withdraw_question(&self, id: u64) {
+        if let Some(shared) = self.shared.upgrade() {
+            shared.lock().withdraw_question(id);
+        }
     }
 
     fn adopt(&self, heir: &PluginIdentity) {

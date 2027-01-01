@@ -23,7 +23,10 @@ pub(crate) fn pane(record: &proto::Pane, hidden: bool, source: &api::Source) -> 
         state: state.into(),
         state_source: state_source.into(),
         display_state: display
-            .map_or_else(|| display_state(state), |report| program_display_state(report.state()))
+            .map_or_else(
+                || display_state(self::state(record.told_state())),
+                |report| program_display_state(report.state()),
+            )
             .into(),
         display_state_source: display
             .map_or(state_source, |report| self::state_source(report.reported_by()))
@@ -65,6 +68,7 @@ pub(crate) fn pane(record: &proto::Pane, hidden: bool, source: &api::Source) -> 
         last_state: api::PaneState::Unspecified.into(),
         r#type: made_with.name,
         type_source: made_with.source,
+        type_title: record.type_title.clone(),
         content: record.content().map(content).unwrap_or_default().into(),
         body: body(record),
         tags: record
@@ -139,6 +143,11 @@ pub(crate) fn pane(record: &proto::Pane, hidden: bool, source: &api::Source) -> 
             compact_focus: can.compact_focus,
             clear: can.clear,
             r#type: can.r#type,
+        }),
+        asks: record.asks.as_ref().map(|asks| api::PaneAsks {
+            r#type: asks.r#type.clone(),
+            title: asks.title.clone(),
+            since_ms: asks.since_ms,
         }),
     }
 }
@@ -262,11 +271,12 @@ fn context_change(change: &proto::ContextChange) -> api::ContextChange {
     api::ContextChange { kind: kind.into(), at_ms: change.at_ms }
 }
 
-/// Whether `now` changes anything worth telling a subscriber. A harness can redraw its title and
-/// accept input continuously. Both values travel with the next change or snapshot.
+/// Whether `now` changes anything worth telling a subscriber. A harness or a pane's type can redraw
+/// its title, and a pane accept input, continuously. They travel with the next change or snapshot.
 pub(crate) fn news(before: &api::Pane, now: &api::Pane) -> bool {
     api::Pane {
         title: before.title.clone(),
+        type_title: before.type_title.clone(),
         last_input_at_ms: before.last_input_at_ms,
         ..now.clone()
     } != *before
@@ -352,6 +362,22 @@ mod tests {
     }
 
     #[test]
+    fn a_question_of_the_type_is_shown_blocked_and_leaves_the_agents_state() {
+        let asks = Some(proto::PaneAsks {
+            r#type: "files.browser".to_string(),
+            title: "Delete it?".to_string(),
+            since_ms: 5,
+        });
+        let pane = pane(&proto::Pane { asks, ..record() }, false, &source());
+        assert_eq!(pane.state(), api::PaneState::Waiting);
+        assert_eq!(pane.display_state(), api::DisplayState::Blocked);
+        assert_eq!(
+            pane.asks.map(|asks| (asks.title, asks.since_ms)),
+            Some(("Delete it?".into(), 5))
+        );
+    }
+
+    #[test]
     fn an_adapter_reads_as_the_daemon_judged_it() {
         let said = |adapter: proto::Adapter| {
             let mut record = proto::Pane { harness: Some("claude".to_string()), ..record() };
@@ -368,6 +394,8 @@ mod tests {
         let before = pane(&record(), false, &source());
         let titled = proto::Pane { title: "✶ building".to_string(), ..record() };
         assert!(!news(&before, &pane(&titled, false, &source())), "a spinner is not news");
+        let titled = proto::Pane { type_title: "3 failed".to_string(), ..record() };
+        assert!(!news(&before, &pane(&titled, false, &source())), "nor is the type's title");
         let mut working = proto::Pane { title: "✶ building".to_string(), ..record() };
         working.set_agent_state(proto::AgentState::Working);
         assert!(news(&before, &pane(&working, false, &source())));

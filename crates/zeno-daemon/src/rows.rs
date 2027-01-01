@@ -4,10 +4,16 @@
 //! that puts it on the screen, sending only the rows that differ from those already there.
 
 use std::fmt::Write as _;
+use std::sync::Arc;
 
 use zeno_core::diagnostics::log;
 use zeno_core::fields;
-use zeno_rows::{Color, Frame, Laid, LaidRow, NamedColor, Placed, Row, Size, Style};
+use zeno_core::file_ref::FileRef;
+use zeno_rows::{
+    Color, Frame, Laid, LaidRow, ListSource, NamedColor, Part, Placed, Row, Size, Span, Style,
+    Under,
+};
+use zeno_vt::Rgb;
 
 use crate::pane_screen::PaneScreen;
 use crate::pty::Grid;
@@ -21,7 +27,8 @@ const BEGIN: &str = "\x1b[?1049h\x1b[?7l\x1b[?2027h\x1b[?25l";
 /// Around a frame, so that a surface shows all of it at once (mode 2026).
 const FRAME: (&str, &str) = ("\x1b[?2026h", "\x1b[?2026l");
 
-/// The highlight of a list's selected item, where its spans have no color of their own.
+/// The highlight of a list's selected item in a terminal nobody has given a theme, where the item's
+/// spans have no color of their own. [`Screen::highlight`] is the background in any other.
 const SELECTED: Style = Style {
     fg: Some(Color::Theme { named: NamedColor::Black, bright: false }),
     bg: Some(Color::Theme { named: NamedColor::White, bright: false }),
@@ -29,22 +36,68 @@ const SELECTED: Style = Style {
     dim: false,
 };
 
-/// A row as terminal output.
-fn encoded(row: &LaidRow) -> String {
-    let base = if row.selected { SELECTED } else { Style::default() };
+/// The longest link sent. libghostty ignores one of 2 KiB or more, and with it that the link before
+/// it has ended.
+const LINK_BYTES: usize = 2000;
+
+/// A row as terminal output, from the daemon whose identity is `daemon`. `selected` is the style of
+/// a highlighted one.
+fn encoded(row: &LaidRow, daemon: &str, selected: Style) -> String {
+    let base = if row.selected { selected } else { Style::default() };
     // Erased before it is written: erasing after a full row would take its last cell. It erases
     // in the color of the highlight, which reaches the edge without spaces for a copy to pick up.
     let mut encoded = format!("{}\x1b[2K", sequence(base));
+    let row_link = url(row.link.as_deref(), row.file.as_ref(), daemon);
+    let mut linked = None;
     let mut at = 0;
     for Placed { col, cols, span } in &row.spans {
         if *col != at {
             let _ = write!(encoded, "\x1b[{}G", col + 1);
+        }
+        let link = url(span.link.as_deref(), span.file.as_ref(), daemon).or(row_link.clone());
+        if link != linked {
+            let _ = write!(encoded, "\x1b]8;;{}\x1b\\", link.as_deref().unwrap_or_default());
+            linked = link;
         }
         let Style { fg, bg, bold, dim } = span.style;
         let style = Style { fg: fg.or(base.fg), bg: bg.or(base.bg), bold, dim };
         encoded.push_str(&sequence(style));
         encoded.push_str(&span.text);
         at = col + cols;
+    }
+    if linked.is_some() {
+        encoded.push_str("\x1b]8;;\x1b\\");
+    }
+    encoded
+}
+
+/// What a link in the terminal points at: `link`, or else `file`, which on the pane's own machine
+/// names no host.
+fn url(link: Option<&str>, file: Option<&FileRef>, daemon: &str) -> Option<String> {
+    let url = match (link, file) {
+        (Some(link), _) => percent_encoded(link, |byte| byte.is_ascii_graphic()),
+        (None, Some(file)) => {
+            let machine = if file.daemon == daemon { "" } else { file.machine.as_str() };
+            let plain = |byte: u8| byte.is_ascii_alphanumeric() || b"/-._~".contains(&byte);
+            format!(
+                "file://{}{}",
+                percent_encoded(machine, plain),
+                percent_encoded(&file.path, plain)
+            )
+        }
+        (None, None) => return None,
+    };
+    (url.len() <= LINK_BYTES).then_some(url)
+}
+
+fn percent_encoded(text: &str, stays: impl Fn(u8) -> bool) -> String {
+    let mut encoded = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        if stays(byte) {
+            encoded.push(byte.into());
+        } else {
+            let _ = write!(encoded, "%{byte:02X}");
+        }
     }
     encoded
 }
@@ -79,23 +132,85 @@ fn sequence(style: Style) -> String {
 /// What a pane that holds rows shows, and what of it is on the screen.
 #[derive(Debug, Default)]
 pub(crate) struct Drawing {
+    /// The identity of the daemon that runs the pane, whose files need no machine named.
+    daemon: String,
     frame: Frame,
-    /// What went wrong with the code behind the rows, on the bottom row of the pane.
-    notice: Option<String>,
+    /// What went wrong with the code behind the rows, at the bottom of the pane.
+    notice: Option<Row>,
     /// Each screen row as it was last sent. Empty when nothing is known to be on the screen.
     shown: Vec<String>,
     /// The row and the column where the cursor was last put, from 0, when it shows.
     cursor: Option<(u16, u16)>,
+    /// The background of a selected item, in a terminal that has a theme.
+    highlight: Option<Rgb>,
+    /// Until the first draw the terminal may show the rows of an earlier daemon, which stay.
     begun: bool,
 }
 
 impl Drawing {
+    pub(crate) fn of_daemon(daemon: String) -> Drawing {
+        Drawing { daemon, ..Drawing::default() }
+    }
+
     pub(crate) fn set_frame(&mut self, frame: Frame) {
         self.frame = frame;
     }
 
-    pub(crate) fn set_notice(&mut self, notice: Option<String>) {
+    pub(crate) fn set_notice(&mut self, notice: Option<Row>) {
         self.notice = notice;
+    }
+
+    /// Whether something in the pane takes text.
+    pub(crate) fn takes_text(&self) -> bool {
+        self.frame.cursor.is_some()
+    }
+
+    /// The lists in the pane by their ids, from the top.
+    pub(crate) fn lists(&self) -> Vec<(String, Arc<dyn ListSource>)> {
+        let list =
+            |part: &Part| Some((part.id.clone()?, Arc::clone(&part.listed.as_ref()?.source)));
+        self.frame.parts.iter().filter_map(list).collect()
+    }
+
+    /// What of the pieces is at a cell, counted from 0. Nothing is under a notice.
+    pub(crate) fn under(&self, cell: (u16, u16), grid: Grid) -> Option<Under> {
+        if self.is_on_notice(cell.0, grid.into()) {
+            return None;
+        }
+        self.frame.under(cell, grid.into(), zeno_vt::clusters)
+    }
+
+    /// The file that the whole of a row stands for, counted from 0.
+    pub(crate) fn file_of(&self, row: u16, grid: Grid) -> Option<FileRef> {
+        if self.is_on_notice(row, grid.into()) {
+            return None;
+        }
+        let laid = self.frame.laid_out(grid.into(), zeno_vt::clusters);
+        laid.rows.into_iter().nth(row.into())?.file
+    }
+
+    fn is_on_notice(&self, row: u16, size: Size) -> bool {
+        usize::from(row) + self.notice_laid(size).len() >= size.rows.into()
+    }
+
+    /// The rows of the notice. Its right part goes below the rest where one row is too narrow for
+    /// both.
+    fn notice_laid(&self, size: Size) -> Vec<LaidRow> {
+        let Some(notice) = &self.notice else { return Vec::new() };
+        let cells = |spans: &[Span]| {
+            let text: String = spans.iter().map(|span| span.text.as_str()).collect();
+            zeno_vt::clusters(&text).iter().map(|(_, cells)| usize::from(*cells)).sum::<usize>()
+        };
+        let fits = cells(&notice.spans) + 1 + cells(&notice.right) <= size.cols.into();
+        let (rows, count) = if notice.right.is_empty() || fits || size.rows < 2 {
+            (vec![notice.clone()], 1)
+        } else {
+            let [spans, below] = [&notice.spans, &notice.right]
+                .map(|spans| Row { spans: spans.clone(), ..Row::default() });
+            (vec![spans, below], 2)
+        };
+        let size = Size { rows: size.rows.min(count), ..size };
+        Frame::from(rows).laid_out(size, zeno_vt::clusters).rows
     }
 
     /// Sends the rows that differ from those on the screen.
@@ -104,13 +219,23 @@ impl Drawing {
         self.draw_locked(&mut screen, pane.grid());
     }
 
+    /// Sends the rows whose colors come from the theme, once the terminal has another one.
+    pub(crate) fn theme_changed(&mut self, pane: &PaneScreen) {
+        if self.begun {
+            self.draw(pane);
+        }
+    }
+
     /// Lays the rows out again at a size the terminal has just taken, whatever it then shows.
     pub(crate) fn redraw_locked(&mut self, screen: &mut Screen, grid: Grid) {
-        self.shown.clear();
-        self.draw_locked(screen, grid);
+        if self.begun {
+            self.shown.clear();
+            self.draw_locked(screen, grid);
+        }
     }
 
     fn draw_locked(&mut self, screen: &mut Screen, grid: Grid) {
+        self.highlight = screen.highlight();
         let output = self.output(grid);
         if output.is_empty() {
             return;
@@ -129,16 +254,25 @@ impl Drawing {
         }
     }
 
+    /// The style of a selected item's rows.
+    fn selected(&self) -> Style {
+        self.highlight.map_or(SELECTED, |Rgb { r, g, b }| Style {
+            bg: Some(Color::Rgb(r, g, b)),
+            ..Style::default()
+        })
+    }
+
     /// The terminal output that puts the frame on the screen, which is empty when it is there.
     fn output(&mut self, grid: Grid) -> String {
-        let size = Size { cols: grid.cols, rows: grid.rows };
+        let size = Size::from(grid);
         let Laid { mut rows, mut cursor } = self.frame.laid_out(size, zeno_vt::clusters);
-        if let (Some(notice), Some(bottom)) = (&self.notice, rows.last_mut()) {
-            let notice = Frame::from(vec![Row::dim(notice.as_str())]);
-            *bottom = notice.laid_out(size, zeno_vt::clusters).rows.swap_remove(0);
-            cursor = cursor.filter(|(row, _)| row + 1 < grid.rows);
-        }
-        let wanted: Vec<String> = rows.iter().map(encoded).collect();
+        let notice = self.notice_laid(size);
+        let above = rows.len() - notice.len();
+        rows.splice(above.., notice);
+        cursor = cursor.filter(|(row, _)| usize::from(*row) < above);
+        let selected = self.selected();
+        let wanted: Vec<String> =
+            rows.iter().map(|row| encoded(row, &self.daemon, selected)).collect();
 
         let mut output = String::new();
         for (index, row) in wanted.iter().enumerate() {
@@ -167,7 +301,7 @@ impl Drawing {
 
 #[cfg(test)]
 mod tests {
-    use zeno_rows::{Cursor, Span};
+    use zeno_rows::Cursor;
 
     use super::*;
 
@@ -227,16 +361,44 @@ mod tests {
     }
 
     #[test]
+    fn a_new_size_leaves_the_rows_of_an_earlier_daemon_until_there_are_newer_ones() {
+        let mut screen = Screen::for_tests(GRID);
+        assert!(screen.output(b"kept").is_empty());
+        let mut drawing = Drawing::default();
+        drawing.redraw_locked(&mut screen, GRID);
+        assert_eq!(shown(&screen)[0], "kept");
+        drawing.set_frame(framed([Row::plain("new")]));
+        drawing.draw_locked(&mut screen, GRID);
+        drawing.redraw_locked(&mut screen, GRID);
+        assert_eq!(shown(&screen)[0], "new");
+    }
+
+    #[test]
     fn a_notice_takes_the_bottom_row_and_gives_it_back() {
         let mut screen = Screen::for_tests(GRID);
         let mut drawing = Drawing::default();
         drawing.set_frame(framed([Row::plain("a"), Row::plain("b"), Row::plain("c")]));
-        drawing.set_notice(Some("gone".into()));
+        drawing.set_notice(Some(Row::dim("gone")));
         drawing.draw_locked(&mut screen, GRID);
         assert_eq!(shown(&screen), ["a", "b", "gone"]);
         drawing.set_notice(None);
         drawing.draw_locked(&mut screen, GRID);
         assert_eq!(shown(&screen), ["a", "b", "c"]);
+    }
+
+    #[test]
+    fn a_notice_too_wide_for_one_row_has_its_right_part_below() {
+        let mut screen = Screen::for_tests(GRID);
+        let mut drawing = Drawing::default();
+        drawing.set_frame(framed([Row::plain("a"), Row::plain("b"), Row::plain("c")]));
+        let notice = |text| Some(Row { right: Row::dim("r").spans, ..Row::dim(text) });
+        drawing.set_notice(notice("gone"));
+        drawing.draw_locked(&mut screen, GRID);
+        assert_eq!(shown(&screen), ["a", "b", "gone r"]);
+        drawing.set_notice(notice("broken"));
+        drawing.draw_locked(&mut screen, GRID);
+        assert_eq!(shown(&screen), ["a", "broken", "r"]);
+        assert!(drawing.is_on_notice(1, GRID.into()) && !drawing.is_on_notice(0, GRID.into()));
     }
 
     #[test]
@@ -253,6 +415,20 @@ mod tests {
     }
 
     #[test]
+    fn a_theme_gives_the_highlight_its_background_and_leaves_the_text_its_color() {
+        let mut screen = Screen::for_tests(GRID);
+        let mut drawing = Drawing::default();
+        let row = LaidRow { selected: true, ..LaidRow::default() };
+        drawing.highlight = screen.highlight();
+        assert_eq!(drawing.highlight, None, "no app has said which theme it has");
+        assert_eq!(encoded(&row, "", drawing.selected()), "\x1b[0;30;47m\x1b[2K");
+
+        screen.set_theme_for_tests(0xc0_ca_f5, 0x1a_1b_26);
+        drawing.draw_locked(&mut screen, GRID);
+        assert_eq!(encoded(&row, "", drawing.selected()), "\x1b[0;48;2;53;55;71m\x1b[2K");
+    }
+
+    #[test]
     fn a_style_names_the_themes_colors_or_gives_its_own() {
         let style = |fg, bg| Style {
             fg: Color::parse(fg),
@@ -265,6 +441,42 @@ mod tests {
             sequence(style("#0a0b0c", "#ffffff")),
             "\x1b[0;1;38;2;10;11;12;48;2;255;255;255m"
         );
+    }
+
+    #[test]
+    fn a_row_links_to_what_it_stands_for_and_a_span_to_its_own() {
+        let file = |daemon: &str, path: &str| FileRef {
+            daemon: daemon.into(),
+            machine: "dev box".into(),
+            path: path.into(),
+            ..FileRef::default()
+        };
+        let span = Span { link: Some("https://x.dev/é\x07".into()), ..Span::plain("b") };
+        let row = Row {
+            spans: vec![Span::plain("a"), span, Span::plain("c")],
+            file: Some(file("own", "/a b/#1")),
+            ..Row::default()
+        };
+        let mut drawing = Drawing::of_daemon("own".into());
+        drawing.set_frame(framed([row.clone()]));
+        let output = drawing.output(GRID);
+        let row_link = "\x1b]8;;file:///a%20b/%231\x1b\\";
+        assert!(
+            output.contains(&format!(
+                "{row_link}\x1b[0ma\x1b]8;;https://x.dev/%C3%A9%07\x1b\\\x1b[0mb{row_link}\x1b[0mc\
+                 \x1b]8;;\x1b\\"
+            )),
+            "{output:?}"
+        );
+        assert_eq!(drawing.file_of(0, GRID), row.file);
+        assert_eq!(drawing.file_of(1, GRID), None);
+
+        let far = Row { file: Some(file("other", "/x")), ..Row::plain("far") };
+        let long = Row { link: Some("x".repeat(LINK_BYTES + 1)), ..Row::plain("long") };
+        drawing.set_frame(framed([far, long]));
+        let output = drawing.output(GRID);
+        assert!(output.contains("\x1b]8;;file://dev%20box/x\x1b\\"), "{output:?}");
+        assert!(!output.contains("xxx"), "{output:?}");
     }
 
     #[test]

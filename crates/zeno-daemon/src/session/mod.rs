@@ -28,6 +28,7 @@ mod layout;
 mod lifecycle;
 mod panes;
 mod plugins;
+mod questions;
 mod reopen;
 mod reports;
 mod restore;
@@ -304,7 +305,9 @@ impl Shared {
                     canvas_subscribers: HashSet::new(),
                     attending: HashSet::new(),
                     runs_core_actions: Vec::new(),
+                    panes_on_screen: HashMap::new(),
                     core_actions: Arc::default(),
+                    questions: questions::PaneQuestions::default(),
                     attention: Attention::default(),
                     human: human
                         .into_iter()
@@ -325,6 +328,7 @@ impl Shared {
                     reports,
                     host: effects::host_name(),
                     reserved: HashSet::new(),
+                    starting_with_code: HashSet::new(),
                     starting_quick_terminal: false,
                     workspace_store: Arc::clone(&workspace),
                     identity,
@@ -580,8 +584,11 @@ pub(crate) struct Session {
     /// The subscribers that are apps running the `core.` actions programs ask for, by
     /// connection, the latest to subscribe last.
     runs_core_actions: Vec<u64>,
+    /// The panes each of those apps shows, by connection. One that has not said is not here.
+    panes_on_screen: HashMap<u64, HashSet<String>>,
     /// The `core.` actions handed to those apps and not yet ended.
     pub(crate) core_actions: Arc<crate::core_actions::CoreActions>,
+    questions: questions::PaneQuestions,
     /// What waits for the human, per group, as last told to the windows, with the order the
     /// message service decided it in: two posts decided one after the other can reach here the
     /// other way round, and the older must not overwrite the newer.
@@ -624,6 +631,8 @@ pub(crate) struct Session {
     /// Pane and tab names a create has claimed while its process starts, so a second create
     /// cannot claim them too.
     reserved: HashSet<String>,
+    /// The panes being started whose type runs code, which count toward `max_typed_panes`.
+    starting_with_code: HashSet<String>,
     starting_quick_terminal: bool,
     /// Where this workstation's windows are kept, for settling the panes floating over them
     /// (`workspace::Session::settle_window_floats`). Its lock is taken after the session's.
@@ -754,6 +763,11 @@ impl Reply {
 
     pub(crate) fn refused(why: impl Into<String>) -> Reply {
         Reply { outcome: Outcome::Refused, reason: why.into(), detail: None }
+    }
+
+    /// Taken, and `why` it is not done yet.
+    pub(crate) fn queued(why: String) -> Reply {
+        Reply { outcome: Outcome::Queued, reason: why, detail: None }
     }
 
     fn ended(result: Result<(), String>) -> Reply {
@@ -928,6 +942,11 @@ impl Session {
 
     pub(crate) fn handle(&mut self, service: Service, asker: &Outbox) -> Handled {
         use session_request::Request as S;
+        // Before the check for a handoff, which may yet fail: the window has taken the question
+        // down to send this.
+        if let Some(reply) = self.question_answered(asker.id, &service) {
+            return Handled::Reply(reply);
+        }
         if self.replacing.is_frozen() && changes_anything(&service) {
             return Handled::Reply(Reply::refused(HANDING_OVER));
         }
@@ -944,11 +963,13 @@ impl Session {
                     return Handled::Snapshot(self.subscribe(asker, &subscribe));
                 }
                 S::ReportPresence(report) => self.report_presence(asker.id, &report),
+                S::PanesOnScreen(shown) => self.panes_on_screen(asker.id, shown),
                 answer @ (S::CoreActionRan(_)
                 | S::CanvasScreenshotTaken(_)
                 | S::WindowScreenshotTaken(_)
                 | S::CanvasScrolled(_)
                 | S::WindowAnswered(_)) => self.window_said(asker, answer),
+                S::PaneQuestionTaken(taken) => self.question_taken(asker.id, &taken),
                 S::Shown(shown) => self.shown(shown),
                 S::EnsureQuickTerminal(ensure) => return self.ensure_quick_terminal(ensure),
                 S::WindowFloat(float) => self.window_float(float),
@@ -981,10 +1002,7 @@ impl Session {
                 | S::CancelCopy(_)
                 | S::PullTelemetry(_) => Reply::unsupported(),
                 S::ReadGrids(_) => self.grids(),
-                S::ReadHarnesses(_) => Reply {
-                    detail: Some(Box::new(Detail::Harnesses(self.detecting.harnesses()))),
-                    ..Reply::done()
-                },
+                S::ReadHarnesses(_) => self.harnesses(),
                 request @ (S::ListPlugins(_)
                 | S::ListPluginActions(_)
                 | S::RunPluginAction(_)
@@ -1145,12 +1163,20 @@ impl Session {
         self.attending.remove(&connection);
         self.canvas_subscribers.remove(&connection);
         self.runs_core_actions.retain(|runner| *runner != connection);
+        self.panes_on_screen.remove(&connection);
+        self.tell_on_screen();
         self.core_actions.runner_left(connection);
+        self.question_app_left(connection);
         self.attention.left(connection);
         self.tell_presence();
         if let Some(log) = &self.log {
             log.unfollow(connection);
         }
+    }
+
+    fn harnesses(&self) -> Reply {
+        let harnesses = self.detecting.harnesses();
+        Reply { detail: Some(Box::new(Detail::Harnesses(harnesses))), ..Reply::done() }
     }
 
     /// How big every pane's terminal is now, by name.
@@ -1263,6 +1289,7 @@ impl Session {
         }
         if subscribe.runs_core_actions && !self.runs_core_actions.contains(&asker.id) {
             self.runs_core_actions.push(asker.id);
+            self.tell_on_screen();
         }
         if subscribe.receives_canvas_events && asker.protocol_minor >= proto::version::CANVAS_EVENTS
         {
@@ -1372,19 +1399,24 @@ impl Session {
     }
 
     pub(crate) fn core_action_runner_on(&self, local_only: bool, minor: u32) -> Option<Outbox> {
-        let runner = |id: &u64| {
-            self.subscribers
-                .iter()
-                .find(|subscriber| subscriber.id == *id && subscriber.protocol_minor >= minor)
-        };
-        let latest = |attending: bool| {
+        let mut runners = self.core_action_runners(minor);
+        runners.find(|runner| !local_only || self.attending.contains(&runner.id)).cloned()
+    }
+
+    /// The apps that run `core.` actions and speak at least `minor`, the one to ask first first.
+    fn core_action_runners(&self, minor: u32) -> impl Iterator<Item = &Outbox> {
+        let latest = move |attending: bool| {
             self.runs_core_actions
                 .iter()
                 .rev()
-                .filter(|id| self.attending.contains(id) == attending)
-                .find_map(runner)
+                .filter(move |id| self.attending.contains(id) == attending)
+                .filter_map(move |id| {
+                    self.subscribers.iter().find(|subscriber| {
+                        subscriber.id == *id && subscriber.protocol_minor >= minor
+                    })
+                })
         };
-        latest(true).or_else(|| (!local_only).then(|| latest(false)).flatten()).cloned()
+        latest(true).chain(latest(false))
     }
 
     /// Whether a restore is still bringing back the panes a previous run saved.

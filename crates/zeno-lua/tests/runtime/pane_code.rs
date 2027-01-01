@@ -43,7 +43,9 @@ impl Sink for Recorder {
         if let Some(fields) = update.fields {
             shown.fields = Json::Object(fields);
         }
-        shown.focus = update.focus.or(shown.focus.take());
+        if let Some(focus) = update.focus {
+            shown.focus = Some(focus).filter(|focus| !focus.is_empty());
+        }
         shown.title = update.title.or(shown.title.take());
         shown.notice = update.notice.or(shown.notice.take());
         shown.answers.extend(update.answers);
@@ -385,9 +387,58 @@ fn fields_that_chase_each_other_fail_and_are_named() {
            },
            keys = { ['cmd+j'] = function(view) view.fields.a = 1 end } }",
     );
-    let said = typed.key("cmd+j").expect("it fails");
-    assert!(said.starts_with("these fields keep changing: "), "{said}");
-    assert_eq!(typed.fields(), json!({ "a": 0, "b": 0 }));
+    for _ in 0..5 {
+        let said = typed.key("cmd+j").expect("it fails");
+        assert!(said.starts_with("these fields keep changing: "), "{said}");
+        assert_eq!(typed.fields(), json!({ "a": 0, "b": 0 }));
+    }
+    let fault = typed.fault().expect("the pane says so until its code starts again");
+    assert!(fault.starts_with("`changed."), "the key did nothing wrong: {fault}");
+    assert_eq!(typed.key("cmd+j"), None);
+    assert_eq!(typed.fields()["a"], 1);
+}
+
+#[test]
+fn a_loop_of_changes_is_blamed_on_who_keeps_changing_them() {
+    let typed = Typed::new(
+        "return { content = 'shell',
+           fields = { a = { type = 'bool', default = false }, z = { type = 'bool', default = false } },
+           changed = {
+             a = function(view) end,
+             z = function(view)
+               view.fields.a, view.fields.z = not view.fields.a, not view.fields.z
+             end,
+           },
+           keys = { ['cmd+j'] = function(view) view.fields.z = true end } }",
+    );
+    for _ in 0..5 {
+        assert!(typed.key("cmd+j").is_some());
+    }
+    let fault = typed.fault().expect("the pane says who is turned off");
+    assert!(fault.starts_with("`changed.z`"), "{fault}");
+}
+
+#[test]
+fn a_function_that_puts_back_what_it_changed_keeps_no_loop_going() {
+    let typed = Typed::new(
+        "return { content = 'shell',
+           fields = { a = { type = 'bool', default = false }, z = { type = 'bool', default = false } },
+           changed = {
+             a = function(view)
+               view.fields.a, view.fields.z = not view.fields.a, not view.fields.z
+             end,
+             z = function(view)
+               view.fields.z = not view.fields.z
+               view.fields.z = not view.fields.z
+             end,
+           },
+           keys = { ['cmd+j'] = function(view) view.fields.a = true end } }",
+    );
+    for _ in 0..5 {
+        assert!(typed.key("cmd+j").is_some());
+    }
+    let fault = typed.fault().expect("the pane says who is turned off");
+    assert!(fault.starts_with("`changed.a`"), "{fault}");
 }
 
 #[test]
@@ -625,4 +676,94 @@ fn a_type_without_memory_left_stops_in_its_pane() {
     assert_eq!(typed.key("cmd+j"), None);
     assert_eq!(typed.fault().as_deref(), Some("It used all 4 MiB of memory a plugin may."));
     assert!(typed.bench.loaded("shells"), "its plugin runs on");
+}
+
+#[test]
+fn a_focus_that_is_taken_away_does_not_come_back() {
+    let typed = Typed::new(
+        "return { content = 'shell',
+           keys = {
+             ['cmd+j'] = function(view) view.focus = 'list' end,
+             ['cmd+k'] = function(view) view.focus = nil end,
+           } }",
+    );
+    typed.key("cmd+j");
+    assert_eq!(typed.shown().focus.as_deref(), Some("list"));
+    typed.key("cmd+k");
+    assert_eq!(typed.shown().focus, None);
+}
+
+#[test]
+fn an_operation_is_forgotten_in_its_turn_and_not_by_a_handler_that_fails() {
+    let typed = Typed::new(
+        "return { content = 'shell', fields = { knows = { type = 'string', default = '' } },
+           keys = {
+             ['cmd+j'] = function(view) zeno.pane(view.pane):close({ operation = 'mark' }) end,
+             ['cmd+k'] = function(view) zeno.forget('mark') error('boom', 0) end,
+             ['cmd+l'] = function(view)
+               view.fields.knows = tostring(zeno.intent('mark') ~= nil)
+             end,
+             ['cmd+m'] = function(view)
+               zeno.pane(view.pane):close({ operation = 'brief' })
+               zeno.forget('brief')
+             end,
+             ['cmd+n'] = function(view)
+               view.fields.knows = tostring(zeno.intent('brief') ~= nil)
+             end,
+           } }",
+    );
+    typed.key("cmd+j");
+    assert_eq!(typed.key("cmd+k").as_deref(), Some("boom"));
+    typed.key("cmd+l");
+    assert_eq!(typed.fields(), json!({ "knows": "true" }));
+    typed.key("cmd+m");
+    typed.key("cmd+n");
+    assert_eq!(typed.fields(), json!({ "knows": "false" }));
+}
+
+#[test]
+fn a_pane_that_is_gone_sends_nothing_more() {
+    let typed = Typed::new(
+        "return { content = 'shell',
+           keys = {
+             ['cmd+j'] = function(view) zeno.pane(view.pane):close({ operation = 'late' }) end,
+           } }",
+    );
+    typed.shown().gone = true;
+    typed.key("cmd+j");
+    assert!(typed.bench.host.recorded().submissions.is_empty());
+}
+
+#[test]
+fn the_code_of_a_plugin_that_loads_again_does_nothing_more() {
+    let text = "return { content = 'shell', fields = { a = { type = 'int', default = 0 } },
+           open = function(view) zeno.pane(view.pane):close({ operation = 'opened' }) end,
+           keys = { ['cmd+j'] = function(view) view.fields.a = view.fields.a + 1 end } }";
+    let mut typed = Typed::new(text);
+    let before = typed.bench.runtime.pane_types().unwrap().remove(0).code.unwrap();
+    let opened = || typed.bench.host.recorded().submissions.len();
+    assert_eq!(opened(), 1);
+
+    let again = source(&[("init.lua", "-- changed"), ("panes/it.lua", text)]);
+    typed.bench.load(&[again]);
+    typed.key("cmd+j");
+    assert_eq!(typed.fields(), json!({ "a": 0 }), "the pane waits for the new code");
+    let late = before.start(&typed.pane.id, Arc::new(Recorder::default()));
+    let (args, fields) = (JsonMap::new(), JsonMap::new());
+    late.tell(Told::Open { args, fields, focus: None, size: None });
+    assert_eq!(typed.bench.host.recorded().submissions.len(), 1, "the new code opens it");
+}
+
+#[test]
+fn a_plugin_cannot_name_an_operation_as_a_pane_s_are_named() {
+    let mut bench = Bench::running(
+        "zeno.on('pane.opened', function(event)
+           print(pcall(zeno.intent, 'view:report/refresh'))
+           print(pcall(zeno.intent, 'view:report'))
+         end)",
+    );
+    bench.pane("shell");
+    let printed = bench.printed();
+    assert!(printed[0].starts_with("false") && printed[0].contains("view:"), "{printed:?}");
+    assert!(printed[1].starts_with("true"), "{printed:?}");
 }

@@ -309,7 +309,8 @@ message WorkAnswer {
 }
 
 message WorkListAsk {
-  // Each ask has a higher one than those before it. 0 asks for nothing but what `reload` says.
+  // Each ask has a higher one than those before it. 0 asks for nothing but what `reload` or
+  // `on_clock` says.
   uint64 number = 1;
   // Text that the items are to hold, in whatever case.
   string filter = 2;
@@ -326,6 +327,9 @@ message WorkListAsk {
   bool beside_screen = 7;
   // The file is looked at again.
   bool reload = 8;
+  // As `reload`, and asked at every tick of a clock: it is passed over while there is still work, or
+  // when looking takes long.
+  bool on_clock = 9;
 
   message Key {
     int64 line = 1;
@@ -560,12 +564,17 @@ message SessionRequest {
     // Since 1.30. What came of a `ScrollCanvas` this connection was sent. Answered as
     // `core_action_ran` is.
     CanvasScrolled canvas_scrolled = 309;
+    // Since 1.32. Whether this connection shows the `PaneQuestion` it was sent. Answered DONE,
+    // including for a question that has gone; REFUSED from a connection it was not sent to.
+    PaneQuestionTaken pane_question_taken = 340;
     // Since 1.32. Copies files and folders between two machines, each this one or one this
     // daemon holds an SSH link to. Answered with Copied once the copy has ended, however long
     // that takes, and canceled when this connection closes first.
     RunCopy run_copy = 330;
     // Since 1.32. Ends a copy, whoever asked for it. NOT_THERE when none has that id.
     CancelCopy cancel_copy = 331;
+    // Since 1.32.
+    PanesOnScreen panes_on_screen = 350;
   }
   // Compaction's thresholds until 1.20, which made them the `compaction` plugin's settings
   // (`SetPlugins.settings_json`).
@@ -1926,6 +1935,14 @@ message ReportPresence {
   uint64 lasts_ms = 3;
 }
 
+// Which of this daemon's panes the app's windows show. A list in a pane that no app shows stops
+// looking for changes. Answered DONE; REFUSED from a connection that did not subscribe with
+// `runs_core_actions`. It stands until its connection closes, and a newer one from the same
+// connection replaces it. An app that has sent none is taken to show every pane. Since 1.32.
+message PanesOnScreen {
+  repeated string panes = 1;
+}
+
 // The app showed the human something that asks for them. Information a client may use, which
 // the daemon passes on as `Event.shown` and acts on no further. Answered DONE. Since 1.9.
 message Shown {
@@ -2672,7 +2689,34 @@ message ControlMessage {
     // Since 1.30. Sent to one subscriber that `runs_core_actions`: a program asked for a canvas's
     // page to be scrolled.
     ScrollCanvas scroll_canvas = 308;
+    // Since 1.32. Sent to one subscriber that `runs_core_actions`: the code of a pane's type asks
+    // the person at the window that shows the pane.
+    PaneQuestion pane_question = 340;
+    // Since 1.32. Sent to the subscriber that holds the question.
+    PaneQuestionWithdrawn pane_question_withdrawn = 341;
   }
+}
+
+// A question for the person at the window that shows `pane`. The app says at once whether it has
+// such a window, with `PaneQuestionTaken`, and sends the person's answer as `AnswerPluginPrompt`,
+// which is answered with an empty PluginActionOutcome. Since 1.32.
+message PaneQuestion {
+  // The pane's ID here.
+  string pane = 1;
+  PluginPrompt prompt = 2;
+}
+
+// Whether the app will show a `PaneQuestion`. Since 1.32.
+message PaneQuestionTaken {
+  // `PaneQuestion.prompt.id`.
+  uint64 id = 1;
+  // False when none of the app's windows shows the pane, and then another app is asked.
+  bool shown = 2;
+}
+
+// Nobody waits for the answer to a `PaneQuestion` any more, so the app takes it down. Since 1.32.
+message PaneQuestionWithdrawn {
+  uint64 id = 1;
 }
 
 enum CanvasMove {
@@ -4003,6 +4047,8 @@ enum Outcome {
   OUTCOME_NOT_THERE = 3;
   // Not done, for the reason given.
   OUTCOME_REFUSED = 4;
+  // Since 1.32. Taken and not done yet, for the reason given. Asking again may do it twice.
+  OUTCOME_QUEUED = 5;
 }
 
 message Snapshot {
@@ -4552,14 +4598,34 @@ message Pane {
   // daemon before types, whose panes have the built-in type of what they hold.
   PaneType type = 66;
   // Since 1.32. The chords the pane's type takes before its shell does, as a keymap writes them.
-  // The client compares each key with them and sends a match as `InputEvent.type_key`. Empty when
-  // no plugin provides the type the pane was made with.
+  // The client compares each key with them and sends a match as `InputEvent.type_key`. Empty for a
+  // pane that holds rows, whose type gets every key, and when no plugin provides the type the pane
+  // was made with.
   repeated string type_keys = 67;
   // Since 1.32. What the pane's type says in the pane's header. Absent for a pane of rows, which
   // shows it in its bottom row.
   TypeNotice type_notice = 68;
   // Since 1.32. Whether `PaneRequest.restart_type` has code to start here.
   bool type_restarts = 69;
+  // Since 1.32. What the code of the pane's type asks the person, while a window has the question.
+  // A client shows such a pane as blocked. `state` stays the agent's own.
+  PaneAsks asks = 70;
+  // Since 1.32. Whether something in a pane of rows takes text: an input, or a list's filter. While
+  // nothing does, a client sends each key without asking an input method first, so that `j` moves
+  // in a list whatever language the person writes.
+  bool takes_text = 71;
+  // Since 1.32. What the pane's type calls the pane, kept while its code does not run. `title` is
+  // only what the program in the pane says.
+  string type_title = 73;
+}
+
+// Since 1.32.
+message PaneAsks {
+  // The name of the pane's type.
+  string type = 1;
+  string title = 2;
+  // When a window took the question, in milliseconds since the Unix epoch.
+  uint64 since_ms = 3;
 }
 
 // Since 1.32.
@@ -4580,7 +4646,7 @@ message PaneType {
 }
 
 // Since 1.32. A pane whose type gives Zeno rows to draw on the terminal grid. No program runs in
-// it, so nothing that needs one applies: it takes no text, and shows no agent.
+// it, so nothing that needs one applies, and it shows no agent. Its type gets what is typed in it.
 message Rows {}
 
 message PaneTag {
@@ -5759,8 +5825,8 @@ message Handoff {
     // Since 1.23. What the workstation's windows hold, sent after the forward table when
     // Session.has_workspace is set.
     WorkspaceSnapshot workspace = 13;
-    // Since 1.32. Sent once the successor serves and has the trailing logs, and again for keys that
-    // reach the predecessor before it exits.
+    // Since 1.32. Sent once the successor serves and has the trailing logs, and again for input that
+    // reaches the predecessor before it exits.
     TypeKeys type_keys = 14;
   }
 
@@ -5768,14 +5834,14 @@ message Handoff {
     repeated string lines = 1;
   }
 
-  // The keys pressed for the panes' types since the predecessor stopped the types' code.
+  // The input for the panes' types since the predecessor stopped the types' code.
   message TypeKeys {
     repeated PaneKeys panes = 1;
 
     message PaneKeys {
       string pane = 1;
-      // `InputEvent.TypeKey.chord` of each, in the order they were pressed.
-      repeated string chords = 2;
+      // In the order they came. Each leaves `InputEvent.pane` empty.
+      repeated InputEvent events = 2;
     }
   }
 
@@ -7080,8 +7146,9 @@ message PeerCall {
     // Since 1.32. Asks the daemon that can dial this one, over SSH, for a connection of the WORK
     // kind. Answered with `work_opened` once it is there, or `refused`.
     OpenWork open_work = 140;
-    // Since 1.32. To the daemon that runs a pane: what its type declares, its fields, or the first
-    // thing that happened after a revision, without waiting for one. Answered with `type_read`, or
+    // Since 1.32. To the daemon that runs a pane: what its type declares, its fields, items of a
+    // list, or the first thing that happened after a revision, without waiting for one. Answered with
+    // `type_read`, or
     // `refused`, whose `code` is the reason.
     ReadType read_type = 145;
     // Since 1.23. An HTML canvas on the sending daemon posts to its opener or a group it is in.
@@ -7092,7 +7159,7 @@ message PeerCall {
   message OpenWork {}
 
   message ReadType {
-    // An encoded zeno.api.PaneRequest: `describe`, `get` or `next_event`.
+    // An encoded zeno.api.PaneRequest: `describe`, `get`, `items` or `next_event`.
     bytes request = 1;
   }
 

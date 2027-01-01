@@ -47,6 +47,7 @@ mod overlays;
 mod overlays_end_to_end;
 mod pane_focus;
 mod pane_gone;
+mod pane_questions;
 mod perform_on_pane;
 mod plugin_actions;
 mod presence;

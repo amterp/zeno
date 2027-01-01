@@ -38,6 +38,10 @@ return {
   },
 
   methods = {
+    fetch = {
+      args = {},
+      run = function(view) return { ok = zeno.exec({ "git", "fetch" }, { cwd = view.fields.repo }).ok } end,
+    },
     notes = {
       args = {},
       run = function(view)

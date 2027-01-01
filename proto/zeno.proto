@@ -4723,6 +4723,8 @@ message Event {
     TakeWindowScreenshot take_window_screenshot = 342;
     GiveInput give_input = 344;
     ScrollCanvasPage scroll_canvas_page = 346;
+    PaneQuestion pane_question = 348;
+    PaneQuestionWithdrawn pane_question_withdrawn = 349;
     CopiesChanged copies_changed = 410;
     PaneFilesResolved pane_files_resolved = 411;
     PaneFileFetched pane_file_fetched = 412;
@@ -4734,6 +4736,23 @@ message Event {
 }
 
 message PluginActionsChanged {}
+
+// The code of a pane's type asks the person, over the window this event names, which shows the
+// pane. Answered with AnswerPluginPrompt. A question that the window does not show for want of the
+// window is answered with window_closed.
+message PaneQuestion {
+  // On the daemon that the prompt names.
+  string pane_id = 1;
+  PluginPrompt prompt = 2;
+  // The pane is the Quick Terminal's, which is over no window.
+  bool in_quick_terminal = 3;
+}
+
+// The code no longer waits for the answer. For every window, since a tab may have moved.
+message PaneQuestionWithdrawn {
+  string daemon_id = 1;
+  uint64 id = 2;
+}
 
 // Move the window the event names to this frame: the workstation's daemon recorded a frame for
 // it that something other than this shell set, or the displays changed and the frame it holds
@@ -5430,9 +5449,9 @@ message RosterPane {
   // can draw it in a style of its own. Empty only on a daemon from before callsigns.
   string callsign = 15;
 
-  // What a row drawing `callsign` on its own puts after it: the name somebody gave the pane, or
-  // else its directory and harness - `label` with the callsign taken out. The whole label for a
-  // pane with no callsign.
+  // What a row drawing `callsign` on its own puts after it: the name somebody gave the pane, the
+  // title its type gives one that runs no agent, or else its directory and harness - `label` with
+  // the callsign taken out. The whole label for a pane with no callsign.
   string beside_callsign = 16;
 
   // The id of the pane that made this one as its helper (MIP-7), as its daemon says, or empty
@@ -5489,6 +5508,8 @@ message RosterPane {
   bool has_type_keys = 35;
   // Whether the pane's type can be started again, for the menu items that do it.
   bool type_restarts = 36;
+  // What the pane's type calls it, whether or not `beside_callsign` says so.
+  string type_title = 37;
 }
 
 message TypeNotice {
@@ -5843,6 +5864,17 @@ message PaneStateChanged {
   repeated PaneDecoration decorations = 26;
   uint64 context_generation = 27;
   PaneEpisodes episodes = 28;
+  // What the code of the pane's type asks the person, while a window has the question. `state` is
+  // then `blocked` and `state_since_ms` is when a window took it.
+  PaneAsks asks = 29;
+}
+
+message PaneAsks {
+  // The name of the pane's type.
+  string type = 1;
+  string title = 2;
+  // What `state` would be without the question: what the pane's agent is doing.
+  string agent_state = 3;
 }
 
 message PaneEpisodes {

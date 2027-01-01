@@ -121,6 +121,9 @@ pub(crate) fn register_spawn(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> ml
                 shared.state().spawns.remove(&id);
                 return Ok((None, Some(failure_table(lua, &failure)?), false));
             }
+            if let Some(pane) = shared.pane() {
+                pane.started_program();
+            }
             {
                 let mut state = shared.state();
                 state.spawn_total = state.spawn_total.saturating_add(1);

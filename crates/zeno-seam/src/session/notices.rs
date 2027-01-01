@@ -22,11 +22,11 @@ use crate::{ffi, watchdog};
 
 use super::{
     Keyboard, SESSION, Window, announce_asking, announce_attention, announce_groups,
-    announce_state, app_gone, ask_for_bridges_again, attended, cancel_all_images,
-    cancel_closed_images, catch_up_tab_color, catch_up_tab_colors, catch_up_tab_names,
-    catch_up_tab_trees, clear_problem, clipboard_writes_allowed, conversation, health,
-    human_noticed, now_ms, partners, publish, raise_problem, reconcile, release_closed_forwards,
-    report_again, requiet_every_helper, requiet_helpers_of, restore_late,
+    announce_question, announce_state, app_gone, ask_for_bridges_again, attended,
+    cancel_all_images, cancel_closed_images, catch_up_tab_color, catch_up_tab_colors,
+    catch_up_tab_names, catch_up_tab_trees, clear_problem, clipboard_writes_allowed, conversation,
+    health, human_noticed, now_ms, partners, publish, raise_problem, reconcile,
+    release_closed_forwards, report_again, requiet_every_helper, requiet_helpers_of, restore_late,
     settle_what_every_window_shows, show_what_each_window_was_asked_for, ssh_latency, submit,
     unconfirmed_panes, workspace_sync,
 };
@@ -112,6 +112,8 @@ pub(super) fn announce(daemon: &DaemonId, notice: Notice) {
         Notice::ScrollCanvas(asked) => return scroll_canvas(daemon, asked),
         Notice::TakeWindowScreenshot(asked) => return take_window_screenshot(daemon, asked),
         Notice::WindowAsked(asked) => return do_for_program(daemon, asked),
+        Notice::PaneQuestion(asked) => return super::pane_questions::asked(daemon, asked),
+        Notice::PaneQuestionWithdrawn(id) => return super::pane_questions::withdrawn(daemon, id),
         Notice::RemoteLog(time) => return watchdog::remote_log(daemon, time),
         Notice::RoundTrip(took) => return ssh_latency::measured(daemon, took),
         Notice::InputWritten { pane, sent_at_ns } => {
@@ -501,7 +503,7 @@ fn canvas_change_with(
     })))
 }
 
-fn report(daemon: &DaemonId, change: &Change) {
+fn log_agent_change(daemon: &DaemonId, change: &Change) {
     if let Change::FinishedUnseen { pane, unseen } = change {
         log::info(
             "agent.finished_unseen",
@@ -523,7 +525,10 @@ fn report(daemon: &DaemonId, change: &Change) {
             },
         );
     }
+}
 
+fn report(daemon: &DaemonId, change: &Change) {
+    log_agent_change(daemon, change);
     if let Change::Restored(restored) = change {
         restored_from_disk(daemon, restored);
     }
@@ -596,7 +601,12 @@ fn report(daemon: &DaemonId, change: &Change) {
     announce_daemon_metadata(daemon, change);
 
     if let Some(pane) = change.announces_agent_state() {
-        announce_state(&PaneKey::new(daemon, pane));
+        let key = PaneKey::new(daemon, pane);
+        if matches!(change, Change::PaneAsks(_)) {
+            announce_question(&key);
+        } else {
+            announce_state(&key);
+        }
     }
     // A bell never asks for anybody. It marks the pane, and only the first one nobody has
     // heard changes the mark, so only that one is announced: a shell holding Tab rings for

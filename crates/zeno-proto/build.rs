@@ -44,6 +44,7 @@ fn main() {
     config.boxed("PaneStateChanged.resume");
     // Unread input is rare too; keeping it inline enlarges every event carrying a pane state.
     config.boxed("PaneStateChanged.unread_input");
+    config.boxed("PaneStateChanged.asks");
     // And the thresholds, which only a pane on a daemon that says them carries.
     config.boxed("PaneStateChanged.thresholds");
     // And a program's progress, which few panes report.

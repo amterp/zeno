@@ -1399,9 +1399,20 @@ fn unnamed_operation(now_ms: u64) -> String {
     format!("#{:016x}", RandomState::new().hash_one(now_ms))
 }
 
+/// The name a plugin gives an operation, which is none that a pane's could have.
+fn own_name(what: &str, operation: String) -> mlua::Result<String> {
+    if pane_of_operation(&operation).is_some() {
+        return Err(wrong(format!(
+            "{what}: Zeno names the operations of a pane's code like {operation:?}, so begin yours \
+             with something else than `view:`"
+        )));
+    }
+    Ok(operation)
+}
+
 fn operation_arg(what: &str, operation: &Value) -> mlua::Result<String> {
     match operation {
-        Value::String(operation) => Ok(operation.to_string_lossy()),
+        Value::String(operation) => own_name(what, operation.to_string_lossy()),
         other => Err(wrong(format!(
             "{what}: expected the operation's name, and was given a {}",
             other.type_name()
@@ -3336,7 +3347,12 @@ fn ask_in_pane(lua: &Lua, shared: &Arc<Shared>, what: &str, asks: Asks) -> mlua:
             );
         });
         if let Some(pane) = shared.pane() {
-            shared.env.host().ask_in_pane(&pane.pane, prompt, answered);
+            let host = shared.env.host();
+            host.ask_in_pane(&pane.pane, prompt, answered);
+            // The host may have taken back this pane's questions just before this one reached it.
+            if shared.gate.is_left_behind() {
+                host.withdraw_question(id);
+            }
         }
     })?;
     Ok(())
@@ -4195,6 +4211,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                 Opts::new(&what, &opts)?
             };
             let operation = opts.string("operation")?;
+            let operation = operation.map(|name| own_name(&what, name)).transpose()?;
             let awaits = {
                 let said = opts.said("await")?;
                 let state = this.state();
@@ -4224,6 +4241,10 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             let now_ms = this.env.clock.now_ms();
             let mut intent = intent_from(&name, pane, &mut opts, now_ms)?;
             opts.done()?;
+            if let (Intent::Call { caller, through, .. }, Some(own)) = (&mut intent, this.pane()) {
+                *caller = Some(own.pane.clone());
+                *through = own.leads_through();
+            }
             if operation.as_deref() == Some("") {
                 return Err(wrong(format!("{what}: `operation` is a name, and is empty")));
             }
@@ -4487,7 +4508,10 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
         located(lua, move |lua, (pane, method, args): (String, String, Value)| {
             let what = "zeno.pane.call_latest";
             let args = method_args(what, Some(json_arg(what, &args)?))?;
-            let call = crate::host::LatestCall { pane, method, args, through: Vec::new() };
+            let own = this.pane();
+            let caller = own.map(|own| own.pane.clone());
+            let through = own.map(|own| own.leads_through()).unwrap_or_default();
+            let call = crate::host::LatestCall { pane, method, args, caller, through };
             let sent = this.send(move |this| this.env.host().call_latest(call))?;
             done_or_reason(lua, sent.unwrap_or(Ok(())))
         })?,
@@ -4506,6 +4530,19 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
         "pane_fields",
         located(lua, move |lua, (pane, field): (String, Option<String>)| {
             read_json(lua, &this, this.env.host().pane_fields(&pane, field.as_deref()))
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "pane_items",
+        located(lua, move |lua, (pane, list, opts): (String, Option<String>, Value)| {
+            let mut opts = Opts::new("zeno.pane.items", &opts)?;
+            let from = opts.whole("from")?.unwrap_or_default();
+            let limit = opts.count("limit")?.unwrap_or_default();
+            opts.done()?;
+            let asked = zeno_api::ListPaneItems { pane, list, from, limit };
+            read_json(lua, &this, this.env.host().pane_items(asked))
         })?,
     )?;
 
@@ -4592,11 +4629,13 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
         located(lua, move |_, (what, operation): (String, Value)| {
             let operation = operation_arg(&what, &operation)?;
             let operation = this.operation(&operation);
-            this.env.host().forget(this.identity(), &operation);
-            let mut kept = this.kept();
-            if kept.operations().get(&operation).is_some() {
-                kept.operations_mut().forget(&operation);
-            }
+            this.send(move |this| {
+                this.env.host().forget(this.identity(), &operation);
+                let mut kept = this.kept();
+                if kept.operations().get(&operation).is_some() {
+                    kept.operations_mut().forget(&operation);
+                }
+            })?;
             Ok(())
         })?,
     )?;
@@ -4810,10 +4849,15 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                     return refused(lua, reason);
                 }
                 let published = this.send(move |this| {
-                    let before = {
+                    let _publishing = this.store().publishing();
+                    if this.gate.is_left_behind() {
+                        // The store is another load's by now.
+                        return Err(Refused::because("unavailable"));
+                    }
+                    let (before, after) = {
                         let others_bytes = this.state().others_bytes;
                         let mut kept = this.kept();
-                        let before = kept.records().to_vec();
+                        let before = kept.record(&namespace, &key, pane.as_deref()).cloned();
                         let value = if durable { value } else { None };
                         kept.keep_record(
                             &namespace,
@@ -4823,13 +4867,12 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                             set_at_ms,
                             others_bytes,
                         )?;
-                        before
+                        (before, kept.record(&namespace, &key, pane.as_deref()).cloned())
                     };
                     this.publish(publication).inspect_err(|_| {
                         // A record the host refused is not one to publish again after a restart.
-                        let mut kept = this.kept();
-                        if kept.records() != before {
-                            kept.restore_records(before);
+                        if before != after {
+                            this.kept().undo_record(after.as_ref(), before);
                         }
                     })
                 })?;

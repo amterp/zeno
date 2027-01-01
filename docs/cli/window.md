@@ -35,8 +35,9 @@ that raises nothing for you. A waiting agent's second line is what it waits on. 
 covering the prompt appears as `(prompt covered by ...)`, even while the pane reads idle or
 done. `prompt_covered_by` carries that description in JSON, and is null when none is known. A
 message's wake that Zeno could not ring at the prompt appears as `(a wake waits: ...)`, saying
-why as `zeno msg who` does, and `wake_held` carries it in JSON. The model, its effort and the
-cost are in `--json`.
+why as `zeno msg who` does, and `wake_held` carries it in JSON. A pane whose type asks you
+something reads `blocked`, whatever its agent is doing, with `(files.browser asks: Delete
+notes.md?)`, and `asks` carries it in JSON. The model, its effort and the cost are in `--json`.
 
 A machine's own block reports stale adapter copies for the machine running the command. For
 example, it may say
@@ -273,7 +274,8 @@ One entry per pane every followed daemon holds, on screen or not, whichever wind
   place, so that one read is enough to act on: this is how a pane finds its own tab, since
   nothing in its environment says which one holds it.
 - `label` - what to call it to somebody who did not open it: the name somebody gave it, or
-  failing that its callsign, then its directory and the harness detected in it.
+  failing that its callsign, then its directory and the harness detected in it. A pane that runs
+  no agent has the title its type gives it in place of the directory.
 - `color` - the pane's assigned palette hue or lowercase `#rrggbb`, or `null` when unset.
 - `parent` - the id of the pane that made it as its helper (`zeno docs agents`, "An agent's
   helpers"). Absent for a pane nobody made as one. The parent may be on another machine, or
@@ -281,7 +283,8 @@ One entry per pane every followed daemon holds, on screen or not, whichever wind
   is held.
 - `type` - the name of the pane's type: `terminal`, `canvas` or `conversation`, or a plugin's name
   and the type's, such as `files.browser`. `type_source` says where the type came from: `builtin`,
-  `local`, `user`, or `package:` and the package's repository.
+  `local`, `user`, or `package:` and the package's repository. `type_title` is what the type calls
+  the pane, or `null`. It is in `label` too, unless somebody named the pane or an agent runs in it.
 - `content` - what the pane holds: `shell`, a program on the terminal grid; `rows`, drawn by the
   pane's type; `web`, a document or a page; or `conversation`. It is `null` when Zeno does not know,
   and such a pane refuses terminal commands. Read `content` to learn whether you can type into a
@@ -291,6 +294,7 @@ One entry per pane every followed daemon holds, on screen or not, whichever wind
 - `subtitle` - what its agent is working on, empty when there is nothing worth a second line.
 - `state` - `working`, `blocked`, `stuck`, `waiting`, `idle`, `done`, `crashed`, `unknown`, or
   `unreachable`. On a recognized agent pane, `zeno pane wait --until` follows this detector state.
+  It is `blocked` while the pane has `asks`.
 - `state_source` - where the state came from, `hook`, `screen`, `process`, `osc7501`, or `link`.
 - `display_state` and `display_state_source` - what the pane shows, which may come from
   `osc7501`, or from its shell's command as `osc133` or `process`, and include `error`. On a
@@ -302,7 +306,7 @@ One entry per pane every followed daemon holds, on screen or not, whichever wind
   `title`, and `message` the program reported. An unset `app` inherits its nearest ancestor's.
 - `last_state` - what the pane read before its machine stopped answering, while `state` is
   `unreachable`; `null` otherwise. Such a pane leaves out `subtitle`, `facts`, `progress`,
-  `unread_input`, `rest`, `block`, `wait`, `rang`, `reported` and `last_input_at_ms`. Its
+  `unread_input`, `asks`, `rest`, `block`, `wait`, `rang`, `reported` and `last_input_at_ms`. Its
   `state_source` is `link`, `in_reach` is false, and `pending` is empty.
 - `turn`, `work`, `rest`, `block`, `wait` and `orphan` - episodes from the pane's daemon,
   each with a `number` and a `since_ms` in milliseconds since the epoch. `rest` covers an idle or
@@ -355,6 +359,9 @@ One entry per pane every followed daemon holds, on screen or not, whichever wind
   unread `bytes`, its episode `number`, the time Zeno saw it stop in `since_ms` (milliseconds
   since 1970), and the `program` and `pid` holding the terminal. It is `null` while the program reads. When an agent's
   program stops reading, its state is `stuck`.
+- `asks` - what the code of the pane's type asks you, while a window shows the question: the type
+  in `type`, the question's `title`, and in `agent_state` what `state` would be without it.
+  Messages, compaction and `--after-turn` go by `agent_state`. `null` while it asks nothing.
 - `session` - the id the agent's adapter reported for its session, which the harness's own
   commands take (`claude --resume <id>`). Absent until the agent reports one and once it leaves.
   Kept through `zeno pane restart`, with `resume`, though the resumed agent has reported nothing
@@ -683,7 +690,8 @@ guess. A watch on a window whose daemons are all answering prints only panes.
 
 Under `--json` a state change is an object with `pane`, `daemon`, `state`, `state_since_ms` and
 `label` as in `panes[]`. The `label` key is absent when the pane has no label. A covering
-screen adds `prompt_covered_by`, as in `panes[]`. A pane that went prints
+screen adds `prompt_covered_by`, and a question of the pane's type `asks`, as in `panes[]`. A pane
+that went prints
 `{"pane", "daemon", "closed": true}`, and
 `{"daemon", "state", "detail"}` for a daemon, as in `daemons[]` - the one line with no `pane`.
 `zeno pane wait --context` adds `context_used` to its line, the percent the agent last said.

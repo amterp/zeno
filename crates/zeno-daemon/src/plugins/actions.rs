@@ -377,7 +377,7 @@ fn outcome_within(
     }
 }
 
-pub(super) fn prompt(prompt: zeno_lua::prompt::Prompt) -> proto::PluginPrompt {
+pub(crate) fn prompt(prompt: zeno_lua::prompt::Prompt) -> proto::PluginPrompt {
     use proto::plugin_prompt::Asks;
     proto::PluginPrompt {
         id: prompt.id,
@@ -444,7 +444,7 @@ pub(crate) fn hide_unreadable(actions: &mut proto::PluginActions, minor: u32) {
 }
 
 /// What the person said, or none when they dismissed the question.
-pub(super) fn reply(asked: &proto::AnswerPluginPrompt) -> Option<PluginReply> {
+pub(crate) fn reply(asked: &proto::AnswerPluginPrompt) -> Option<PluginReply> {
     if asked.confirmed {
         return Some(PluginReply::Confirmed { typed: asked.answer.clone().unwrap_or_default() });
     }

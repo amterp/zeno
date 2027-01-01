@@ -2147,7 +2147,7 @@ fn each_window_still_shows_its_tab_once_its_daemon_has_restarted() {
 
 /// The first window open onto the daemon's one tab, and a second opened beside it onto a tab it
 /// asked for. Answers the two tabs, first window's first.
-fn two_windows(daemon: &Daemon) -> (String, String) {
+pub(crate) fn two_windows(daemon: &Daemon) -> (String, String) {
     start(daemon, "window-1");
     match answer(&Request::new(request::Payload::OpenWindow(OpenWindow::default()))).payload {
         Some(response::Payload::Opened(opened)) => assert_eq!(opened.window, "window-1"),
@@ -2227,7 +2227,7 @@ fn holders_in(path: &Path) -> BTreeMap<String, String> {
         .collect()
 }
 
-fn read_window(window: &str) -> zeno::proto::Window {
+pub(crate) fn read_window(window: &str) -> zeno::proto::Window {
     match answer(&in_window(window, request::Payload::ReadWindow(ReadWindow::default()))).payload {
         Some(response::Payload::Window(answer)) => answer,
         other => panic!("asking {window} what it shows answered {other:?}"),
@@ -2272,9 +2272,9 @@ fn until_state(pane: &str, state: &str) {
     );
 }
 
-static EVENTS: Mutex<Vec<Event>> = Mutex::new(Vec::new());
+pub(crate) static EVENTS: Mutex<Vec<Event>> = Mutex::new(Vec::new());
 
-extern "C" fn note(bytes: *const u8, len: usize) {
+pub(crate) extern "C" fn note(bytes: *const u8, len: usize) {
     // SAFETY: the core guarantees `len` readable bytes for the duration of this call, which
     // is the contract in include/zeno.h.
     let bytes = unsafe { std::slice::from_raw_parts(bytes, len) };
@@ -2282,7 +2282,7 @@ extern "C" fn note(bytes: *const u8, len: usize) {
     EVENTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(event);
 }
 
-fn forget_events() {
+pub(crate) fn forget_events() {
     EVENTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
 }
 
@@ -2430,7 +2430,7 @@ fn tree_in(window: &str) -> String {
 }
 
 /// Makes a tab from a window, which takes its keyboard, and names the pane in it.
-fn new_tab_in(window: &str) -> String {
+pub(crate) fn new_tab_in(window: &str) -> String {
     let before = keyboard_in(window);
     assert_ok(&answer(&in_window(
         window,
@@ -2510,11 +2510,11 @@ fn asked_for() -> Vec<(String, String, bool)> {
         .collect()
 }
 
-fn in_window(window: &str, payload: request::Payload) -> Request {
+pub(crate) fn in_window(window: &str, payload: request::Payload) -> Request {
     Request::new(payload).for_window(window)
 }
 
-fn answer(request: &Request) -> Response {
+pub(crate) fn answer(request: &Request) -> Response {
     let reply = zeno::dispatch(&request.encode_to_vec());
     Response::decode(reply.as_slice()).expect("the core answers with a response this build knows")
 }

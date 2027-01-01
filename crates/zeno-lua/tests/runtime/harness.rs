@@ -1036,6 +1036,32 @@ fn a_test_sets_what_a_panes_type_declares_and_the_fields_it_has() {
     assert!(report.passed(), "{}", report.render());
 }
 
+#[test]
+fn a_test_sets_the_items_of_a_panes_lists() {
+    let plugin = r#"
+      zeno.action("read", { title = "Read", args = { list = { type = "string" } } }, function(ctx)
+        local page, why = zeno.pane.items("otter", ctx.args.list, { from = 2, limit = 1 })
+        if not page then return { json = { refused = why } } end
+        return { json = { list = page.list, from = page.from, items = page.items, of = page.total } }
+      end)
+    "#;
+    let cases = r#"
+        t.case("the items of a list", function()
+          local function read(list) return t.run_action("read", { list = list }).json end
+          local otter = t.pane{ callsign = "otter" }
+          t.eq(read().refused, "invalid")
+          local files = { { name = "a" }, { name = "b" }, { name = "c" } }
+          t.pane_type(otter, { items = { files = files } })
+          t.eq(read(), { list = "files", from = 2, items = { { name = "b" } }, of = 3 })
+          t.pane_type(otter, { items = { files = files, marks = {} } })
+          t.eq(read().refused, "invalid")
+          t.eq(read("files").items, { { name = "b" } })
+        end)
+    "#;
+    let report = run("0.14", plugin, cases);
+    assert!(report.passed(), "{}", report.render());
+}
+
 const CLERK: &str = r#"
   zeno.action("history", { title = "History", args = { opts = { type = "string" } } }, function(ctx)
     local ok, page, why = pcall(zeno.msg.history, "plan", zeno.json.decode(ctx.args.opts))

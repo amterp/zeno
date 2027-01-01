@@ -2316,7 +2316,9 @@ the laptop over the daemon protocol and caches on disk, while durable plugin sta
 decorations in the sidebar and header, send the person a tracked post with `zeno.post`, and prompt them in the
 window that ran an action (`ui.pick`, `ui.input`, `ui.confirm`; `docs/contracts.md`, section 5.9). A prompt is
 the answer to the request that ran the action, and the answer to it is a request of its own, so neither the seam nor
-the daemon protocol holds a request open while the person decides. Interactive
+the daemon protocol holds a request open while the person decides. A pane type's code asks with no request to
+answer, so its daemon offers the question to one attached app at a time until one says that a window of its own
+shows the pane: only an app knows which window that is. Interactive
 canvases render Markdown, HTML, or images (an HTML page's scripts run under WebKit's Lockdown Mode; Fencil: `macos-minimum-version`,
 `canvas-scripts-off`). Plugins can also publish
 namespaced records and events on the daemon API and declare typed CLI subcommands, while core

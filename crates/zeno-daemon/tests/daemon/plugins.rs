@@ -2642,7 +2642,7 @@ fn run_from_omni(control: &mut Control, action: &str) -> proto::answer::Detail {
     asked.answer.detail.expect("an outcome or a question")
 }
 
-fn answer_prompt(id: u64, answer: Option<&str>) -> proto::request::Service {
+pub(crate) fn answer_prompt(id: u64, answer: Option<&str>) -> proto::request::Service {
     session(proto::session_request::Request::AnswerPluginPrompt(proto::AnswerPluginPrompt {
         id,
         answer: answer.map(str::to_string),
@@ -2650,7 +2650,7 @@ fn answer_prompt(id: u64, answer: Option<&str>) -> proto::request::Service {
     }))
 }
 
-fn confirm_prompt(id: u64, typed: &str) -> proto::request::Service {
+pub(crate) fn confirm_prompt(id: u64, typed: &str) -> proto::request::Service {
     session(proto::session_request::Request::AnswerPluginPrompt(proto::AnswerPluginPrompt {
         id,
         answer: Some(typed.to_string()),

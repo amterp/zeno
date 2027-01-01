@@ -6,13 +6,19 @@
 //! reads, so what the daemon typed is on disk after the screen is painted over.
 
 use std::path::PathBuf;
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use crate::core_actions::app;
 use crate::detection::until_detected;
 use crate::linked::{msg, named};
+use crate::pane_questions::{Told, asking, said, shown};
+use crate::pane_types::TYPES;
 use crate::persistence::{stop, until_restored, until_saved};
+use crate::plugins::answer_prompt;
 use crate::pushed_plugins::configure_policies;
 use crate::support::*;
+use crate::window_float::api_pane;
 use proto::msg_answer::{self, Answer};
 use proto::msg_request::{self, Request as Asked};
 use proto::request::Service;
@@ -2159,6 +2165,79 @@ fn an_urgent_post_rings_an_agent_at_work_and_an_ordinary_one_waits_for_idle() {
     let pressed = r#""event":"msg.ring.retry_return_queued""#;
     assert_eq!(agent.logged(taken, &[pressed]), 0, "Return pressed again over a ring taken");
     assert_eq!(agent.heard_to_here(), ["working", RING]);
+}
+
+/// An agent in state `state`, in a pane whose type has a question open when `is_asking`.
+fn agent_beside_a_question(
+    state: proto::AgentState,
+    is_asking: bool,
+) -> (Agent, Control, Option<(JoinHandle<Told>, u64)>) {
+    let daemon = Daemon::start_held_with(&[TYPES]);
+    let mut control = daemon.connect();
+    let pane = create("p1", in_new_tab("t1"));
+    let r#type = Some("test.asks".into());
+    make(&mut control, proto::pane_request::Create { r#type, ..pane });
+    let mut app = app(&daemon, true);
+    let agent = Agent { daemon, control }.running();
+    agent.daemon.set_agent_state("p1", state);
+    let asked =
+        is_asking.then(|| (asking(&agent.daemon, "p1", "input", "Which one?"), shown(&mut app).id));
+
+    let read = api_pane(&agent.daemon, "p1");
+    let own = if state == proto::AgentState::Working {
+        (api::PaneState::Working, api::DisplayState::Working)
+    } else {
+        (api::PaneState::Idle, read.display_state())
+    };
+    let displayed = if is_asking { api::DisplayState::Blocked } else { own.1 };
+    assert_eq!((read.state(), read.display_state()), (own.0, displayed));
+    assert_eq!(
+        read.asks.map(|asks| (asks.r#type, asks.title)),
+        is_asking.then(|| ("test.asks".into(), "Which one?".into()))
+    );
+    (agent, app, asked)
+}
+
+fn answered(app: &mut Control, asked: Option<(JoinHandle<Told>, u64)>) {
+    let Some((program, id)) = asked else { return };
+    expect(app, answer_prompt(id, Some("this")), proto::Outcome::Done);
+    assert_eq!(said(program), "this");
+}
+
+/// A question that the pane's type has open is told to whoever reads the pane, and changes nothing
+/// that Zeno does with the agent in it: its mail comes as it does with no question open.
+#[test]
+fn a_question_of_the_panes_type_holds_no_mail_of_an_agent_at_work() {
+    for is_asking in [false, true] {
+        let (mut agent, mut app, asked) =
+            agent_beside_a_question(proto::AgentState::Working, is_asking);
+        let posted = agent.post("p1", "when you are done");
+        assert_eq!(posted.reached[0].reach(), msg_answer::Reach::Deferred);
+        assert_eq!(posted.reached[0].until(), msg_answer::Until::Idle);
+        assert_eq!(posted.reached[0].activity(), msg_answer::Activity::Working);
+        let ordinary = agent.pass(QUIET, 2);
+        assert_eq!(agent.rings(ordinary), 0, "an ordinary post rang an agent at work");
+        let posted = agent.post_urgently("p1", "stop: the schema changed");
+        assert_eq!(posted.reached[0].reach(), msg_answer::Reach::Woken, "{is_asking}: {posted:?}");
+        agent.until_ring_shows();
+        agent.daemon.advance(AT_WORK_SETTLE);
+        agent.until_rung(1);
+        answered(&mut app, asked);
+    }
+}
+
+#[test]
+fn a_question_of_the_panes_type_holds_no_mail_of_an_idle_agent() {
+    for is_asking in [false, true] {
+        let (mut agent, mut app, asked) =
+            agent_beside_a_question(proto::AgentState::Idle, is_asking);
+        let posted = agent.post("p1", "the next assignment");
+        assert_eq!(posted.reached[0].activity(), msg_answer::Activity::Idle);
+        assert_eq!(posted.reached[0].until(), msg_answer::Until::Prompt, "{is_asking}: {posted:?}");
+        agent.daemon.advance(QUIET);
+        agent.until_rung(1);
+        answered(&mut app, asked);
+    }
 }
 
 /// Between an urgent post and its ring, whoever asks why an agent at work has not read it is told

@@ -599,6 +599,11 @@ impl Attention {
             self.raise(pane, Alert::Done)
         } else if finish_stands && self.alert(pane) == Some(Alert::Done) {
             None
+        } else if finish_stands && self.alert(pane) == Some(Alert::Blocked) {
+            // What the pane's type asked over the finish has ended, and nobody has seen the finish.
+            let withdrawn = self.withdraw(pane);
+            self.ask_silently(pane, Alert::Done);
+            withdrawn
         } else {
             self.withdraw(pane)
         };

@@ -11,12 +11,14 @@ use std::time::Duration;
 
 use serde_json::{Value as Json, json};
 use zeno_core::file_ref::{FileKind, FileRef};
-use zeno_lua::host::{Exec, ExecResult, IoFailure, Spawn, SpawnExit, SpawnStreams, WriteFile};
+use zeno_lua::host::{
+    Exec, ExecResult, FileList, IoFailure, Spawn, SpawnExit, SpawnStreams, WriteFile,
+};
 use zeno_rows::{Asked, From, Item, Key, ListSource, Page, State};
 
 use crate::programs::Reported;
 use crate::session::Shared;
-use crate::work::{ListOf, Program, Run, Ticket};
+use crate::work::{Program, Run, Ticket};
 
 /// Set in the environment of a debug build's daemon that is to listen beside its own socket, at
 /// that path with the ending `work`. A line written there is one call as JSON, and each line read
@@ -72,6 +74,7 @@ fn serve(client: &UnixStream, shared: &Arc<Shared>) {
             }
             Some("list_ask") => lists[&id].ask(items_asked(&asked)),
             Some("list_reload") => lists[&id].reload(),
+            Some("list_on_screen") => lists[&id].on_screen(asked["is_on_screen"] == true),
             Some("list_page") => {
                 let answers = Arc::clone(&answers);
                 let done = move |page: Result<Page, String>| {
@@ -170,8 +173,11 @@ fn open_list(
     asked: &Json,
     answers: &Arc<Mutex<UnixStream>>,
 ) -> Option<Arc<dyn ListSource>> {
-    let is_lines = asked["lines"].as_bool().unwrap_or_default();
-    let of = if is_lines { ListOf::Lines } else { ListOf::Entries };
+    let of = if asked["lines"] == true {
+        FileList::Lines { follow: asked["follow"] == true }
+    } else {
+        FileList::Entries
+    };
     let (woken, wakes) = mpsc::channel();
     let wake = Box::new(move || {
         let _ = woken.send(());

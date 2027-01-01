@@ -507,6 +507,183 @@ struct PluginPromptTests {
   }
 }
 
+// What the code of a pane's type asks. The pane is `files`, and `other` is one beside it.
+
+private let files = PaneKey(daemon: "local", pane: "files")
+private let other = PaneKey(daemon: "local", pane: "other")
+
+@Suite("a question of a pane's type", .ownsTheSeam)
+@MainActor
+struct PaneQuestionTests {
+  @Test(
+    "it takes the keyboard only from its own pane",
+    arguments: [(files, [KeyboardMove.toQuestion]), (other, []), (nil, [])])
+  func keyboard(at held: PaneKey?, moves: [KeyboardMove]) throws {
+    let asking = Asking([:])
+    asking.window.holdsKeyboard = true
+    asking.show([files, other], keyboard: held)
+    try asking.ask(.input(1, "New name", ""), in: files)
+    #expect(asking.title == "New name")
+    #expect(asking.keyboardMoves == moves)
+  }
+
+  @Test("it leaves the keyboard in another window")
+  func anotherWindowIsKey() throws {
+    let asking = Asking([:])
+    asking.show([files], keyboard: files)
+    try asking.ask(.input(1, "New name", ""), in: files)
+    #expect(asking.title == "New name")
+    #expect(asking.keyboardMoves.isEmpty)
+  }
+
+  @Test("it waits for its tab to come forward, and holds up no other pane's question")
+  func waitsForItsTab() async throws {
+    let asking = Asking([:])
+    asking.show([other])
+    try asking.ask(.input(1, "Hidden", ""), in: files)
+    #expect(asking.title == nil)
+    try asking.ask(.input(2, "Shown", ""), in: other)
+    #expect(asking.title == "Shown")
+    asking.press(#selector(NSResponder.insertNewline(_:)))
+    await until("the answer") { asking.answers.count == 1 }
+    #expect(asking.title == nil)
+
+    asking.show([files])
+    #expect(asking.title == "Hidden")
+    asking.show([other])
+    #expect(asking.title == "Hidden", "one that is up stays up when the tab changes")
+  }
+
+  @Test("two of one pane are shown one after the other")
+  func oneAtATime() async throws {
+    let asking = Asking([:])
+    asking.show([files])
+    try asking.ask(.input(1, "First", ""), in: files)
+    try asking.ask(.input(2, "Second", ""), in: files)
+    #expect(asking.title == "First")
+    asking.press(#selector(NSResponder.cancelOperation(_:)))
+    #expect(asking.title == "Second")
+    asking.press(#selector(NSResponder.insertNewline(_:)))
+    await until("the answers") { asking.answers.count == 2 }
+    #expect(asking.answers == [.dismissed(1), .given(2, "")])
+  }
+
+  @Test("a withdrawn one goes, shown or waiting, and answers nothing")
+  func withdrawn() throws {
+    let asking = Asking([:])
+    asking.show([files])
+    try asking.ask(.input(1, "First", ""), in: files)
+    try asking.ask(.input(2, "Second", ""), in: files)
+    try asking.ask(.input(3, "Third", ""), in: files)
+    asking.prompts.withdraw(daemonID: "devenv", id: 1)
+    #expect(asking.title == "First", "another daemon's question of the same number")
+    asking.prompts.withdraw(daemonID: "local", id: 2)
+    asking.prompts.withdraw(daemonID: "local", id: 1)
+    #expect(asking.title == "Third")
+    asking.prompts.withdraw(daemonID: "local", id: 3)
+    #expect(asking.title == nil)
+    #expect(asking.answers.isEmpty)
+  }
+
+  @Test("a withdrawal never takes a plugin action's question")
+  func actionsAreNotWithdrawn() {
+    let asking = Asking([:])
+    _ = asking.follow(.input(1, "Limit", ""))
+    asking.prompts.withdraw(daemonID: "local", id: 1)
+    #expect(asking.title == "Limit")
+  }
+
+  @Test("text typed for one that is withdrawn is kept to copy")
+  func typedTextIsKept() throws {
+    let asking = Asking([:])
+    asking.show([files])
+    try asking.ask(.input(1, "Commit message", ""), in: files)
+    asking.type("fix: a long message")
+    asking.prompts.withdraw(daemonID: "local", id: 1)
+    #expect(asking.title == nil)
+    #expect(asking.confirming.isShown)
+    asking.confirming.confirm()
+    #expect(asking.copied == ["fix: a long message"])
+    #expect(asking.answers.isEmpty)
+  }
+
+  @Test("an answer that finds the question gone alerts nobody")
+  func aLateAnswer() async throws {
+    let asking = Asking([
+      "": [.confirm(1, "Delete?", .ordinary), .undelivered("no question 1 is open")]
+    ])
+    asking.show([files])
+    try asking.ask(.confirm(1, "Delete?", .ordinary), in: files)
+    asking.confirming.confirm()
+    await until("the answer") { asking.answers.count == 1 }
+    try asking.ask(.input(2, "Next", ""), in: files)
+    #expect(asking.title == "Next")
+    #expect(asking.refusals.isEmpty)
+  }
+
+  @Test("one that waits follows its tab to another window, and one that is up stays")
+  func followsItsTab() throws {
+    let from = Asking([:])
+    let to = Asking([:])
+    from.show([other])
+    try from.ask(.input(1, "Up", ""), in: other)
+    try from.ask(.input(2, "Waiting", ""), in: files)
+    to.show([files, other])
+    to.prompts.takeOver(from: from.prompts, for: [files, other])
+    #expect(from.title == "Up")
+    #expect(from.prompts.waiting.isEmpty)
+    #expect(to.title == "Waiting")
+  }
+
+  @Test("one that waits goes with its tab to a window that keeps the tab in the back", .ownsTheSeam)
+  func followsItsTabBehind() throws {
+    _ = NSApplication.shared
+    let recording = seam(RecordingDispatcher())
+    defer { withExtendedLifetime(recording) {} }
+    let renderer = try sharedRenderer(installAsCurrent: false)
+    let windows = ["window-from", "window-to"].map { name in
+      let zeno = ZenoWindow(renderer: renderer, executable: "/unused")
+      zeno.opened(as: name)
+      return zeno
+    }
+    defer {
+      for zeno in windows {
+        Windows.remove(zeno)
+        zeno.windowWillClose(Notification(name: NSWindow.willCloseNotification))
+        zeno.window.delegate = nil
+        zeno.window.close()
+      }
+    }
+    let prompt = try #require(
+      Core.PluginPrompt(
+        .with {
+          $0.daemonID = files.daemon
+          $0.id = 1
+          $0.title = "Waiting"
+          $0.input = .init()
+        }))
+    windows[0].ask(prompt, in: files)
+    #expect(windows[0].pluginPrompts.waiting.count == 1)
+    let pane = Roster.Pane(key: files, label: "files", onScreen: false)
+    let tab = Roster.Tab(id: "t1", place: 1, label: "work", onScreen: false, panes: [pane])
+    windows[1].apply(Roster(tabs: [tab], machines: [], numbering: .panes))
+    #expect(windows[0].pluginPrompts.waiting.isEmpty)
+    #expect(windows[1].pluginPrompts.waiting.map(\.title) == ["Waiting"])
+  }
+
+  @Test("its window closing ends it, whether it was shown, waiting or still on its way")
+  func windowCloses() async throws {
+    let asking = Asking([:])
+    asking.show([files])
+    try asking.ask(.input(1, "Up", ""), in: files)
+    try asking.ask(.input(2, "Waiting", ""), in: other)
+    asking.prompts.windowClosed()
+    try asking.ask(.input(3, "Late", ""), in: files)
+    await until("the answers") { asking.answers.count == 3 }
+    #expect(Set(asking.answers) == [.closed(1), .closed(2), .closed(3)])
+  }
+}
+
 /// How each action followed for somebody else ended.
 @MainActor
 private final class Endings {
@@ -639,7 +816,7 @@ private enum Answer: Hashable {
   case closed(UInt64)
 }
 
-private enum KeyboardMove: Equatable {
+enum KeyboardMove: Equatable {
   case toQuestion
   case toWindow
 }
@@ -668,6 +845,8 @@ private final class Asking {
     var refusals: [String] = []
     var copied: [String] = []
     var keyboardMoves: [KeyboardMove] = []
+    var onScreen: Set<PaneKey> = []
+    var keyboard: PaneKey?
   }
 
   init(_ actions: [String: [HandlerStep]], holding held: String? = nil, highlighting: UInt32 = 0) {
@@ -699,6 +878,7 @@ private final class Asking {
     let told = self.told
     prompts = PluginPrompts(
       window: window, panel: panel, confirming: confirming, copy: { told.copied.append($0) },
+      isOnScreen: { told.onScreen.contains($0) }, hasKeyboard: { told.keyboard == $0 },
       refused: { told.refusals.append($0) })
     panel.giveKeyboard = { _, _ in told.keyboardMoves.append(.toQuestion) }
     panel.retire = { _, _, returning in if returning { told.keyboardMoves.append(.toWindow) } }
@@ -730,6 +910,19 @@ private final class Asking {
     let ended = Endings()
     prompts.follow(Core.PluginActionStep(step.payload)) { ended.all.append($0) }
     return ended
+  }
+
+  /// Asks as the code of a pane's type does.
+  func ask(_ step: HandlerStep, in pane: PaneKey) throws {
+    guard case .pluginPrompt(let wire) = step.payload else { return }
+    prompts.ask(try #require(Core.PluginPrompt(wire)), in: pane)
+  }
+
+  /// Brings the tab of `panes` forward, with the keyboard in one of them or in none.
+  func show(_ panes: Set<PaneKey>, keyboard: PaneKey? = nil) {
+    told.onScreen = panes
+    told.keyboard = keyboard
+    prompts.placesChanged()
   }
 
   func release() {

@@ -994,6 +994,8 @@ message PaneRequest {
     NextPaneEvent next_event = 29;
     // "pane.call", since 0.18: answered with Returned once the method ends.
     CallPane call = 30;
+    // "pane.items", since 0.18: answered with PaneItems.
+    ListPaneItems items = 41;
   }
   // An unreleased request, which only another machine's daemon sent.
   reserved 12;
@@ -1031,6 +1033,21 @@ message NextPaneEvent {
   // How long to wait when nothing has happened, 60 seconds at most. The connection's later requests
   // wait as long.
   uint32 wait_ms = 4;
+}
+
+// Items of a list in a pane that draws rows, since 0.18: those that its filter leaves, on the screen
+// or not. The daemon answers without the code of the pane's type, so also while that is busy or
+// broken.
+message ListPaneItems {
+  // The pane's id.
+  string pane = 1;
+  // The list's id. Absent takes the only list there is. INVALID when the pane has none, when it has
+  // several and this does not say which, and for a name none of them has.
+  optional string list = 2;
+  // The position of the first item to read, counted from 1, which 0 means too.
+  uint64 from = 3;
+  // How many to read: 100 when 0, and 512 at most.
+  uint32 limit = 4;
 }
 
 // Running a method that a pane's type declares, as `zeno pane call` does, since 0.18.
@@ -1383,7 +1400,9 @@ message SendToPane {
   // alone, until the pane changes. DONE when it does, REFUSED when the pane shows it was not
   // taken, and UNKNOWN when the pane changed without showing it or could not be read. It says
   // whether the text arrived, not whether it was submitted. Without it, DONE means the daemon
-  // handed the send to the pane's terminal.
+  // handed the send to the pane's terminal. In a pane that holds rows it changes nothing: the
+  // pane's type always says what became of the send, REFUSED when nothing there takes the text,
+  // and UNKNOWN when it is still busy with earlier input.
   bool confirm = 6;
   // Since 0.15. Send the text even when a line of it exceeds the receiving terminal's canonical
   // input limit, which may then lose the line.
@@ -1758,6 +1777,8 @@ message Answer {
     PaneNews pane_news = 90;
     // Since 0.18. "pane.call".
     Returned returned = 91;
+    // Since 0.18. "pane.items".
+    PaneItems pane_items = 92;
   }
   // An unreleased answer to the verbs, which VerbStanding replaced.
   reserved 19;
@@ -1812,6 +1833,25 @@ message PaneFields {
   // The pane's revision at that moment, for "pane.next_event" to go on from. Absent when the pane's
   // type has no code.
   optional string revision = 2;
+}
+
+// Since 0.18. Some of the items of a list.
+message PaneItems {
+  // The list's id.
+  string list = 1;
+  // The position of the first of `items`, counted from 1.
+  uint64 from = 2;
+  // As the type's own code gets them. An entry of a directory has its `file`, `name`, `directory`,
+  // `size_bytes` and `modified_at_ms`, and a line of a file its `number`, its `text` and whether that
+  // was `cut`. Fewer than asked for when they would come to more than 4 MiB: read on after the last.
+  repeated Value items = 3;
+  // How many items the filter leaves, and how many there are without it.
+  uint64 matching = 4;
+  uint64 total = 5;
+  // The filter the list has. Empty when it has none.
+  string filter = 6;
+  // More items may still come.
+  bool loading = 7;
 }
 
 // Since 0.18. What a method returned.
@@ -2216,7 +2256,7 @@ message Pane {
   // What it is called: a name somebody gave it, or one it took from its agent's session
   // (`name_from_session`). Empty while it has neither.
   optional string name = 4;
-  // What the program in it last called itself.
+  // What the program in it last called itself. What the pane's type calls it is `type_title`.
   string title = 5;
   // Its program's working directory.
   string directory = 6;
@@ -2268,7 +2308,8 @@ message Pane {
   optional uint64 last_input_at_ms = 23;
   // Since 0.8. What determined state. OSC reports do not change state.
   StateSource state_source = 24;
-  // Since 0.8. The pane's program status overlay, or state when there is no overlay.
+  // Since 0.8. `DISPLAY_STATE_BLOCKED` while the pane has `asks`, since 0.18. Otherwise the
+  // pane's program status overlay, or state when there is no overlay.
   // Use state for automation that needs the agent's own condition.
   DisplayState display_state = 25;
   StateSource display_state_source = 26;
@@ -2334,6 +2375,20 @@ message Pane {
   optional bool show_in_sidebar = 46;
   // Since 0.17. What plugins marked it with, for a filter to match. Never drawn.
   repeated PaneTag tags = 47;
+  // Since 0.18. What the code of the pane's type asks the person, while a window has the question.
+  // `state` stays the agent's own.
+  PaneAsks asks = 52;
+  // Since 0.18. What the pane's type calls it. Empty while its type gives it no title.
+  string type_title = 53;
+}
+
+// Since 0.18.
+message PaneAsks {
+  // The name of the pane's type.
+  string type = 1;
+  string title = 2;
+  // When a window took the question, in milliseconds since the Unix epoch.
+  uint64 since_ms = 3;
 }
 
 // Since 0.18.

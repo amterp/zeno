@@ -24,7 +24,7 @@ fn a_plugin_s_own_tests_open_its_pane_types() {
     assert!(checked.ok() && checked.warnings.is_empty(), "{}", checked.render());
     let report = testing::run(&source);
     assert!(report.passed(), "\n{}", report.render());
-    assert_eq!(report.passed_cases(), 6, "\n{}", report.render());
+    assert_eq!(report.passed_cases(), 8, "\n{}", report.render());
 }
 
 #[test]

@@ -258,6 +258,29 @@ impl IoFailure {
         Self { reason, error: None }
     }
 
+    /// With words for a person, where it has only a reason.
+    #[must_use]
+    pub fn worded(self) -> Self {
+        let Self { reason, error } = self;
+        let error = error.filter(|error| !error.is_empty()).unwrap_or_else(|| {
+            let words = match reason {
+                "cancelled" => "It was cancelled.",
+                "far_limit" => "That machine is doing too much for this one already.",
+                "home_unavailable" => "The home directory is not known.",
+                "invalid_match" => "The pattern is not a regular expression.",
+                "invalid_path" => "The path is not one a file can have.",
+                "match_too_large" => "The pattern is too long.",
+                "not_found" => "No such file or directory.",
+                "not_regular" => "It is not a regular file.",
+                "permission_denied" => "Permission denied.",
+                "too_large" => "The file is too large.",
+                _ => "It failed.",
+            };
+            words.to_string()
+        });
+        Self { reason, error: Some(error) }
+    }
+
     pub fn from_error(error: &std::io::Error) -> Self {
         let reason = match error.kind() {
             std::io::ErrorKind::NotFound => "not_found",
@@ -303,6 +326,18 @@ pub enum FileAnswer {
     /// None when nothing is there.
     Stat(Option<FileStat>),
 }
+
+/// What a list of [`Host::open_list`] shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileList {
+    /// The entries of a directory.
+    Entries,
+    /// The lines of a file. One of this machine keeps up as the file grows if it is to `follow`.
+    Lines { follow: bool },
+}
+
+/// Called when a list has something newer to show.
+pub type Wake = Box<dyn Fn() + Send + Sync>;
 
 pub type FileDone = Box<dyn FnOnce(Result<FileAnswer, IoFailure>) + Send>;
 

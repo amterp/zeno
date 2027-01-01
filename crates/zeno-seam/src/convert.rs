@@ -92,6 +92,13 @@ pub(crate) fn pane_state(agent: &PaneAgent) -> proto::PaneStateChanged {
                 pid: unread.pid,
             })
         }),
+        asks: agent.asks.as_ref().map(|asks| {
+            Box::new(proto::PaneAsks {
+                r#type: asks.asks.type_name.clone(),
+                title: asks.asks.title.clone(),
+                agent_state: asks.agents_own.as_str().to_string(),
+            })
+        }),
         session_id: agent.session.as_ref().map(|session| session.id.clone()).unwrap_or_default(),
         resume: agent.session.as_ref().and_then(|session| session.resume.as_ref()).map(|resume| {
             Box::new(proto::SessionResume {
@@ -399,6 +406,7 @@ fn roster_pane(pane: &RosterPane, tab_press: u32, pane_press: u32) -> proto::Ros
             .as_ref()
             .map(|notice| proto::TypeNotice { text: notice.text.clone(), fault: notice.fault }),
         type_restarts: pane.type_restarts,
+        type_title: pane.type_title.clone().unwrap_or_default(),
     }
 }
 

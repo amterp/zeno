@@ -28,7 +28,7 @@ use crate::control::Outbox;
 use crate::messages::LOOK_AGAIN;
 use crate::pane::{CloseAfterTurn, Pane, PaneBody, Process, Turns, Watching};
 use crate::pane_screen::PaneScreen;
-use crate::pane_types::{TypeIdentity, Types, is_same_code};
+use crate::pane_types::{STILL_LOADING, TypeIdentity, Types, is_same_code};
 use crate::pane_view::{View, ViewOf};
 use crate::persist;
 use crate::plugins::PluginClock;
@@ -529,7 +529,9 @@ impl Session {
             })?,
         };
         let args = known.read_args(&given, &PluginClock::new()).map_err(nothing_made)?;
-        if known.code.is_some() && self.panes_with_code() >= self.types.max_panes {
+        if known.code.is_some()
+            && self.panes_with_code() + self.starting_with_code.len() >= self.types.max_panes
+        {
             return Err(nothing_made(format!(
                 "this machine has {} panes whose type runs code, and `max_typed_panes` in \
                  `[plugins]` allows no more",
@@ -548,6 +550,7 @@ impl Session {
             args,
             fields: serde_json::Map::new(),
             focus: None,
+            title: String::new(),
         });
         Ok((typed, known.declaration.content, known.first_command.clone()))
     }
@@ -613,6 +616,7 @@ impl Session {
         });
 
         self.reserve_pane(&create.pane, &target, &callsign);
+        self.reserve_code(&create.pane, typed.as_ref(), content);
         Ok(Starting {
             pane: create.pane,
             label: create.name,
@@ -765,6 +769,8 @@ impl Session {
             screen: screen.cloned(),
             persister: Arc::clone(&self.persister),
             reports: self.reports.clone(),
+            daemon: self.identity.clone(),
+            is_on_screen: self.is_on_screen(pane),
         }))
     }
 
@@ -804,11 +810,17 @@ impl Session {
         let Some((view, content)) = pane.view.clone().zip(pane.record.content()) else {
             return Ok(());
         };
-        if self.types.awaits(view.identity()) {
+        let started = if self.types.awaits(view.identity()) {
             view.pause();
-            return Ok(());
-        }
-        view.start(self.types.code_for(view.identity(), content), over)
+            Ok(())
+        } else {
+            view.start(self.types.code_for(view.identity(), content), over)
+        };
+        // Those of the code that ran before: what was started now cannot ask until the session is
+        // let go.
+        let pane = pane.record.pane.clone();
+        self.withdraw_questions_of(&pane);
+        started
     }
 
     /// Says in a pane's record what its type declares now.
@@ -834,6 +846,16 @@ impl Session {
         self.types.max_panes = most;
     }
 
+    /// Has the keys of these panes' types wait until [`Session::set_plugin_types`] starts their code
+    /// again.
+    pub(crate) fn pause_types_of(&self, panes: &[String]) {
+        for pane in self.panes.iter().filter(|pane| panes.contains(&pane.record.pane)) {
+            if let Some(view) = &pane.view {
+                view.pause_running();
+            }
+        }
+    }
+
     /// Takes the types the plugins define now, gives the open panes their keys, and starts the
     /// code of each one whose type came, changed or went.
     pub(crate) fn set_plugin_types(&mut self, found: Vec<PluginType>) {
@@ -849,7 +871,7 @@ impl Session {
                 continue;
             };
             let code_of = |types: &Types| types.code_for(view.identity(), content);
-            let waited = before.awaits(view.identity());
+            let waited = before.awaits(view.identity()) || view.is_paused();
             if !waited && is_same_code(&code_of(&before), &code_of(&self.types)) {
                 self.describe_type(index);
             } else {
@@ -960,8 +982,17 @@ impl Session {
         self.naming.insert(callsign.to_string(), pane.to_string());
     }
 
+    /// Counts a pane that starts among those whose type runs code.
+    fn reserve_code(&mut self, pane: &str, typed: Option<&persist::PaneType>, content: Content) {
+        let code = typed.map(|typed| self.types.code_for(&typed.identity, content));
+        if matches!(code, Some(Ok(Some(_)))) {
+            self.starting_with_code.insert(pane.to_string());
+        }
+    }
+
     pub(super) fn release_pane(&mut self, pane: &str, target: &Target) {
         self.reserved.remove(pane);
+        self.starting_with_code.remove(pane);
         if let Some(name) = target.new_tab() {
             self.reserved.remove(name);
         }
@@ -1539,6 +1570,15 @@ impl Session {
         self.forget(pane, reason, exit_status);
     }
 
+    fn release_callsign(&mut self, closed: &proto::Pane) {
+        if let Some(callsign) = closed.callsign.clone() {
+            self.released.push_back(callsign);
+            if self.released.len() > RELEASED_CALLSIGNS {
+                self.released.pop_front();
+            }
+        }
+    }
+
     /// Drops a pane that is in no tree any more, and hangs it up.
     pub(super) fn forget(
         &mut self,
@@ -1548,6 +1588,7 @@ impl Session {
     ) {
         let Some(index) = self.pane_index(pane) else { return };
         let mut removed = self.panes.remove(index);
+        self.withdraw_questions_of(pane);
         self.plugin_placements.remove(pane);
         // A pane closed by a daemon that stops or hands over comes back, to the place it had.
         if !self.stopping && !self.replacing.is_frozen() {
@@ -1578,12 +1619,7 @@ impl Session {
         if !self.stopping && !self.replacing.is_frozen() {
             self.end_waits_on_unavailable_sender(pane, crate::messages::Over::SenderClosed);
         }
-        if let Some(callsign) = removed.record.callsign.clone() {
-            self.released.push_back(callsign);
-            if self.released.len() > RELEASED_CALLSIGNS {
-                self.released.pop_front();
-            }
-        }
+        self.release_callsign(&removed.record);
         let ending = !self.stopping && !self.replacing.is_frozen();
         let at_ms = clock::now_ms();
         let closing = ending.then(|| removed.episodes.closing());
@@ -1721,6 +1757,9 @@ impl Session {
             return Reply::not_there(format!("no pane {pane} on this daemon"));
         };
         let held = &self.panes[index];
+        if held.view.as_ref().is_some_and(|view| self.types.awaits(view.identity())) {
+            return Reply::refused(STILL_LOADING);
+        }
         let runs = held.view.as_ref().zip(held.record.content()).is_some_and(|(view, content)| {
             !matches!(self.types.code_for(view.identity(), content), Ok(None))
         });
@@ -2124,7 +2163,11 @@ impl Session {
         around.extend(cwd.map(|cwd| cwd.display().to_string()));
         for pane in &self.panes {
             let record = &pane.record;
-            around.extend([record.directory.clone(), record.title.clone()]);
+            around.extend([
+                record.directory.clone(),
+                record.title.clone(),
+                record.type_title.clone(),
+            ]);
             around.extend(record.name.clone());
         }
         around.extend(self.tabs.iter().filter_map(|tab| tab.label.text.clone()));

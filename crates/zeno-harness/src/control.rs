@@ -133,6 +133,10 @@ impl Control {
                 Some(control_message::Message::ScrollCanvas(asked)) => {
                     panic!("canvas scroll {} arrived while waiting for request {id}", asked.asked)
                 }
+                Some(
+                    control_message::Message::PaneQuestion(_)
+                    | control_message::Message::PaneQuestionWithdrawn(_),
+                ) => panic!("a pane's question came or went while waiting for request {id}"),
                 Some(control_message::Message::CanvasEvent(_)) => {
                     panic!("a canvas event arrived while waiting for request {id}")
                 }
@@ -178,6 +182,10 @@ impl Control {
             Some(control_message::Message::ScrollCanvas(asked)) => {
                 panic!("expected an event and got canvas scroll {}", asked.asked)
             }
+            Some(
+                control_message::Message::PaneQuestion(_)
+                | control_message::Message::PaneQuestionWithdrawn(_),
+            ) => panic!("expected an event and a pane's question came or went"),
             Some(control_message::Message::CanvasEvent(_)) => {
                 panic!("expected a numbered event and got a canvas event")
             }
@@ -215,7 +223,9 @@ impl Control {
                 | control_message::Message::NavigateCanvas(_)
                 | control_message::Message::OpenUrl(_)
                 | control_message::Message::Overlays(_)
-                | control_message::Message::OverlayFeedback(_) => {}
+                | control_message::Message::OverlayFeedback(_)
+                | control_message::Message::PaneQuestion(_)
+                | control_message::Message::PaneQuestionWithdrawn(_) => {}
             }
         }
     }
@@ -232,6 +242,26 @@ impl Control {
                 control_message::Message::Answer(answer) => {
                     panic!(
                         "an answer to request {} arrived while waiting for a window ask",
+                        answer.id
+                    )
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// The next question of a pane's code that comes to this connection or is withdrawn from it,
+    /// passing over the events before it, or `None` if there is none within `within`.
+    pub fn next_pane_question(&mut self, within: Duration) -> Option<control_message::Message> {
+        let deadline = Instant::now() + within;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match self.next_message(left)? {
+                asked @ (control_message::Message::PaneQuestion(_)
+                | control_message::Message::PaneQuestionWithdrawn(_)) => return Some(asked),
+                control_message::Message::Answer(answer) => {
+                    panic!(
+                        "an answer to request {} arrived while waiting for a pane's question",
                         answer.id
                     )
                 }
@@ -266,7 +296,9 @@ impl Control {
                 | control_message::Message::NavigateCanvas(_)
                 | control_message::Message::OpenUrl(_)
                 | control_message::Message::Overlays(_)
-                | control_message::Message::OverlayFeedback(_) => {}
+                | control_message::Message::OverlayFeedback(_)
+                | control_message::Message::PaneQuestion(_)
+                | control_message::Message::PaneQuestionWithdrawn(_) => {}
             }
         }
     }

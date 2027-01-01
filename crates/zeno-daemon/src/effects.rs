@@ -170,6 +170,8 @@ pub(crate) enum Reported {
     AgentEnded(Option<crate::command_status::Exit>),
     ProgramStatus(Vec<proto::ProgramStatus>),
     Title(String),
+    /// What the pane's type calls it.
+    TypeTitle(String),
     /// What the pane's type says in the header of a pane that has no row for it.
     TypeNotice(Option<proto::TypeNotice>),
     Cwd(PathBuf),
@@ -201,6 +203,14 @@ pub(crate) enum Reported {
     UnreadInput(Option<proto::UnreadInput>),
     /// The pane's type has news, which its view holds.
     TypeNews,
+    /// The person pressed the key that starts the pane's broken type again.
+    RestartType {
+        start_over: bool,
+    },
+    /// Whether something in a pane of rows takes text.
+    TakesText(bool),
+    /// The code of the pane's type has done all the input that waited, after there was too much.
+    TypeCaughtUp,
     /// Detection has read a compaction the agent took, and sent what state came of it first.
     CompactionHeard,
     /// Answered once every report queued before it has been applied ([`Reports::settle`]).

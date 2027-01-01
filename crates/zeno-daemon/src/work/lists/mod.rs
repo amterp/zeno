@@ -33,8 +33,6 @@ mod filter;
 mod lines;
 mod matches;
 
-pub(crate) use asking::ListOf;
-
 use directory::Directory;
 use filter::Filter;
 use lines::{Lines, Now};
@@ -50,6 +48,9 @@ const LINE_BYTES: usize = 16 << 10;
 /// How old the time of a file or a directory has to be to tell that nothing changed since. Some
 /// file systems count no finer than this, so a change right after a look can leave the time alone.
 const SETTLED_AFTER: Duration = Duration::from_secs(2);
+/// How many times longer than a look a list goes without the next one on a clock, so that a slow disk
+/// or a very large directory is not looked at all the time.
+const RESTS: u32 = 10;
 /// Long lines are cut shorter on a page with many, so that it stays about this large.
 const PAGE_BYTES: usize = 1 << 20;
 
@@ -159,6 +160,8 @@ struct Keeper<'a> {
     /// Which lines `generation` is of, until they were compared with those there are.
     mark: Vec<u8>,
     is_to_look: bool,
+    looked_at: Instant,
+    look_took: Duration,
     is_loaded: bool,
     failed: Option<IoFailure>,
     /// What the screen shows, and the filter it asked for.
@@ -191,6 +194,8 @@ impl<'a> Keeper<'a> {
             generation: list.generation,
             mark: list.mark,
             is_to_look: true,
+            looked_at: clock::machine_now(),
+            look_took: Duration::ZERO,
             is_loaded: false,
             failed: None,
             screen: None,
@@ -217,8 +222,12 @@ impl<'a> Keeper<'a> {
         }
     }
 
+    fn has_rested(&self) -> bool {
+        self.is_settled() && self.looked_at.elapsed() >= self.look_took * RESTS
+    }
+
     fn take(&mut self, ask: WorkListAsk) {
-        self.is_to_look |= ask.reload;
+        self.is_to_look |= ask.reload || (ask.on_clock && self.has_rested());
         if ask.number == 0 {
             return;
         }
@@ -258,8 +267,9 @@ impl<'a> Keeper<'a> {
         } else {
             self.source = Source::Directory(Directory::new(self.path.clone()));
         }
+        self.is_loaded = false;
         self.filter_again();
-        self.failed = Some(failure::worded(why));
+        self.failed = Some(why.worded());
         self.is_changed = true;
         let _ = self.share.hold(0);
     }
@@ -267,8 +277,11 @@ impl<'a> Keeper<'a> {
     fn step(&mut self) -> Result<bool, IoFailure> {
         if std::mem::take(&mut self.is_to_look) {
             self.failed = None;
-            self.is_changed = true;
-            self.look()?;
+            let began = clock::machine_now();
+            let looked = self.look();
+            self.looked_at = clock::machine_now();
+            self.look_took = self.looked_at - began;
+            self.is_changed |= looked?;
         }
         if self.failed.is_some() {
             return Ok(false);
@@ -297,7 +310,8 @@ impl<'a> Keeper<'a> {
         Ok(!self.is_filtered)
     }
 
-    fn look(&mut self) -> Result<(), IoFailure> {
+    /// Says whether there may be something else to show.
+    fn look(&mut self) -> Result<bool, IoFailure> {
         match &mut self.source {
             Source::Directory(directory) => {
                 let held_bytes = self.share.index_bytes;
@@ -309,7 +323,7 @@ impl<'a> Keeper<'a> {
                 self.hold(0)?;
             }
             Source::Lines(lines) => match lines.look()? {
-                Now::Same => {}
+                Now::Same => return Ok(false),
                 Now::Longer => (self.is_loaded, self.is_filtered) = (false, false),
                 Now::Again { other } => {
                     let mark = std::mem::take(&mut self.mark);
@@ -320,7 +334,8 @@ impl<'a> Keeper<'a> {
                 }
             },
         }
-        Ok(())
+        // The names may be the same, and the size or time of one another.
+        Ok(true)
     }
 
     /// Says how much is remembered now, with `beside_bytes` for a page beside the screen.
@@ -395,7 +410,7 @@ impl<'a> Keeper<'a> {
             let _ = self.hold(0);
             match page {
                 Ok((shown, items)) => return (shown, WorkList { items }.encode_to_vec()),
-                Err(why) if ask.beside_screen => failed = Some(failure::worded(why)),
+                Err(why) if ask.beside_screen => failed = Some(why.worded()),
                 Err(why) => {
                     self.fail(why);
                     failed.clone_from(&self.failed);

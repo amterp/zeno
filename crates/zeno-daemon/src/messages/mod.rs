@@ -3614,13 +3614,14 @@ pub(super) fn words(refusal: &Refusal) -> String {
             [pane] => format!(
                 "no pane is called {name:?}, and it cannot be a participant's name, but it is \
                  the title of pane {pane}: post --to {pane}. A title is what the program in a \
-                 pane writes to its title bar, and changes as it works, so it is not an address"
+                 pane writes to its title bar, or what the pane's type calls it, and changes as \
+                 it works, so it is not an address"
             ),
             _ => format!(
                 "no pane is called {name:?}, and it cannot be a participant's name, but it is \
                  the title of panes {}: post --to whichever of those you meant. A title is what \
-                 the program in a pane writes to its title bar, and changes as it works, so it \
-                 is not an address",
+                 the program in a pane writes to its title bar, or what the pane's type calls \
+                 it, and changes as it works, so it is not an address",
                 panes.join(", ")
             ),
         },

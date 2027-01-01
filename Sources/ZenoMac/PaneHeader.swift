@@ -338,7 +338,9 @@ final class PaneHeaderView: NSView, NSDraggingSource {
       name.textColor = palette.text.color
       let given = shown?.givenName ?? ""
       let title: String
-      if given.isEmpty {
+      if let row = shown, row.isTitledByType {
+        title = row.besideCallsign
+      } else if given.isEmpty {
         title = canvasTitle
       } else if documentKind == "Conversation" || canvasTitle.isEmpty || given == canvasTitle
         || canvasTitleIsFromPage

@@ -17,9 +17,9 @@ use crate::forward::ForwardChange;
 use crate::group_change::GroupChange;
 use crate::prompt::Prompt;
 use crate::store::{StoreError, Stored};
-use zeno_core::plugin_prompt::PluginReply;
-
+use zeno_core::file_ref::FileRef;
 use zeno_core::overlay::{Draft, Owner, Rejection, RejectionCode};
+use zeno_rows::ListSource;
 
 pub type Json = serde_json::Value;
 pub type JsonMap = serde_json::Map<String, Json>;
@@ -28,16 +28,18 @@ pub use crate::host_io::*;
 pub use crate::identity::PluginIdentity;
 pub use zeno_core::canvas::{CanvasDocument, CanvasDocumentKind, CanvasImageType};
 pub use zeno_core::plugin_manifest::PluginId;
+use zeno_core::plugin_prompt::PluginReply;
 
 fn overlays_unavailable() -> Rejection {
     Rejection::new(RejectionCode::Unsupported, "this host does not serve overlays")
 }
 
-/// What came of a question that a pane asked the person.
-#[derive(Clone, Debug, PartialEq)]
+/// What came of a question a pane's code asked the person.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PaneAnswer {
+    /// What the person said, which may not be an answer the question allows.
     Given(PluginReply),
-    /// They dismissed it, or the window that asked them went away.
+    /// They dismissed it, or the window it was in has gone.
     Nothing,
     /// No window shows the pane, or none that shows it can ask.
     NoWindow,
@@ -100,6 +102,15 @@ pub trait Host: Send + Sync {
     fn pane_fields(&self, _pane: &str, _field: Option<&str>) -> Result<Json, Reason> {
         Err(Reason::NoPane)
     }
+    /// Items of a list in a pane, as the API's `PaneItems`. The reason is `invalid` when there is no
+    /// such list, `cannot` for one that cannot be read, and otherwise those of
+    /// [`Host::describe_pane`].
+    fn pane_items(&self, _asked: zeno_api::ListPaneItems) -> Result<Json, Reason> {
+        Err(Reason::NoPane)
+    }
+    /// Has what is pressed in these panes, whose code makes way for what their plugin loads next,
+    /// wait for the code that is started then.
+    fn pause_panes(&self, _panes: &[String]) {}
     /// Runs a method in a pane that follows another, and tells nobody how it ended. A newer call for
     /// the pane replaces one that has not begun. The reason is why it was dropped at once.
     fn call_latest(&self, _call: LatestCall) -> Result<(), Reason> {
@@ -159,6 +170,17 @@ pub trait Host: Send + Sync {
     /// Gives `heir` every operation kept under its name alone, as [`PluginStore::adopt`] gives it
     /// the stored state.
     fn adopt(&self, heir: &PluginIdentity);
+    /// Asks the person at the window that shows `pane`. `answered` is called once, on a thread
+    /// that holds no lock, unless the question is withdrawn, and then it is dropped.
+    ///
+    /// The daemon withdraws what a pane's code asked after it has told that code
+    /// [`Told::Closing`](crate::pane_code::Told::Closing). A question asked at that moment can come
+    /// in later still, so code that finds itself closed withdraws what it asked.
+    fn ask_in_pane(&self, _pane: &str, _prompt: Prompt, answered: PaneAnswered) {
+        answered(PaneAnswer::NoWindow);
+    }
+    /// Takes back a question of [`Host::ask_in_pane`]. A number that names none is passed over.
+    fn withdraw_question(&self, _id: u64) {}
     fn begin_overlays(&self, _owner: &Owner) {}
     fn retire_overlays(&self, _owner: &Owner) {}
     /// Publishes an overlay. `by_person` says the plugin is answering something the person at a
@@ -256,21 +278,24 @@ pub trait Host: Send + Sync {
         Box::new(())
     }
 
+    /// Opens a list of files for the state `asker`, on the machine of `file`, and returns at once.
+    /// `wake` is called when the list has something newer to show, on a thread that must not be
+    /// kept, and never from inside a call of the list. The list ends with the state, or once
+    /// nothing holds it.
+    fn open_list(
+        &self,
+        _asker: StateId,
+        _file: &FileRef,
+        _of: FileList,
+        _wake: Wake,
+    ) -> Result<Arc<dyn ListSource>, IoFailure> {
+        Err(IoFailure::new("fs_unavailable"))
+    }
+
     /// Does `work`, which may wait for the app or for another machine, beside the states.
     fn beside(&self, work: Box<dyn FnOnce() + Send>) {
         work();
     }
-
-    /// Asks the person at the window that shows `pane`, and returns at once. `answered` is called
-    /// once, unless the question is withdrawn first.
-    fn ask_in_pane(&self, _pane: &str, _prompt: Prompt, answered: PaneAnswered) {
-        answered(PaneAnswer::NoWindow);
-    }
-
-    /// Takes back a question of [`ask_in_pane`](Host::ask_in_pane) that nobody waits for any more,
-    /// and drops its `answered` uncalled. Does nothing for the number of anything else that was
-    /// waited for, or of a question that has ended.
-    fn withdraw_question(&self, _id: u64) {}
 
     fn read_file(&self, _path: &str, _max_bytes: usize) -> Result<Vec<u8>, IoFailure> {
         Err(IoFailure::new("fs_unavailable"))
@@ -880,7 +905,7 @@ kinds!(
     PaneClosed => "pane.closed" ["reason", "by", "last"] "A pane closed. Last holds its final record. A linked close may have no reason or closer.",
     PaneForgotten => "pane.forgotten" [] "A closed pane can no longer be reopened.",
     PaneChanged => "pane.changed" ["changed"] "A top-level pane field changed. Title and last_input_at_ms are quiet.",
-    PaneState => "pane.state" ["from", "to", "from_source", "source"] "State, state source, reachability, rest, block or wait changed.",
+    PaneState => "pane.state" ["from", "to", "from_source", "source"] "State, state source, reachability, rest, block, wait or the question its type asks changed.",
     PaneFacts => "pane.facts" ["changed"] "An agent's facts changed. Changed lists the fact names.",
     PaneSession => "pane.session" ["from", "to", "change"] "Session, context generation or self-compaction changed. From and to are session IDs.",
     PaneHarness => "pane.harness" ["from", "to"] "Harness or capabilities changed.",
@@ -1580,8 +1605,11 @@ pub struct LatestCall {
     pub pane: String,
     pub method: String,
     pub args: JsonMap,
+    /// The pane it is called from.
+    #[serde(skip)]
+    pub caller: Option<String>,
     /// The panes whose methods led to this call, the first one first.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(skip)]
     pub through: Vec<String>,
 }
 

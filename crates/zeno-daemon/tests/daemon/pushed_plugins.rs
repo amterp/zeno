@@ -34,7 +34,7 @@ pub(crate) fn init_lua(init: &str) -> PushedPlugin {
     }
 }
 
-fn set_plugins(plugins: Vec<PushedPlugin>, settings: &Value) -> proto::request::Service {
+pub(super) fn set_plugins(plugins: Vec<PushedPlugin>, settings: &Value) -> proto::request::Service {
     session(S::SetPlugins(SetPlugins {
         plugins,
         settings_json: if settings.is_null() { String::new() } else { settings.to_string() },
@@ -553,7 +553,7 @@ fn busy_with_a_built_in_plugin() -> Daemon {
     daemon
 }
 
-fn answer_to(control: &mut Control, id: u64) -> proto::Answer {
+pub(super) fn answer_to(control: &mut Control, id: u64) -> proto::Answer {
     loop {
         match control.next_message(zeno_harness::PATIENCE).expect("the push is answered") {
             proto::control_message::Message::Answer(answer) if answer.id == id => return answer,
@@ -565,10 +565,19 @@ fn answer_to(control: &mut Control, id: u64) -> proto::Answer {
 /// Starts `daemon` again with its plugins' thread held before it reads the code last pushed. The
 /// thread goes on once the file answered with is removed.
 fn restart_before_it_reads_the_code(daemon: &mut Daemon) -> std::path::PathBuf {
+    before_it_reads_the_code(daemon, Daemon::restart)
+}
+
+/// Has `start` run the next daemon, with its plugins' thread held as
+/// [`restart_before_it_reads_the_code`] says.
+pub(super) fn before_it_reads_the_code(
+    daemon: &mut Daemon,
+    start: impl FnOnce(&mut Daemon),
+) -> std::path::PathBuf {
     let hold = daemon.socket_path().with_extension("plugins").join("reading-code.hold");
     std::fs::create_dir_all(hold.parent().unwrap()).unwrap();
     std::fs::write(&hold, "").unwrap();
-    daemon.restart();
+    start(daemon);
     until_some("the plugins' thread to be held", || {
         (std::fs::read_to_string(&hold).ok()? == "held").then_some(())
     });

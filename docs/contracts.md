@@ -110,7 +110,7 @@ daemon showing it says only what it can still stand behind:
 
 - `state` is `unreachable`, `state_source` is `link`, `last_state` holds the state last heard,
   `state_since_ms` is when the link was lost, and the display fields follow that state.
-- `in_reach` is false, `rest`, `block`, `wait` and `unread_input` are absent and `pending` is empty,
+- `in_reach` is false, `rest`, `block`, `wait`, `asks` and `unread_input` are absent and `pending` is empty,
   since each of them claims something about now.
 - Everything else is as last heard.
 
@@ -137,6 +137,7 @@ uses the name, and a dash means it lacks the fact.
 | raises nothing for the person | `quiet` | | | | |
 | what it holds | `content`: `shell`, `rows`, `web` or `conversation`, with the detail under `canvas` or `conversation` | - | the enum `content` and the oneof `body` | the oneof `kind` | `content` |
 | its type | `type` and `type_source` | - | | the message `type` | |
+| what its type calls it | `type_title` | | | | |
 | state | `state` | | | computed, not a field | |
 | what the state was read from | `state_source`: `hook`, `screen`, `process`, `osc7501`, `link` | | no `link`; unreachable is unspecified | no `link` | no `osc7501`; key removed when unreachable |
 | when the state began | `state_since_ms` | `since_ms`, 0 for unknown | `since_ms` | | `since`, float seconds |
@@ -174,6 +175,7 @@ handoff, number included.
 | `block` | the terminal's dialog | while a dialog blocks the pane | yes | `pane.state` |
 | `wait` | the agent's declared wait, or a screen rule | while it waits, and after a wait ran out until the next turn | yes | `pane.state` |
 | `crash` | the exit status of the agent's command, reported by the pane's run script or its shell's integration, when it is nonzero, is not 130, and Zeno's restart did not end the agent | from the agent leaving until an agent starts in the pane or somebody types into it. `state` is `crashed` exactly while it has this | yes, with the session's resume, which no restart of the daemon runs | `pane.state` |
+| `asks` | the question of the pane's type that a window has taken, the oldest of them: the type, the question's title and when a window took it. `state` stays the agent's own, and `display_state` is `blocked` | until it is answered or taken back | no | `pane.state` |
 | `unread_input` | the pane's input queue | while its program reads nothing. A pane with an agent is `stuck` exactly while it has this; a pane with no agent can have it and is never `stuck` | no | `pane.unread_input` |
 | `orphan` | learning that the parent closed, from its own record, the parent's daemon, or the app | until the pane closes or its parent is reopened | yes | `pane.parent` |
 | `compacting_itself` | the harness's report that its agent began compacting, or an agent-reported fact named `compacting` | from that report until the context generation next changes | no | `pane.session` |
@@ -1221,7 +1223,7 @@ on its own.
 | `pane.closed` | a pane closes | `reason`: `exited` or `requested`; `by` when the closer said who; `last`, the pane's record as it closed |
 | `pane.forgotten` | a closed pane can no longer be reopened | |
 | `pane.changed` | any field of a pane's record changes, except `title` and `last_input_at_ms` | `changed`: the names of the top-level fields that changed |
-| `pane.state` | `state`, `state_source`, `in_reach`, `rest`, `block` or `wait` changes | `from`, `to`, `from_source`, `source` |
+| `pane.state` | `state`, `state_source`, `in_reach`, `rest`, `block`, `wait`, `crash` or `asks` changes | `from`, `to`, `from_source`, `source` |
 | `pane.facts` | a fact changes | `changed`: the facts' names |
 | `pane.session` | `session`, `context_generation` or `compacting_itself` changes | `from` and `to`, the session ids, equal when the session stayed; `change`: `new`, `cleared` or `compacted`, absent when only `compacting_itself` changed |
 | `pane.harness` | `harness` or `can` changes | `from`, `to` |
@@ -1279,7 +1281,8 @@ watch (5.5), and every read a handler makes sees the records as they stand after
 Where a plugin is turned off for a pane (`enabled = false` in that pane's settings), the runtime
 delivers it no event about that pane and no watch runs for it, and it cancels whatever the plugin
 has queued for that pane that has not started. Two kinds are held and delivered when the plugin is
-turned on again: `intent.ended` for what had already started, and tracked answers (5.9).
+turned on again: `intent.ended` for what had already started, and tracked answers (5.9). The code of a
+pane's type is not turned off by another pane's settings, and hears how its own calls end at once.
 
 The workstation also publishes workspace observations. A shell echo of the same focus leaves
 the focus identity unchanged. A new daemon or a handoff seeds observation from its initial state.
@@ -1492,6 +1495,9 @@ limit for a linked machine. The first returns what the pane's type declares, and
 ([`pane-types.md`](pane-types.md), section 8). A terminal has neither fields nor a revision, which is
 no failure. Their reasons are `no_pane`, `invalid` for a field the type does not have, `cannot` when
 the result does not fit the plugin's memory, `unreachable` and `peer_too_old`.
+`zeno.pane.items(pane, list, opts)` reads the items of a list in a pane of rows in the same way, but
+waits up to 5 seconds for the list, which may come from another machine. It is `invalid` when the pane
+has no such list.
 
 `zeno.canvas.reload(pane)`, `zeno.canvas.back(pane)`, `zeno.canvas.forward(pane)` and
 `zeno.open_url(url)` are no verbs either. Each asks the attached window once, is never retried, and
@@ -1725,6 +1731,23 @@ bar, a key or a menu. Anywhere else they raise an error.
   it does wherever nobody can be asked. A reload of the plugin ends the handler. The question stays
   up until it is answered, and then says that the plugin never got the answer. What was typed into
   an input can be copied.
+
+**A pane's type asks with the same three calls**, since Lua API 0.14, in a load, a task or a method
+(`docs/pane-types.md`, section 4.3). No window ran those, so the question goes to the window that shows
+the pane, on the Mac attached to the pane's daemon:
+
+- When no window shows the pane, the call fails at once with "no window can ask the person here". That
+  is so for a pane in a hidden tab, for a Quick Terminal that is hidden, and for a window from before
+  daemon protocol 1.32.
+- A pane whose tab is not in front has its question held until that tab comes forward. Once up, the
+  question stays up through a tab switch. Two questions of one pane are shown one after the other.
+- The question takes the keyboard only when its pane has it. Otherwise it is drawn without the
+  keyboard, and a click gives it the keyboard.
+- The pane reads `blocked` until the question ends, and `zeno window` says why: "<type> asks: <title>".
+  That changes only what people and agents are told. An agent in the pane keeps its own state, so its
+  messages still ring it and it can still be compacted.
+- Zeno takes the question down when the pane closes, the type stops or restarts, the wait is canceled,
+  or a new daemon takes over. Text already typed into an input can be copied.
 
 ### 5.10 Defaults for new groups
 
@@ -1980,6 +2003,7 @@ terminal text out of shell strings.
 | `pane.rename`, `pane.color`, `pane.set_quiet`, `pane.set_seen`, `pane.set_hidden` | new | the verbs rename, color, quiet, mark_seen and mark_unread, and hide and show. Each takes `operation`, `expect`, `unless` and `give_up_after_ms`, and is answered when it ends |
 | `pane.restart_type` | new | the verb restart_type. Takes `pane`, `start_over`, `operation`, `expect`, `unless` and `give_up_after_ms`, and is answered when it ends |
 | `pane.describe`, `pane.get`, `pane.next_event` | 0.18 | read what a pane's type declares, its fields with the pane's `revision`, and the first thing that happened after a revision, waiting `wait_ms` for one. They are no verbs and record nothing |
+| `pane.items` | 0.18 | reads the items that a list in a pane of rows holds after its filter. Takes `pane`, `list`, `from` and `limit`. It is no verb and records nothing |
 | `pane.call` | 0.18 | the verb call. Takes `pane`, `method`, `args`, `caller_pane`, `wait_ms`, `operation`, `expect`, `unless` and `give_up_after_ms`, and is answered when the method ends or `wait_ms` is over |
 | `pane.compact`, `pane.clear` | today | take `operation`, `expect`, `unless`, `give_up_after_ms` (section 4). `Guards` is rewritten to match 4.3 |
 | `pane.type` | new | `pane.type_when_ready` under the name the verb has, with the same fields |

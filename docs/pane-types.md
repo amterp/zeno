@@ -179,6 +179,13 @@ arguments. On the command line a `file` is a path from the caller's directory, o
 `zeno cp`. The command asks the daemon what the type declares, turns such a word into the file it names,
 and sends that.
 
+**`title` says what to call the pane**, whatever it holds. It is a function of the view that changes
+nothing, and Zeno runs it after each handler. The title is one line, drawn beside the pane's callsign. A
+name that a person gave the pane is drawn in its place, and a pane with an agent keeps the agent's own
+title and directory. The pane keeps the last title while the type's code does not run, through a handoff
+and a restart of the daemon. The CLI, the API and Lua give it as `type_title`, apart from `title`, which
+is what the program in the pane calls itself.
+
 ### 4.1 Fields
 
 **`view.fields` is public and saved. `view.scratch` is neither.** The daemon answers other panes from
@@ -369,6 +376,9 @@ terminal output, and the app receives the same bytes as from any terminal.
 - It takes character widths from libghostty, so that the two cannot disagree.
 - It colors a highlighted row by erasing with a background color. Padding with spaces put 40 spaces
   into every copied line.
+- The highlight is the theme's background with 16% of its text color mixed in, and the text keeps its
+  own colors. Black on the theme's white would leave some colored text unreadable in every theme
+  that Zeno ships.
 - On a resize it lays the last pieces out at the new size at once, and then the type draws again.
 - It puts the terminal's cursor in the input that has the keys, which is where macOS places an input
   method's window.
@@ -533,7 +543,14 @@ keys are those of a Mac's text fields: the arrows, Home and End, and Delete, wit
 the whole line. The ⌃ chords that a shell's line has, such as ⌃A, ⌃E, ⌃W and ⌃U, work where `keys` binds
 nothing to them.
 
-Text from an input method arrives as text once it is composed. The spike did not test this.
+Text from an input method arrives as text once it is composed. While no input or filter has the keys,
+the app sends each key without showing it to the input method, so that `j` moves in a list whatever
+language a person writes. The pane's record says which it is, in `takes_text`.
+
+**`pane send` types its text as one paste, and presses its keys after that.** Where no input or filter has
+the keys, it is refused and nothing of it is done, its keys and Return included. The refusal names
+`--key`. That is decided once the send reaches the front of the pane's queue. When the type takes longer
+than two seconds to come to it, the answer says that the send is still queued.
 
 ### 9.2 In a pane that holds a shell or a page
 
@@ -563,9 +580,10 @@ own.** Each state has a queue and runs one handler at a time. A pool of threads 
   queue for each pane, so a paste and the Return after it stay in order. For a shell or a page, only
   declared keys and drops that the type takes enter it. A state takes input before anything else it has
   queued, and a free thread takes input before other work.
-- **A queue holds 1,000 inputs.** Past that, new input is dropped until the pane catches up, and the
-  pane says so, as a terminal does when its program stops reading. Dropping the oldest instead would
-  turn Down, Down, Return into Return on the wrong row.
+- **A queue holds 1,000 inputs.** Past that, new input is dropped until the code has done all that waits,
+  and the bottom row says so, as a terminal does when its program stops reading. Dropping the oldest
+  instead would turn Down, Down, Return into Return on the wrong row. A `pane send` goes in whole or is
+  refused.
 - **The pool has half as many threads as the machine has cores**, at least 2 and at most 4, and one
   more that takes only input. `[plugins] threads` sets the first number. With 50 states, 2, 4 and 8
   threads gave the same median.
@@ -844,12 +862,14 @@ pane and `zeno cp` used SFTP on the connection that the panes share. This change
 
 **When a type is broken**, a pane that holds rows keeps its last rows and shows the error in its bottom
 row. One with a shell or a page works on, and its header shows the error. Failures are counted for each
-handler, as they are for plugins today (`contracts.md` 5.13), so a refresh that keeps failing is turned off
-alone. Only `open` and `draw` stop the whole type, after five failures in a row. In a pane with rows, Enter
-then starts it again with its fields, and `r` starts it over from its first arguments, for fields that the
-type can no longer draw. In any pane, the header's menu does both. If no plugin provides the type, the pane
-says so, and the type comes back when one does. `zeno-daemon --no-scripts` already starts with the built-in
-plugins alone, and a pane whose type is not among them says the same.
+handler, as they are for plugins today (`contracts.md` 5.13), so a refresh that keeps failing is turned
+off alone. Only `open` and `draw` stop the whole type, after five failures in a row. In a pane with rows,
+Enter then starts it again with its fields, and `r` starts it over from its first arguments, for fields
+that the type can no longer draw. No other key does anything there, and `pane send` is refused and names
+`zeno pane restart-type`, since an agent's `r` is meant for the type. A pane in which one handler failed
+keeps getting its keys. In any pane, the header's menu does both. If no plugin provides the type, the
+pane says so, and the type comes back when one does. `zeno-daemon --no-scripts` already starts with the
+built-in plugins alone, and a pane whose type is not among them says the same.
 
 **Limits**, all in `config.toml`:
 

@@ -210,6 +210,7 @@ fn describe(change: &Change) -> String {
         }
         Change::FinishedUnseen { pane, unseen } => format!("finishedUnseen:{pane}:{unseen}"),
         Change::PaneRelabelled(pane) => format!("paneRelabelled:{pane}"),
+        Change::PaneAsks(pane) => format!("paneAsks:{pane}"),
         Change::PaneTitleChanged => "paneTitleChanged".to_string(),
         Change::PaneRecolored => "paneRecolored".to_string(),
         Change::AgentDescribed(pane) => format!("agentDescribed:{pane}"),
@@ -390,6 +391,13 @@ fn the_keys_a_pane_is_typed_into_with_follow_what_its_daemon_says() {
 
     mirror.apply(BackendEvent::PaneChanged(declaring(&["cmd+k"])));
     assert!(!takes(Key::KeyJ) && takes(Key::KeyK), "as its record changed");
+
+    let mut list = declaring(&["cmd+k"]);
+    list.type_facts.takes_all_keys = true;
+    for (told, taken) in [(list, true), (declaring(&["cmd+k"]), false)] {
+        mirror.apply(BackendEvent::PaneChanged(told));
+        assert_eq!(input.send_before_input_method(&KeyEvent::press(Key::KeyJ)), taken);
+    }
 
     mirror.bootstrap(snapshot(&["cmd+j"]));
     assert!(takes(Key::KeyJ) && !takes(Key::KeyK), "as another daemon took over");

@@ -28,7 +28,7 @@ use zeno_core::intent::{
     Parent, Side,
 };
 use zeno_core::intent::{CANCEL_TOO_LATE, CompactionGuards, ExpectedSession, nothing_to_cancel};
-use zeno_core::intent::{PluginActionStep, Refusal};
+use zeno_core::intent::{PluginActionStep, PluginPrompt, Refusal};
 use zeno_core::mirror::backend::{PaneId, TabId};
 use zeno_core::pane_text::{self, Scope, rows_of};
 use zeno_core::problems::Severity;
@@ -2020,7 +2020,7 @@ fn equalize_panes(window: WindowId, even: &proto::EqualizePanes) -> Response {
 fn key_down(pane: &AttachedPane, down: &proto::KeyDown) -> Response {
     if down.before_input_method {
         return match read_key(down.key.as_ref()) {
-            Ok(key) => key_handled(false, pane.input.send_to_type(&key)),
+            Ok(key) => key_handled(false, pane.input.send_before_input_method(&key)),
             Err(refusal) => *refusal,
         };
     }
@@ -3986,9 +3986,6 @@ fn run_lua(window: WindowId, run: proto::RunLua) -> Response {
 /// A plugin's action that finished or asked the person, as the window is told it. Why, for one
 /// that failed.
 fn plugin_action_stepped(daemon: &DaemonId, step: PluginActionStep) -> Result<Response, String> {
-    use proto::plugin_prompt::Asks;
-    use zeno_core::plugin_prompt::PluginAsks;
-
     match step {
         PluginActionStep::Done(outcome) if outcome.exit == 0 => Ok(Response {
             payload: Some(response::Payload::Ok(proto::Ok {
@@ -4001,29 +3998,39 @@ fn plugin_action_stepped(daemon: &DaemonId, step: PluginActionStep) -> Result<Re
         }
         PluginActionStep::Done(outcome) => Err(outcome.stderr),
         PluginActionStep::Asks(prompt) => Ok(Response {
-            payload: Some(response::Payload::PluginPrompt(proto::PluginPrompt {
-                daemon_id: daemon.to_string(),
-                id: prompt.id,
-                plugin: prompt.plugin,
-                title: prompt.title,
-                asks: Some(match prompt.asks {
-                    PluginAsks::Pick(pick) => Asks::Pick(crate::omni_bar::pick_message(pick)),
-                    PluginAsks::Input { placeholder } => {
-                        Asks::Input(proto::PluginInput { placeholder })
-                    }
-                    PluginAsks::Confirm(confirm) => Asks::Confirm(proto::PluginConfirm {
-                        return_confirms: confirm.return_confirms(),
-                        body: confirm
-                            .markdown
-                            .map(|text| convert::markdown(&zeno_core::markdown::parse(&text)))
-                            .unwrap_or_default(),
-                        label: confirm.label,
-                        tone: session::overlays::tone_message(confirm.tone).into(),
-                        type_to_confirm: confirm.type_to_confirm.unwrap_or_default(),
-                    }),
-                }),
-            })),
+            payload: Some(response::Payload::PluginPrompt(plugin_prompt_message(daemon, prompt))),
         }),
+    }
+}
+
+/// A question as the window is told it.
+pub(crate) fn plugin_prompt_message(
+    daemon: &DaemonId,
+    prompt: PluginPrompt,
+) -> proto::PluginPrompt {
+    use proto::plugin_prompt::Asks;
+    use zeno_core::plugin_prompt::PluginAsks;
+
+    let asks = match prompt.asks {
+        PluginAsks::Pick(pick) => Asks::Pick(crate::omni_bar::pick_message(pick)),
+        PluginAsks::Input { placeholder } => Asks::Input(proto::PluginInput { placeholder }),
+        PluginAsks::Confirm(confirm) => Asks::Confirm(proto::PluginConfirm {
+            return_confirms: confirm.return_confirms(),
+            body: confirm
+                .markdown
+                .map(|text| convert::markdown(&zeno_core::markdown::parse(&text)))
+                .unwrap_or_default(),
+            label: confirm.label,
+            tone: session::overlays::tone_message(confirm.tone).into(),
+            type_to_confirm: confirm.type_to_confirm.unwrap_or_default(),
+        }),
+    };
+    proto::PluginPrompt {
+        daemon_id: daemon.to_string(),
+        id: prompt.id,
+        plugin: prompt.plugin,
+        title: prompt.title,
+        asks: Some(asks),
     }
 }
 
@@ -5382,13 +5389,22 @@ fn send_to_pane(window: WindowId, send: &proto::SendToPane) -> Response {
     // The keyboard never moves for this. Being sent something is not the same as being looked
     // at, and an agent telling two others what to do would otherwise pull the user's cursor
     // onto whichever it addressed last.
-    let target = match terminal_target(window, &send.daemon_id, &send.pane_id) {
+    let target = match target(window, &send.daemon_id, &send.pane_id) {
         Ok(target) => target,
         Err(refusal) => return *refusal,
     };
     let Some(pane) = target.pane.clone() else {
         return nothing_to_act_on(window, &target.daemon);
     };
+    if let Err(why) = session::require_terminal(&target.daemon, &pane) {
+        if send.when_idle || session::require_grid(&target.daemon, &pane).is_err() {
+            return Response::failure(why);
+        }
+        // The type of a pane that holds rows says what became of it, so nothing is read back.
+        let (text, keys) = (send.text.clone(), send.keys.clone());
+        let done = session::send_to_pane(&target.daemon, &pane, text, keys, send.enter, send.force);
+        return placed(done.map(|()| Response::ok()), &target);
+    }
     if send.when_idle {
         if let Some(refusal) =
             pane_text::when_idle_conflict(send.keys.len(), send.append, send.confirm)
@@ -5677,7 +5693,7 @@ fn apply_config(path: &str, may_be_absent: bool) {
         || (may_be_absent && matches!(std::path::Path::new(path).try_exists(), Ok(false)))
     {
         let config = config::Config::default();
-        session::set_daemon_settings(daemon_settings(&config, ""), Vec::new());
+        session::set_daemon_settings(daemon_settings(&config, path), Vec::new());
         session::telemetry::configured(&config);
         // An empty SSH configuration still makes the local daemon own the workspace.
         session::attaching::follow_configured(&config);
@@ -6013,25 +6029,32 @@ fn keep_chord_sections_together(config: &mut config::Config) {
 /// SSH links apply on reload. Removing or changing an attached local daemon waits for a
 /// relaunch ([`session::attaching::follow_changed`]).
 ///
+/// With no file there, the settings are the defaults, and the plugins beside it are read all the
+/// same.
+///
 /// A refused file leaves the running configuration exactly as it was: the alternative is a window
 /// running half of a file somebody is still editing. A refused `[keymap]` or `[text]` alone keeps
 /// both blocks as they were running and applies the rest ([`keep_refused_sections`]).
 fn reload_config(asked: proto::ReloadConfig) -> Response {
     let (path, may_be_absent) = session::startup::config_path();
-    if path.is_empty()
-        || (may_be_absent && matches!(std::path::Path::new(&path).try_exists(), Ok(false)))
-    {
+    if path.is_empty() {
         log::info("config.reload.none", fields! {});
         return Response::ok();
     }
-
-    let Some(config) = read_config(&path, Reading::Reload) else {
+    let absent = may_be_absent && matches!(std::path::Path::new(&path).try_exists(), Ok(false));
+    let read = if absent {
+        session::problems::clear_problem(CONFIG_PROBLEM, "absent");
+        Some(config::Config::default())
+    } else {
+        read_config(&path, Reading::Reload)
+    };
+    let Some(config) = read else {
         if asked.wait_for_plugins {
             return Response::failure(format!("could not read the configuration at {path}"));
         }
         return Response::ok();
     };
-    session::startup::set_config_path(&path, false);
+    session::startup::set_config_path(&path, absent);
 
     let settings = daemon_settings(&config, &path);
     let mut failures =
@@ -6095,6 +6118,7 @@ fn reload_config(asked: proto::ReloadConfig) -> Response {
         "config.reload.read",
         fields! {
             "path" => path,
+            "absent" => absent,
             "option_as_alt" => config.input.option_as_alt.as_str(),
             "text_bindings" => config.input.text.len().to_string(),
         },

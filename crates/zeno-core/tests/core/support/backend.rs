@@ -246,7 +246,10 @@ pub(crate) fn read_pane(given: &Value) -> Pane {
         reported: given.get("reported").and_then(Value::as_bool).unwrap_or_default(),
         unreadable: given.get("unreadable").and_then(Value::as_bool).unwrap_or_default(),
         prompt_covered_by: optional(given, "promptCoveredBy"),
-        type_facts: zeno_core::pane_type::TypeFacts::default(),
+        type_facts: zeno_core::pane_type::TypeFacts {
+            title: optional(given, "typeTitle").unwrap_or_default(),
+            ..Default::default()
+        },
         wake_held: optional(given, "wakeHeld"),
         adapter: zeno_core::mirror::Adapter::default(),
         unread_input: given.get("unreadInput").map(|unread| zeno_core::mirror::UnreadInput {
@@ -259,6 +262,11 @@ pub(crate) fn read_pane(given: &Value) -> Pane {
             since_ms: unread.get("sinceMs").and_then(Value::as_u64).unwrap_or_default(),
             program: text(unread, "program"),
             pid: 0,
+        }),
+        asks: given.get("asks").map(|asks| zeno_core::mirror::PaneAsks {
+            type_name: text(asks, "type"),
+            title: text(asks, "title"),
+            since_ms: asks.get("sinceMs").and_then(Value::as_u64).unwrap_or_default(),
         }),
         quiet: given.get("quiet").and_then(Value::as_bool).unwrap_or_default(),
         session: optional(given, "session"),

@@ -54,7 +54,7 @@ fn tab_of(control: &mut Control, pane: &str) -> proto::Tab {
         .unwrap_or_else(|| panic!("no tab holds {pane}"))
 }
 
-fn api_pane(daemon: &Daemon, pane: &str) -> api::Pane {
+pub(crate) fn api_pane(daemon: &Daemon, pane: &str) -> api::Pane {
     let mut api = daemon.api();
     let snapshot = api.subscribe(&[api::Topic::Panes]).snapshot().clone();
     snapshot.panes.into_iter().find(|held| held.pane == pane).expect("the API shows the pane")

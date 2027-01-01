@@ -43,9 +43,6 @@ const QUEUE_DEPTH: usize = 1024;
 const PRECISE_MULTIPLIER: f64 = 1.0;
 const DISCRETE_MULTIPLIER: f64 = 3.0;
 
-/// A cell's height when no surface has said, so a precise scroll still moves by rows.
-const FALLBACK_CELL: f64 = 16.0;
-
 /// Something for a pane's program to read.
 #[derive(Debug)]
 pub(crate) enum Input {
@@ -396,19 +393,8 @@ impl Encoding {
         self.scroll_multiplier = multiplier;
     }
 
-    fn cell(&self) -> (f64, f64) {
-        let cell = |pixels: u16, cells: u16| {
-            if pixels == 0 || cells == 0 {
-                FALLBACK_CELL
-            } else {
-                f64::from(pixels) / f64::from(cells)
-            }
-        };
-        (cell(self.grid.width_px, self.grid.cols), cell(self.grid.height_px, self.grid.rows))
-    }
-
     fn geometry(&self) -> MouseGeometry {
-        let (width, height) = self.cell();
+        let (width, height) = self.grid.cell_px();
         MouseGeometry {
             screen_pixels: (u32::from(self.grid.width_px), u32::from(self.grid.height_px)),
             // Whole pixels, which is what a surface's cells are.
@@ -990,7 +976,7 @@ impl Writer {
     fn wheeled(&mut self, wheel: &Wheel) -> (Vec<u8>, bool) {
         let shared = Arc::clone(&self.encoding);
         let mut encoding = poison::lock(&shared, "daemon.pane.encoding");
-        let lines = self.scroll.lines(wheel, encoding.cell(), encoding.scroll_multiplier);
+        let lines = self.scroll.lines(wheel, encoding.grid.cell_px(), encoding.scroll_multiplier);
         match decide(encoding.modes, lines) {
             Wheeled::Arrows(bytes) => (bytes, true),
             Wheeled::Report(buttons) => {

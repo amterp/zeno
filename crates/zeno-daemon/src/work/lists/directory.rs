@@ -10,6 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use zeno_daemon_proto::work_list::Item;
 use zeno_lua::host::IoFailure;
+use zeno_rows::EntryName;
 
 use super::filter::Filter;
 use super::has_settled;
@@ -17,24 +18,10 @@ use super::has_settled;
 #[derive(Debug)]
 pub(super) struct Directory {
     path: PathBuf,
-    entries: Vec<Entry>,
+    entries: Vec<EntryName>,
     names_bytes: usize,
     /// Its time when it was read, if that tells whether it changed since.
     modified: Option<SystemTime>,
-}
-
-/// The order of the fields is the order of the entries.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-struct Entry {
-    is_file: bool,
-    lowercase: Box<str>,
-    name: Box<str>,
-}
-
-impl Entry {
-    fn new(name: &str, is_directory: bool) -> Entry {
-        Entry { is_file: !is_directory, lowercase: name.to_lowercase().into(), name: name.into() }
-    }
 }
 
 impl Directory {
@@ -62,8 +49,8 @@ impl Directory {
             let kind = entry.file_type().map_err(IoFailure::from)?;
             // What a link leads to is what opening it gives.
             let is_directory = kind.is_dir() || (kind.is_symlink() && entry.path().is_dir());
-            let entry = Entry::new(&name, is_directory);
-            names_bytes += entry.name.len() + entry.lowercase.len();
+            let entry = EntryName::new(&name, is_directory);
+            names_bytes += entry.text_bytes();
             entries.push(entry);
             hold(index_bytes(entries.len(), names_bytes))?;
         }
@@ -82,7 +69,7 @@ impl Directory {
     pub(super) fn filter(&self, filter: &mut Filter) {
         filter.matches.truncate(0);
         for entry in &self.entries {
-            filter.matches.push(filter.text.is_in(entry.name.as_bytes()));
+            filter.matches.push(filter.text.is_in(entry.name().as_bytes()));
         }
     }
 
@@ -91,11 +78,11 @@ impl Directory {
         let path = Path::new(path);
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         if path.parent() == Some(&self.path)
-            && let Some(at) = self.entries.iter().position(|entry| *entry.name == *name)
+            && let Some(at) = self.entries.iter().position(|entry| entry.name() == name)
         {
             return (at, true);
         }
-        let would_be = Entry::new(&name, is_directory);
+        let would_be = EntryName::new(&name, is_directory);
         (self.entries.partition_point(|entry| *entry < would_be), false)
     }
 
@@ -110,23 +97,23 @@ impl Directory {
 }
 
 fn index_bytes(entries: usize, names_bytes: usize) -> usize {
-    entries * size_of::<Entry>() + names_bytes
+    entries * size_of::<EntryName>() + names_bytes
 }
 
-fn item(directory: &Path, entry: &Entry) -> Item {
-    let path = directory.join(&*entry.name);
+fn item(directory: &Path, entry: &EntryName) -> Item {
+    let path = directory.join(entry.name());
     let found = found(&path);
     let kind = match &found {
         Ok(found) if found.is_dir() => "directory",
         Ok(found) if found.is_file() => "file",
         Ok(found) if found.is_symlink() => "symlink",
-        Err(_) if !entry.is_file => "directory",
+        Err(_) if entry.is_directory() => "directory",
         _ => "other",
     };
     let modified = found.as_ref().ok().and_then(|found| found.modified().ok());
     let since = modified.and_then(|time| time.duration_since(UNIX_EPOCH).ok());
     Item {
-        text: entry.name.to_string(),
+        text: entry.name().to_string(),
         kind: kind.to_string(),
         size_bytes: found.as_ref().ok().filter(|found| found.is_file()).map(Metadata::len),
         modified_at_ms: since.and_then(|since| u64::try_from(since.as_millis()).ok()),

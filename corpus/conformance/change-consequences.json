@@ -215,6 +215,19 @@
         "republishes": false,
         "announcesAgentState": "w1:p1"
       }
+    },
+    {
+      "name": "a question of a pane's type is announced with the pane's state and drawn on its row",
+      "why": "The pane reads blocked while its type asks the person, which travels with its state. What it asks is the second line of the pane's row, so the roster is sent again.",
+      "given": {
+        "change": "paneAsks",
+        "pane": "w1:p1"
+      },
+      "expect": {
+        "movesStructure": false,
+        "republishes": true,
+        "announcesAgentState": "w1:p1"
+      }
     }
   ]
 }

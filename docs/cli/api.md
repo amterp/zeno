@@ -251,7 +251,9 @@ than the pane's terminal takes is refused too, and since 0.15 `force` sends it a
 With `confirm`, the daemon reads the pane back: DONE once the text shows more often than it did,
 REFUSED when the pane shows it was not taken, and UNKNOWN when the pane changed without showing it
 or could not be read. That says the text arrived, not that it was submitted. Without `confirm`,
-DONE means the daemon handed the send to the pane. A send with keys also waits for the pane's
+DONE means the daemon handed the send to the pane. In a pane that holds rows, `confirm` changes
+nothing, because the pane's type always says what became of the send: DONE once it has acted on it,
+REFUSED when nothing there takes the text, and UNKNOWN when it is still busy with earlier input. A send with keys also waits for the pane's
 visible text to settle, up to the same limit as the CLI. Either way, a send is refused with nothing
 typed while the pane's agent is restarting, or while its program has stopped reading and the daemon
 holds as much of its input as it will, and sending it again later is safe. A send is never retried
@@ -628,6 +630,18 @@ Since 0.18, reads the fields a pane's type makes public, all of them or the one 
 field with no value is left out, and a name the type does not have is refused `INVALID` with those it
 has. `revision` is the pane's at that moment, and is absent for a pane whose type has no code.
 
+### pane.items
+
+Since 0.18, reads items of a list in a pane that draws rows: those that the list's filter leaves, on
+the screen or not. `list` is the list's id, and may be left out when the pane has one. `from` is the
+position of the first item to read, counted from 1, and `limit` how many: 100 when it is 0, and 512 at
+most. An answer's items come to 4 MiB at most, so it can hold fewer. Read on after the last until
+`matching` items are read. A list that is still `loading` may get more.
+
+The daemon that runs the pane answers without the code of its type, so also while that is busy or
+broken. A pane with no list, or none of that name, is refused `INVALID`, and a list that gives nothing
+within 5 seconds, as one from a machine that does not answer, `UNAVAILABLE`.
+
 ### pane.call
 
 Since 0.18, runs a method that the pane's type declares and answers with what it returned, in
@@ -707,7 +721,7 @@ an SSH machine, refuses it as NEEDS_WINDOW too. Welcome advertises `workspace.sc
 directory, harness, the agent's state and since when, what the agent reports of itself, its parent
 and whether it is hidden or quiet. An event when a pane appears, when anything a client reads of
 it changes, and its id when it closes. A client replaces what it holds of a pane with each event's.
-The feed carries pane records. A title change arrives with the next pane update.
+The feed carries pane records. A change of `title` or `type_title` arrives with the next pane update.
 
 Since 0.18, `PaneTypeEvent` says what the type of a pane tells of: an event that the type declares,
 with its value, or the name of a field that changed. `revision` is the pane's as it was then. When a
@@ -716,7 +730,8 @@ field changes several times in quick succession, one event may stand for all of 
 Since 0.18, `Pane.type` names the pane's type: `terminal`, `canvas` or `conversation`, which Zeno
 ships, or a plugin's name and the type's, such as `files.browser`. `type_source` says where the type
 came from. `content` says what the pane holds: a shell, rows its type draws, a web page or document,
-or a conversation. A type can be built on any content, so read `content` to learn what a pane takes,
+or a conversation. `type_title` is what the type calls the pane, where `title` is what the program in
+the pane calls itself. A type can be built on any content, so read `content` to learn what a pane takes,
 and `type` to find the panes of one type. The oneof `body` holds the detail of a canvas or a
 conversation. A reader lists a pane whose content it does not know and refuses terminal commands for
 it. These replaced the oneof `kind`, and a client from before 0.18 is refused.
@@ -726,6 +741,8 @@ Since 0.8, a pane includes `state_source` alongside its agent state. To draw a p
 `display_program_status_id` in `program_status`. An empty id selects the root record. Records carry
 the pane's program-reported state, message, title, app, progress and provenance. An OSC error record
 has state `STATE_ERROR`. If the pane displays that record, `display_state` is `DISPLAY_STATE_ERROR`.
+While the code of a pane's type asks the person something, `asks` says what, and `display_state` is
+`DISPLAY_STATE_BLOCKED` whatever the agent does.
 Use `state` to follow agent detection and `state_since_ms` to time that state. A program record
 carries its own `since_ms`.
 

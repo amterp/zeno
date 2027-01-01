@@ -729,15 +729,17 @@ fn capture_pane(socket: &Path, pane: &str, base: Option<&str>) -> Result<Vec<u8>
 /// hands its daemon the same three, so a harness cannot tell which of the two sent it.
 fn send_to_pane(socket: &Path, pane: &str, send: &zeno_proto::SendToPane) -> Response {
     // Asked first for the wording a window refuses an unknown name with.
-    match snapshot(socket) {
-        Ok(snapshot) if snapshot.panes.iter().any(|held| held.pane == pane) => {}
-        Ok(_) => return not_held(socket, pane, "sent"),
+    let holds_rows = match snapshot(socket) {
+        Ok(snapshot) => match snapshot.panes.iter().find(|held| held.pane == pane) {
+            Some(held) => matches!(held.kind, Some(daemon_proto::pane::Kind::Rows(_))),
+            None => return not_held(socket, pane, "sent"),
+        },
         Err(trouble) => return failure(trouble.detail().to_string()),
-    }
+    };
     let read = |rows| read_pane(socket, pane, Scope::Newest(rows)).map(|read| read.text);
     let prompt = || prompt_of(socket, pane);
     let typed = || {
-        type_send(socket, pane, send).map_err(|trouble| match trouble {
+        let taken = type_send(socket, pane, send).map_err(|trouble| match trouble {
             // Sent, and then the answer was lost, so it may well have been typed.
             Trouble::Unanswered(why) => pane_text::Unconfirmed::Unknown(format!(
                 "{} The send may have been typed into pane {pane}; read the pane before \
@@ -745,10 +747,20 @@ fn send_to_pane(socket: &Path, pane: &str, send: &zeno_proto::SendToPane) -> Res
                 ended(&why)
             )),
             refused => pane_text::Unconfirmed::Refused(refused.detail().to_string()),
-        })
+        })?;
+        match taken {
+            Typed::Taken => Ok(()),
+            Typed::Queued(why) => Err(pane_text::Unconfirmed::Unknown(why)),
+        }
     };
-    let readback = pane_text::Readback::for_send(send.confirm, send.keys.len(), send.enter);
-    match pane_text::send(pane, &send.text, send.append, readback, prompt, read, typed) {
+    let outcome = if holds_rows {
+        // The pane's type says what became of it, so nothing is read back.
+        typed()
+    } else {
+        let readback = pane_text::Readback::for_send(send.confirm, send.keys.len(), send.enter);
+        pane_text::send(pane, &send.text, send.append, readback, prompt, read, typed)
+    };
+    match outcome {
         Ok(()) => ok(),
         Err(pane_text::Unconfirmed::Refused(refusal)) => failure(refusal),
         Err(pane_text::Unconfirmed::Unknown(reason)) => Response::unanswered(reason),
@@ -785,8 +797,15 @@ fn send_when_idle(
     })
 }
 
+/// What the daemon says of a send it took.
+enum Typed {
+    Taken,
+    /// The type of a pane that holds rows has not come to it yet, for this reason.
+    Queued(String),
+}
+
 /// Types the send into `pane`, refused when the daemon says nothing was typed.
-fn type_send(socket: &Path, pane: &str, send: &zeno_proto::SendToPane) -> Result<(), Trouble> {
+fn type_send(socket: &Path, pane: &str, send: &zeno_proto::SendToPane) -> Result<Typed, Trouble> {
     let (stream, welcome) = daemon::connect_welcomed(socket, ConnectionKind::Control)?;
     let unguarded = daemon_proto::version::too_old(
         daemon::OURS,
@@ -810,7 +829,7 @@ fn type_send(socket: &Path, pane: &str, send: &zeno_proto::SendToPane) -> Result
     )
     .is_none();
     if !answers_sends {
-        return type_send_unanswered(socket, pane, send);
+        return type_send_unanswered(socket, pane, send).map(|()| Typed::Taken);
     }
     let service =
         pane_service(daemon_proto::pane_request::Request::Send(daemon_proto::pane_request::Send {
@@ -823,7 +842,8 @@ fn type_send(socket: &Path, pane: &str, send: &zeno_proto::SendToPane) -> Result
         }));
     let answer = answered(stream, socket, service)?;
     match answer.outcome() {
-        daemon_proto::Outcome::Done => Ok(()),
+        daemon_proto::Outcome::Done => Ok(Typed::Taken),
+        daemon_proto::Outcome::Queued => Ok(Typed::Queued(answer.reason)),
         daemon_proto::Outcome::NotThere => {
             Err(Trouble::Refused(not_held_said(socket, pane, "sent")))
         }
@@ -955,7 +975,7 @@ fn queued_at_prompt(
             let record = held.panes.iter().find(|record| record.pane == pane);
             let note = record.and_then(|record| {
                 let subagents = record.facts.as_ref().map_or(0, |facts| facts.subagents);
-                state_of(record).queued_note(subagents)
+                word_for(record.shown_state()).queued_note(subagents)
             });
             note.map_or_else(|| changed(answer), Response::noted)
         }
@@ -2010,9 +2030,13 @@ impl Dial for Dialed {
 // What the daemon holds, as a window would describe it
 
 /// The word a window paints for a pane, from the daemon's record alone
-/// ([`daemon_proto::Pane::shown_state`]). With no window, nobody has shown a finished pane.
+/// ([`daemon_proto::Pane::told_state`]). With no window, nobody has shown a finished pane.
 pub fn state_of(pane: &daemon_proto::Pane) -> AgentState {
-    match pane.shown_state() {
+    word_for(pane.told_state())
+}
+
+fn word_for(state: daemon_proto::PaneState) -> AgentState {
+    match state {
         daemon_proto::PaneState::Unknown => AgentState::Unknown,
         daemon_proto::PaneState::Working => AgentState::Working,
         daemon_proto::PaneState::Blocked => AgentState::Blocked,
@@ -2022,6 +2046,11 @@ pub fn state_of(pane: &daemon_proto::Pane) -> AgentState {
         daemon_proto::PaneState::Done => AgentState::Done,
         daemon_proto::PaneState::Crashed => AgentState::Crashed,
     }
+}
+
+fn since_ms_of(pane: &daemon_proto::Pane) -> i64 {
+    let since_ms = pane.asks.as_ref().map(|asks| asks.since_ms).or(pane.state_since_ms);
+    since_ms.map_or(0, |since| i64::try_from(since).unwrap_or(i64::MAX))
 }
 
 fn pane_state(daemon_id: &str, pane: &daemon_proto::Pane) -> zeno_proto::PaneStateChanged {
@@ -2071,9 +2100,14 @@ fn pane_state(daemon_id: &str, pane: &daemon_proto::Pane) -> zeno_proto::PaneSta
         // Read from the daemon itself, so it answered.
         last_state: String::new(),
         // Zero, which reads as no time, while the daemon did not see the state begin.
-        state_since_ms: pane
-            .state_since_ms
-            .map_or(0, |since| i64::try_from(since).unwrap_or(i64::MAX)),
+        state_since_ms: since_ms_of(pane),
+        asks: pane.asks.as_ref().map(|asks| {
+            Box::new(zeno_proto::PaneAsks {
+                r#type: asks.r#type.clone(),
+                title: asks.title.clone(),
+                agent_state: word_for(pane.shown_state()).as_str().to_string(),
+            })
+        }),
         label: label_of(pane),
         reported: pane.state_reported,
         unreadable: pane.screen_unreadable,
@@ -2189,7 +2223,7 @@ fn window_of(snapshot: &daemon_proto::Snapshot, socket: &Path) -> zeno_proto::Wi
         panes: snapshot
             .panes
             .iter()
-            .filter(|pane| pane.is_terminal())
+            .filter(|pane| pane.is_terminal() || pane.asks.is_some())
             .map(|pane| pane_state(&machine, pane))
             .collect(),
         daemons: vec![zeno_proto::Machine {
@@ -2253,6 +2287,8 @@ fn roster_tab(
                     kind: record.and_then(|record| roster_kind(record)),
                     r#type: made_with.as_ref().map(|held| held.name.clone()).unwrap_or_default(),
                     type_source: made_with.map(|held| held.source).unwrap_or_default(),
+                    type_title: record
+                        .map_or_else(String::new, |record| record.type_title.trim().to_string()),
                     floating: floating.iter().find(|(id, _)| *id == pane).map(|(_, float)| *float),
                     pane_id: pane,
                     ..zeno_proto::RosterPane::default()
@@ -2544,20 +2580,24 @@ fn label_of(pane: &daemon_proto::Pane) -> String {
     let given = pane.name.as_deref().map(str::trim).filter(|label| !label.is_empty());
     match (given, pane.callsign.as_deref().filter(|word| !word.is_empty())) {
         (Some(given), _) => given.to_string(),
-        (None, Some(word)) => match directory_name(&pane.directory) {
-            directory if directory.is_empty() => word.to_string(),
-            directory => format!("{word} · {directory}"),
+        (None, Some(word)) => match beside_callsign(pane) {
+            beside if beside.is_empty() => word.to_string(),
+            beside => format!("{word} · {beside}"),
         },
-        (None, None) => directory_name(&pane.directory),
+        (None, None) => beside_callsign(pane),
     }
 }
 
-/// What follows a pane's callsign on its row: the name somebody gave it, or its directory.
+/// What follows a pane's callsign on its row: the name somebody gave it, the title its type gives
+/// one that runs no agent, or its directory.
 fn beside_callsign(pane: &daemon_proto::Pane) -> String {
-    match pane.name.as_deref().map(str::trim).filter(|label| !label.is_empty()) {
-        Some(given) => given.to_string(),
-        None => directory_name(&pane.directory),
-    }
+    let titled = pane.harness.is_none().then_some(pane.type_title.as_str());
+    [pane.name.as_deref(), titled]
+        .into_iter()
+        .flatten()
+        .map(str::trim)
+        .find(|said| !said.is_empty())
+        .map_or_else(|| directory_name(&pane.directory), str::to_string)
 }
 
 /// The last part of a directory, which is what a window calls a pane nobody named.
@@ -2582,7 +2622,7 @@ pub struct Watching {
     layout: bool,
     /// What was last said about each pane, so a record that changed in some other way is not
     /// said again.
-    sent: BTreeMap<String, (String, i64, Option<String>)>,
+    sent: BTreeMap<String, Said>,
     ready: std::collections::VecDeque<Response>,
     ended: bool,
 }
@@ -2681,7 +2721,11 @@ fn no_state(pane: &daemon_proto::Pane) -> Option<String> {
     Some(PaneType::no_state(type_name, why, address))
 }
 
-fn watch_key(pane: &daemon_proto::Pane) -> (String, i64, Option<String>) {
+/// The state, since when, what covers the prompt, and what the pane's type asks.
+type Said = (String, i64, Option<String>, Option<String>);
+
+fn watch_key(pane: &daemon_proto::Pane) -> Said {
+    let asks = pane.asks.as_ref().map(|asks| asks.title.clone());
     if pane.harness.is_none()
         && let Some(program) = pane.display_program_status()
     {
@@ -2689,10 +2733,11 @@ fn watch_key(pane: &daemon_proto::Pane) -> (String, i64, Option<String>) {
             program.state().as_str().to_string(),
             i64::try_from(program.since_ms).unwrap_or(i64::MAX),
             pane.prompt_covered_by.clone(),
+            asks,
         );
     }
-    let since_ms = pane.state_since_ms.map_or(0, |since| i64::try_from(since).unwrap_or(i64::MAX));
-    (state_of(pane).as_str().to_string(), since_ms, pane.prompt_covered_by.clone())
+    let state = state_of(pane).as_str().to_string();
+    (state, since_ms_of(pane), pane.prompt_covered_by.clone(), asks)
 }
 
 impl Watching {
@@ -2757,7 +2802,10 @@ impl Watching {
     }
 
     fn watches(&self, pane: &daemon_proto::Pane) -> bool {
-        pane.is_terminal() && self.panes.as_ref().is_none_or(|panes| panes.contains(&pane.pane))
+        // One with no terminal has a state only while its type asks, and is heard once more after.
+        let has_state =
+            pane.is_terminal() || pane.asks.is_some() || self.sent.contains_key(&pane.pane);
+        has_state && self.panes.as_ref().is_none_or(|panes| panes.contains(&pane.pane))
     }
 
     fn arrived(&self, pane: &daemon_proto::Pane) -> bool {
@@ -2894,6 +2942,45 @@ mod tests {
             });
         }
         pane
+    }
+
+    #[test]
+    fn a_pane_of_rows_is_listed_with_what_it_asks() {
+        let asking = daemon_proto::Pane {
+            pane: "p1".to_string(),
+            kind: Some(daemon_proto::pane::Kind::Rows(daemon_proto::Rows::default())),
+            title: "notes".to_string(),
+            asks: Some(daemon_proto::PaneAsks {
+                r#type: "files.browser".to_string(),
+                title: "Delete notes.md?".to_string(),
+                since_ms: 1,
+            }),
+            ..Default::default()
+        };
+        let quiet = daemon_proto::Pane { pane: "p2".to_string(), asks: None, ..asking.clone() };
+        let snapshot = daemon_proto::Snapshot { panes: vec![asking, quiet], ..Default::default() };
+        let window = window_of(&snapshot, Path::new("/tmp/daemon.sock"));
+        let [listed] = &window.panes[..] else { panic!("{:?}", window.panes) };
+        assert_eq!((listed.pane_id.as_str(), listed.state.as_str()), ("p1", "blocked"));
+        assert_eq!(listed.asks.as_ref().unwrap().title, "Delete notes.md?");
+    }
+
+    #[test]
+    fn a_pane_is_labelled_by_its_name_then_the_title_of_its_type() {
+        let shell = daemon_proto::Pane {
+            callsign: Some("otter".to_string()),
+            directory: "/src/zeno".to_string(),
+            title: "zsh".to_string(),
+            type_title: "3 failed".to_string(),
+            ..Default::default()
+        };
+        assert_eq!(label_of(&shell), "otter · 3 failed");
+        let agent = daemon_proto::Pane { harness: Some("claude".to_string()), ..shell.clone() };
+        assert_eq!(label_of(&agent), "otter · zeno");
+        let named = daemon_proto::Pane { name: Some("Tests".to_string()), ..shell.clone() };
+        assert_eq!(label_of(&named), "Tests");
+        let untitled = daemon_proto::Pane { type_title: String::new(), ..shell };
+        assert_eq!(label_of(&untitled), "otter · zeno");
     }
 
     /// A pane is made with no window only on this machine: a window knows which machine its

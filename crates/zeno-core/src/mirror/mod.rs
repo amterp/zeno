@@ -11,7 +11,7 @@ pub mod restart;
 pub mod state;
 
 pub use backend::{
-    Adapter, AgentFacts, ClosedPane, CopyNode, Health, Pane, PaneId, PendingCompaction,
+    Adapter, AgentFacts, ClosedPane, CopyNode, Health, Pane, PaneAsks, PaneId, PendingCompaction,
     ProgramStatus, ProgramStatuses, Resume, Snapshot, Tab, TabId, UnreadInput,
 };
 pub use event::{BackendEvent, Change, Restored};
