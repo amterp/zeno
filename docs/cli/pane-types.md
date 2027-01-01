@@ -45,6 +45,8 @@ and without it.
 
     zeno pane new --type files.browser root=~/src
 
+An app from before 0.41 cannot make one, so the command is refused and says to update the app.
+
 The arguments are `NAME=VALUE`, and `describe` on a pane of that type lists them. A name given more than
 once makes a list, where the type takes one.
 

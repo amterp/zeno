@@ -82,9 +82,23 @@ pub(crate) fn ask_routed(
         let response = live.answer.and_then(|response| as_asked(&live.path, &request, response))?;
         return Ok((live.path, response));
     }
+    refuse_a_type_it_would_skip(&live, &request)?;
     let stream = live.connect()?;
     let response = exchange(&live.path, stream, &request, patience)?;
     Ok((live.path, response))
+}
+
+/// An app from before pane types skips the type of a new pane, makes a shell and says it is done.
+fn refuse_a_type_it_would_skip(live: &Live, request: &Request) -> Result<(), Trouble> {
+    let Some(request::Payload::SplitPane(split)) = &request.payload else { return Ok(()) };
+    if split.r#type.is_empty() || live.window().is_none_or(|window| window.knows_pane_types) {
+        return Ok(());
+    }
+    Err(Trouble::Refused(format!(
+        "the Zeno app at {} is from before pane types and cannot make a pane of the type {}, so \
+         nothing was made. Update the app, with `zeno upgrade` on the machine it runs on.",
+        live.path, split.r#type
+    )))
 }
 
 /// A watch that has been sent, and the answers still to come on its connection.

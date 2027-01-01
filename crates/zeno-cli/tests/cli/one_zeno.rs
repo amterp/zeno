@@ -64,7 +64,7 @@ fn command(daemon: &Daemon) -> Command {
 /// A window listening at `path` that says it is attached to the daemon at `daemon`. Returns the
 /// panes it is asked to make.
 fn window_at(path: &Path, daemon: &Path) -> Receiver<SplitPane> {
-    answering(path, attached_to(daemon))
+    answering(path, Window { knows_pane_types: true, ..attached_to(daemon) })
 }
 
 fn attached_to(daemon: &Path) -> Window {

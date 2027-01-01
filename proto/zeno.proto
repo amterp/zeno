@@ -3771,6 +3771,9 @@ message Window {
   QuickTerminalStatus quick_terminal = 14;
   // What each helper's parent answers to, by the parent's id, for a parent that has closed too.
   map<string, string> parent_callsigns = 15;
+  // Whether SplitPane.type means anything to this app. False from one older than the field, which
+  // skips the type and makes a shell.
+  bool knows_pane_types = 16;
 }
 
 message QuickTerminalStatus {

@@ -4128,6 +4128,7 @@ fn read_window(window: WindowId, layout: bool) -> Response {
             groups: now.groups,
             quick_terminal: now.quick_terminal.map(Box::new),
             parent_callsigns,
+            knows_pane_types: true,
         })),
     }
 }
