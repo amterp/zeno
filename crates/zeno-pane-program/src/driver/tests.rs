@@ -583,6 +583,59 @@ fn rows_that_are_too_much_to_show_leave_the_last_ones() {
     assert_eq!(run.shows().len(), 5);
 }
 
+/// As much as the fields of a pane may take by default.
+const LONG_FIELDS: Limits = Limits { fields_bytes: 64 << 10, ..LIMITS };
+
+#[test]
+fn a_field_that_the_layout_of_a_list_changes_counts_as_it_is_then() {
+    let size = Some(Size { cols: 20, rows: 302 });
+    let (mut run, _) = Run::within(LONG_FIELDS, Content::Rows, opening(json!({}), size));
+    run.hears();
+    let first = json!({
+        "type": "list", "id": "fruit", "source": "s", "top": "draft", "wrap": true, "height": 2,
+    });
+    let input = |at| json!({ "type": "input", "id": format!("i{at}"), "field": "draft" });
+    let pieces: Vec<_> = std::iter::once(first).chain((0..300).map(input)).collect();
+    let row = json!({ "spans": [{ "text": "a" }] });
+    let items = json!([{ "key": "x".repeat(60 << 10), "row": row }, { "key": "b", "row": row }]);
+    run.says(json!({
+        "type": "update", "handled": 1, "fields": { "draft": "b" }, "pieces": pieces,
+        "items": [{ "source": "s", "set": items }],
+    }));
+    let update = run.driver.update_pane().unwrap();
+    let top = update.fields.unwrap()["draft"].as_str().map(str::len);
+    assert_eq!(top, Some(60 << 10), "both items fit, so the first is at the top");
+    assert!(update.frame.is_none(), "300 inputs show it, which is 17 MiB");
+    assert!(run.driver.wrong_frame().unwrap().contains("more than 16 MiB"));
+}
+
+#[test]
+fn lists_do_not_copy_a_long_filter_or_key_without_end() {
+    for field in ["filter", "selected"] {
+        let size = Some(Size { cols: 20, rows: 6 });
+        let (mut run, _) = Run::within(LONG_FIELDS, Content::Rows, opening(json!({}), size));
+        run.hears();
+        let list = |at| {
+            json!({
+                "type": "list", "id": format!("l{at}"), "source": format!("s{at}"), "asks": true,
+                field: field,
+            })
+        };
+        let pieces = |count| (0..count).map(list).collect::<Vec<_>>();
+        let long = json!({ field: "x".repeat(60 << 10) });
+        let wrong = run.says_wrong(json!({
+            "type": "update", "handled": 1, "fields": long, "pieces": pieces(40),
+        }));
+        assert!(wrong.contains("more than 1 MiB"), "{wrong}");
+        assert_eq!(run.hears(), [] as [Json; 0], "nothing was asked");
+        run.says(json!({
+            "type": "update", "handled": 1, "fields": { field: "fig" }, "pieces": pieces(40),
+        }));
+        let asks = run.hears().into_iter().filter(|told| told["type"] == "ask").count();
+        assert_eq!(asks, 40);
+    }
+}
+
 #[test]
 fn a_shell_has_keys_and_fields_and_no_pieces() {
     let size = Some(Size { cols: 80, rows: 24 });
