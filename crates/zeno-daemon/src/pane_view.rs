@@ -83,6 +83,13 @@ impl ViewHandle {
         self.view.upgrade().map_or_else(String::new, |view| view.pane.clone())
     }
 
+    /// Whether this start of the code is the pane's still. What it asked for before is not done once
+    /// another has followed or the pane has closed. That happens under the session's lock, so the
+    /// answer holds for as long as a caller has it.
+    pub(crate) fn is_current(&self) -> bool {
+        self.view.upgrade().is_some_and(|view| view.held().run == self.run)
+    }
+
     /// Takes back what [`Sink::failed`] said. In a pane of rows, drawing does that.
     pub(crate) fn works_again(&self) {
         if let Some(view) = self.view.upgrade() {
@@ -1266,6 +1273,20 @@ mod tests {
         heard.started.recv().unwrap().update(answer(id, CallEnd::Done(result)));
         let [CallEnd::Unknown(why)] = &heard.ends()[..] else { panic!("one unknown end") };
         assert!(why.starts_with("The method's result is 65538 bytes"), "{why}");
+    }
+
+    #[test]
+    fn a_start_is_the_pane_s_until_another_follows_or_the_pane_closes() {
+        let heard = Heard::start();
+        let first = heard.started.recv().unwrap();
+        assert!(first.is_current());
+        let (started, starts) = channel();
+        let code = Overheard { started, told: channel().0 };
+        heard.view.start(Ok(Some(Arc::new(code))), false).unwrap();
+        let second = starts.recv().unwrap();
+        assert!(!first.is_current() && second.is_current());
+        heard.view.stop();
+        assert!(!second.is_current());
     }
 
     #[test]

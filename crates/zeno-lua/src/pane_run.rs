@@ -336,6 +336,14 @@ impl PaneShared {
         Ok(pane)
     }
 
+    fn close(&self) -> Result<(), String> {
+        let pane = self.pane.clone();
+        self.note(Box::new(move |shared| {
+            let is_current = || !shared.gate.is_left_behind();
+            shared.env.host().close_for_type(shared.identity(), &pane, &is_current);
+        }))
+    }
+
     pub(crate) fn is_opening(&self) -> bool {
         self.held().opening
     }
@@ -587,7 +595,8 @@ fn register_act(lua: &Lua, view: &Table, pane: &Arc<PaneShared>) -> mlua::Result
     )
 }
 
-/// What begins and ends the work of a pane that may wait, and ends a handler that cannot go on.
+/// What begins and ends the work of a pane that may wait, ends a handler that cannot go on, and
+/// closes the pane.
 fn register_work(lua: &Lua, view: &Table, pane: &Arc<PaneShared>) -> mlua::Result<()> {
     let wrong = mlua::Error::runtime::<String>;
     view.set(
@@ -637,6 +646,8 @@ fn register_work(lua: &Lua, view: &Table, pane: &Arc<PaneShared>) -> mlua::Resul
             this.change_job(JobChange::Cancel(name.to_string_lossy())).map_err(wrong)
         })?,
     )?;
+    let this = Arc::clone(pane);
+    view.set("close", located(lua, move |_, ()| this.close().map_err(wrong))?)?;
     Ok(())
 }
 

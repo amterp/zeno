@@ -1532,6 +1532,27 @@ impl Session {
         }
     }
 
+    /// Closes a pane for the code of its type, if the code that asked `is_current` still. Code is
+    /// started and stopped under the session's lock, so none that has been replaced closes what its
+    /// successor runs in.
+    pub(crate) fn close_for_type(&mut self, pane: &str, is_current: impl FnOnce() -> bool) {
+        if !is_current() {
+            log::info("daemon.type.close_dropped", fields! { "pane" => pane });
+            return;
+        }
+        if let Err(ending) = self.close_expecting(pane, &Expect::default()) {
+            log::warn(
+                "daemon.type.close_refused",
+                fields! {
+                    "pane" => pane,
+                    "why" => format!("{ending:?}"),
+                    "impact" => "the pane stays open, and the code of its type runs on",
+                    "check" => "whether helpers of the pane's agent are still at work",
+                },
+            );
+        }
+    }
+
     /// The panes closed since this was last asked, oldest first.
     pub(crate) fn take_closes(&mut self) -> Vec<Close> {
         self.closes.drain(..).collect()

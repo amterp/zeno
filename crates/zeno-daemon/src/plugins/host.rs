@@ -492,6 +492,12 @@ impl Host for DaemonHost {
         }
     }
 
+    fn close_for_type(&self, _plugin: &PluginIdentity, pane: &str, is_current: &dyn Fn() -> bool) {
+        if let Some(shared) = self.shared.upgrade() {
+            shared.lock().close_for_type(pane, is_current);
+        }
+    }
+
     fn withdraw_question(&self, id: u64) {
         if let Some(shared) = self.shared.upgrade() {
             shared.lock().withdraw_question(id);

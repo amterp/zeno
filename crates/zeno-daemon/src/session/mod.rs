@@ -1803,6 +1803,19 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn only_the_code_that_a_pane_has_now_closes_it() {
+        let dir = scratch("close-for-type");
+        let (shared, _events, _pid) = mixed_tab(&dir);
+        let mut session = shared.lock();
+        session.close_for_type("terminal", || false);
+        assert!(session.runs("terminal"));
+        session.close_for_type("terminal", || true);
+        assert!(!session.runs("terminal"));
+        drop(session);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn a_canvas_refuses_terminal_connections_without_interrupting_its_neighbour() {
         use proto::{input_event, stream_message, stream_request};
 

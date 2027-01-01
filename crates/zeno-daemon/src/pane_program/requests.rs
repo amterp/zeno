@@ -22,6 +22,7 @@ use zeno_verbs::{Ending, Reason};
 
 use super::Mail;
 use crate::clock;
+use crate::pane_view::ViewHandle;
 use crate::programs::Reported;
 use crate::session::Shared;
 use crate::verbs::{self, Heard};
@@ -45,6 +46,8 @@ pub(super) struct Requests {
     shared: Weak<Shared>,
     pane: String,
     plugin: PluginIdentity,
+    /// Once its run is over, nothing more is done for the program.
+    view: ViewHandle,
     run: work::Run,
     words: Receiver<Word>,
     post: Post,
@@ -166,6 +169,7 @@ impl Requests {
         shared: Weak<Shared>,
         pane: String,
         plugin: PluginIdentity,
+        view: ViewHandle,
         mail: Arc<Mail>,
         on_screen: bool,
     ) -> Requests {
@@ -176,6 +180,7 @@ impl Requests {
             shared,
             pane,
             plugin,
+            view,
             run,
             words: hears,
             post: Post { words, mail },
@@ -189,6 +194,10 @@ impl Requests {
 
     /// Does what the last line from the program wants, or has it wait its turn.
     pub(super) fn take(&mut self, driver: &mut Driver, wants: Wants) {
+        // It may have written this before it could hear that it is to end.
+        if !self.view.is_current() {
+            return;
+        }
         match wants {
             Wants::Nothing => {}
             Wants::Close => self.close_pane(),
@@ -324,7 +333,7 @@ impl Requests {
     /// Begins work. None when that opened a list, and Err when it ended the work.
     fn try_begin(&mut self, id: u64, number: u64, work: Work) -> Result<Option<Doing>, Reply> {
         let gone = || Reply::of_failure(IoFailure::new("cancelled"));
-        let shared = self.shared.upgrade().ok_or_else(gone)?;
+        let shared = self.shared.upgrade().filter(|_| self.view.is_current()).ok_or_else(gone)?;
         Ok(Some(match work {
             Work::Exec(exec) => self.exec(&shared, number, *exec),
             Work::File(call) => self.file(&shared, number, call),
@@ -336,7 +345,7 @@ impl Requests {
                 self.read_list(number, list, asked, is_for_screen, reloads)?
             }
             Work::Spawn(spawn) => self.spawn(&shared, number, &spawn)?,
-            Work::Ask(asks) => self.ask(&shared, number, asks),
+            Work::Ask(asks) => self.ask(&shared, number, asks).ok_or_else(gone)?,
             Work::OpenPane(intent) => self.verb(&shared, number, *intent)?,
             Work::Call { pane, call, latest: true } => return Err(latest(&shared, &pane, call)),
             Work::Call { pane, call, latest: false } => {
@@ -446,7 +455,8 @@ impl Requests {
         Ok(List { number, source, screen: None })
     }
 
-    fn ask(&self, shared: &Shared, number: u64, asks: Asks) -> Doing {
+    /// Asks the person, or nobody when the run is over.
+    fn ask(&self, shared: &Shared, number: u64, asks: Asks) -> Option<Doing> {
         let id = prompt::next_id(clock::now_ms());
         let is_ours = self.plugin.source == Layer::Builtin.as_str();
         let prompt = Prompt {
@@ -456,8 +466,12 @@ impl Requests {
             asks: asks.clone(),
         };
         let answered = self.ends(number, move |answer| Reply::of_person(&asks, answer));
-        shared.lock().ask_in_pane(&self.pane, prompt, answered);
-        Doing::Question { prompt: id }
+        let mut session = shared.lock();
+        // Runs end under this lock, which takes back what each had asked.
+        self.view.is_current().then(|| {
+            session.ask_in_pane(&self.pane, prompt, answered);
+            Doing::Question { prompt: id }
+        })
     }
 
     /// Submits a verb, in the order of the requests, and has a thread hear how it ends.
@@ -495,19 +509,10 @@ impl Requests {
     }
 
     fn close_pane(&self) {
-        let Some(shared) = self.shared.upgrade() else { return };
-        let intent = Intent::Close {
-            pane: self.pane.clone(),
-            with_parent: false,
-            after_turn: false,
-            guards: Guards::default(),
-        };
         // The program hears of it as `close`.
-        let _ = shared.plugins.verbs().call_for_program(
-            self.plugin.name.as_str(),
-            &verbs::fresh_operation(),
-            intent,
-        );
+        if let Some(shared) = self.shared.upgrade() {
+            shared.lock().close_for_type(&self.pane, || self.view.is_current());
+        }
     }
 
     /// Ends a request that has its answer already, or closes the list that it opened.

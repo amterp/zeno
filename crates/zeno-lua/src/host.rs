@@ -175,6 +175,15 @@ pub trait Host: Send + Sync {
     fn ask_in_pane(&self, _pane: &str, _prompt: Prompt, answered: PaneAnswered) {
         answered(PaneAnswer::NoWindow);
     }
+    /// Closes `pane` for the code of its own type, unless that code has ended by the time the pane
+    /// would go. `is_current` says so, and is asked when nothing can end the code any more.
+    fn close_for_type(
+        &self,
+        _plugin: &PluginIdentity,
+        _pane: &str,
+        _is_current: &dyn Fn() -> bool,
+    ) {
+    }
     /// Takes back a question of [`Host::ask_in_pane`]. A number that names none is passed over.
     fn withdraw_question(&self, _id: u64) {}
     fn begin_overlays(&self, _owner: &Owner) {}
