@@ -1951,12 +1951,14 @@ dependencies = [
 name = "zeno-pane-program"
 version = "0.40.2"
 dependencies = [
+ "base64",
  "boon",
  "conformance",
  "serde_json",
  "zeno-core",
  "zeno-lua",
  "zeno-rows",
+ "zeno-verbs",
  "zeno-vt",
 ]
 

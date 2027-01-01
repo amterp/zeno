@@ -488,3 +488,184 @@ fn a_shell_has_keys_and_fields_and_no_pieces() {
         assert_eq!(run.says_wrong(update), NO_ROWS);
     }
 }
+
+impl Run {
+    /// Has the program ask for something that Zeno is to do.
+    fn asks(&mut self, message: Json) -> Work {
+        match self.driver.read(message.to_string().as_bytes()) {
+            Ok(Wants::Work { id, work }) => {
+                assert_eq!(message["id"], id);
+                work
+            }
+            other => panic!("{message} gave {other:?}"),
+        }
+    }
+
+    /// The one thing that the program has to read.
+    fn hears_one(&mut self) -> Json {
+        let mut heard = self.hears();
+        assert_eq!(heard.len(), 1, "{heard:?}");
+        heard.remove(0)
+    }
+}
+
+fn stat(id: u64) -> Json {
+    json!({ "type": "stat", "id": id, "file": { "daemon": "d1", "path": "/a/fig" } })
+}
+
+fn nothing() -> Reply {
+    Reply::done(JsonMap::new())
+}
+
+#[test]
+fn a_request_is_answered_once_and_its_number_is_free_when_the_answer_is_read() {
+    let mut run = Run::opened();
+    run.asks(stat(5));
+    assert!(run.says_wrong(stat(5)).contains("the request 5 is not over"));
+    run.driver.answer(5, nothing());
+    run.driver.answer(5, Reply::failed("late", "it has one"));
+    assert!(run.says_wrong(stat(5)).contains("the request 5 is not over"));
+    let answer = json!({ "type": "answer", "seq": 2, "id": 5, "ok": true, "result": {} });
+    assert_eq!(run.hears(), [answer]);
+    run.asks(stat(5));
+
+    run.says(json!({ "type": "stat", "id": 6, "file": "/a/fig" }));
+    let answer = run.hears_one();
+    assert_eq!((&answer["id"], &answer["reason"]), (&json!(6), &json!("invalid")));
+    assert_eq!(answer["error"], "`file` takes an object, and was given a string");
+
+    let canceled = run.driver.read(br#"{"type": "cancel", "id": 5}"#);
+    assert_eq!(canceled, Ok(Wants::Cancel { id: 5 }));
+    run.driver.answer(5, nothing());
+    assert_eq!(run.hears_one()["reason"], "cancelled");
+    run.says(json!({ "type": "cancel", "id": 5 }));
+    assert_eq!(run.hears(), [] as [Json; 0]);
+}
+
+#[test]
+fn a_program_that_asks_too_much_is_refused_and_then_not_heard() {
+    let mut run = Run::opened();
+    for id in 0..256 {
+        run.asks(stat(id));
+    }
+    for id in 256..512 {
+        run.says(stat(id));
+    }
+    assert!(run.says_wrong(stat(512)).contains("512 requests"));
+    let heard = run.hears();
+    assert_eq!(heard.len(), 256);
+    assert!(heard.iter().all(|answer| answer["reason"] == "too_many"));
+    run.driver.answer(0, nothing());
+    run.asks(stat(512));
+}
+
+#[test]
+fn the_person_is_asked_only_for_what_they_did() {
+    let mut run = Run::opened();
+    let asks = |during: u64| json!({ "type": "input", "id": during, "during": during });
+    run.says(asks(1));
+    let refused = run.hears_one();
+    assert_eq!(refused["reason"], "invalid");
+    assert!(refused["error"].as_str().unwrap().contains("the message 1 is not one"), "{refused}");
+    run.says(json!({ "type": "input", "id": 1 }));
+    assert!(run.hears_one()["error"].as_str().unwrap().contains("`during` is missing"));
+
+    run.presses("enter");
+    let key = run.hears_one()["seq"].as_u64().unwrap();
+    assert!(matches!(run.asks(asks(key)), Work::Ask(_)));
+    for _ in 0..1000 {
+        run.presses("enter");
+        run.hears_one();
+    }
+    run.driver.answer(key, nothing());
+    run.hears_one();
+    run.says(asks(key));
+    assert_eq!(run.hears_one()["reason"], "invalid", "it was too long ago");
+}
+
+#[test]
+fn a_call_for_a_call_says_which_panes_wait_for_it() {
+    let mut run = Run::opened();
+    let through = vec!["p7".to_string()];
+    let call = Call { method: "eat".into(), args: JsonMap::new(), caller: None, through };
+    run.driver.tell(Told::Call { id: 9, call }).unwrap();
+    let seq = &run.hears_one()["seq"];
+    let calls = |id: u64, during: Option<&Json>| {
+        let mut call = json!({ "type": "call", "id": id, "pane": "p2", "method": "show" });
+        if let Some(during) = during {
+            call["during"] = during.clone();
+        }
+        call
+    };
+    let mut through = |message| match run.asks(message) {
+        Work::Call { pane, call, latest: false } => {
+            assert_eq!((pane.as_str(), call.caller.as_deref()), ("p2", Some("p1")));
+            call.through
+        }
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(through(calls(1, Some(seq))), ["p7", "p1"]);
+    assert_eq!(through(calls(2, None)), [] as [&str; 0]);
+    run.says(calls(3, Some(&json!(1))));
+    assert_eq!(run.hears_one()["error"], "`during`: no call 1 waits for an answer");
+}
+
+#[test]
+fn output_waits_to_be_read_and_comes_before_the_answer() {
+    let mut run = Run::opened();
+    run.asks(json!({ "type": "spawn", "id": 1, "argv": ["make"] }));
+    let batch = |line: &[u8], stream, truncated| SpawnBatch {
+        lines: vec![line.to_vec()],
+        stream: Some(stream),
+        dropped: 0,
+        truncated,
+    };
+    run.driver.lines(1, batch(b"fig", OutputStream::Stdout, false));
+    run.driver.lines(1, batch(&[b'a', 0xff], OutputStream::Stderr, true));
+    assert!(run.driver.has_lines(1));
+    run.driver.answer(1, nothing());
+    let heard = run.hears();
+    assert!(!run.driver.has_lines(1));
+    let schema = crate::schema::Schema::of("ToProgram");
+    assert!(heard.iter().all(|message| schema.allows(message)), "{heard:?}");
+    assert_eq!(
+        heard[..2],
+        [
+            json!({ "type": "lines", "seq": 2, "id": 1, "stream": "stdout", "lines": ["fig"] }),
+            json!({
+                "type": "lines", "seq": 3, "id": 1, "stream": "stderr", "lines": ["a\u{fffd}"],
+                "truncated": true,
+            }),
+        ]
+    );
+    assert_eq!(heard[2]["type"], "answer");
+    run.driver.lines(1, batch(b"late", OutputStream::Stdout, false));
+    assert_eq!(run.hears(), [] as [Json; 0]);
+}
+
+#[test]
+fn a_list_is_read_by_the_number_that_opened_it_until_it_is_closed() {
+    let mut run = Run::opened();
+    let reads = |id: u64| json!({ "type": "read_list", "id": id, "list": 1, "from": { "index": 0 }, "count": 9 });
+    run.says(reads(2));
+    assert_eq!(run.hears_one()["error"], "`list`: no list 1 is open");
+    let opens = json!({ "type": "open_list", "id": 1, "file": { "daemon": "d1", "path": "/a" } });
+    run.asks(opens.clone());
+    run.driver.list_opened(1);
+    run.asks(reads(3));
+    run.driver.list_changed(1);
+    run.driver.list_changed(1);
+    let heard = run.hears();
+    let told: Vec<_> = heard.iter().map(|told| (&told["type"], &told["id"])).collect();
+    assert_eq!(told, [(&json!("answer"), &json!(1)), (&json!("list_changed"), &json!(1))]);
+    assert!(run.says_wrong(opens.clone()).contains("the request 1 is not over"));
+
+    run.driver.list_changed(1);
+    let closed = run.driver.read(br#"{"type": "cancel", "id": 1}"#);
+    assert_eq!(closed, Ok(Wants::Cancel { id: 1 }));
+    run.driver.list_changed(1);
+    assert_eq!(run.hears(), [] as [Json; 0]);
+    run.says(reads(4));
+    assert_eq!(run.hears_one()["reason"], "invalid");
+    run.asks(opens);
+}

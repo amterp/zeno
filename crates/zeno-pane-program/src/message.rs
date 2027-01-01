@@ -13,11 +13,17 @@ use zeno_rows::{
 };
 
 use crate::read::{At, Parts, Unknown, any, cells, count, flag, many, map, seq, text, whole, word};
+use crate::request::{self, Asker, Request};
 
 #[derive(Debug)]
 pub(crate) enum FromProgram {
     Update(Box<Update>),
     Page(PageOf),
+    Request(Request),
+    /// Ends the request with this id.
+    Cancel {
+        id: u64,
+    },
     Close,
 }
 
@@ -107,7 +113,11 @@ pub(crate) struct Answer {
 }
 
 /// Reads a line. None for a message that Zeno does not know, which `unknown` has then.
-pub(crate) fn read(line: &[u8], unknown: &Unknown) -> Result<Option<FromProgram>, String> {
+pub(crate) fn read(
+    line: &[u8],
+    unknown: &Unknown,
+    asker: &Asker,
+) -> Result<Option<FromProgram>, String> {
     let value = serde_json::from_slice(line)
         .map_err(|wrong| format!("a line from the program is not JSON: {wrong}"))?;
     let at = At::Message(unknown);
@@ -123,9 +133,17 @@ pub(crate) fn read(line: &[u8], unknown: &Unknown) -> Result<Option<FromProgram>
             parts.end();
             FromProgram::Close
         }
+        "cancel" => {
+            let id = parts.must("id", whole)?;
+            parts.end();
+            FromProgram::Cancel { id }
+        }
         _ => {
-            unknown.note(format!("the message `{kind}`"));
-            return Ok(None);
+            let Some(request) = request::read(&kind, parts, asker) else {
+                unknown.note(format!("the message `{kind}`"));
+                return Ok(None);
+            };
+            FromProgram::Request(request?)
         }
     };
     Ok(Some(message))
@@ -320,7 +338,7 @@ pub(crate) fn file(at: &At<'_>, value: Json) -> Result<FileRef, String> {
     Ok(file)
 }
 
-fn key(at: &At<'_>, value: Json) -> Result<Key, String> {
+pub(crate) fn key(at: &At<'_>, value: Json) -> Result<Key, String> {
     match value {
         Json::Object(_) => file(at, value).map(Key::File),
         other => Key::from_json(&other)

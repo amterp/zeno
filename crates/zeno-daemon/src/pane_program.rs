@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
+use zeno_lua::host::PluginIdentity;
 use zeno_lua::pane_code::{Answer, Behavior, CallEnd, Told, Update};
 use zeno_lua::program_type::ProgramFile;
 use zeno_lua::runtime::PluginType;
@@ -24,8 +25,10 @@ use crate::programs::{Environment, wait_pipes};
 use crate::session::Shared;
 
 mod lines;
+mod requests;
 mod run;
 
+use requests::Requests;
 use run::{Exited, Run};
 
 /// How long a program is waited for after its first, second, third and every later quick exit.
@@ -120,7 +123,7 @@ impl Drop for Begun {
 #[derive(Debug, Clone)]
 pub(crate) struct ProgramCode {
     programs: Arc<PanePrograms>,
-    plugin: String,
+    plugin: PluginIdentity,
     file: Arc<ProgramFile>,
     program: Program,
     /// The plugin's own directory, on the machine whose app pushed the plugin.
@@ -134,7 +137,7 @@ impl ProgramCode {
         let file = Arc::clone(read.program.as_ref()?);
         Some(ProgramCode {
             programs: Arc::clone(programs),
-            plugin: found.plugin.name.to_string(),
+            plugin: found.plugin.clone(),
             program: Program {
                 pane_type: found.name.clone(),
                 declaration: Arc::new(read.declaration.clone()),
@@ -251,7 +254,7 @@ impl Keeper {
             log::warn(
                 "plugin.pane_program.ended",
                 fields! {
-                    "plugin" => &self.code.plugin,
+                    "plugin" => &self.code.plugin.name,
                     "type" => &self.code.program.pane_type,
                     "pane" => &self.pane,
                     "how" => &how,
@@ -336,7 +339,7 @@ impl Keeper {
             log::warn(
                 "plugin.pane_fields.dropped",
                 fields! {
-                    "plugin" => &self.code.plugin,
+                    "plugin" => &self.code.plugin.name,
                     "type" => &self.code.program.pane_type,
                     "pane" => &self.pane,
                     "fields" => dropped.join(", "),
@@ -345,7 +348,14 @@ impl Keeper {
                 },
             );
         }
-        Ok(Run::new(self, process, driver, between.size, between.on_screen))
+        let requests = Requests::new(
+            self.code.programs.shared.clone(),
+            self.pane.clone(),
+            self.code.plugin.clone(),
+            Arc::clone(&self.mail),
+            between.on_screen,
+        );
+        Ok(Run::new(self, process, driver, requests, between.size, between.on_screen))
     }
 
     /// Says why the program does not run, and refuses calls until the pane is done with this code,

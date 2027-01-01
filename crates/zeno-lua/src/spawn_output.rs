@@ -98,7 +98,7 @@ impl StdoutMatch {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct BufferedLine {
     bytes: Vec<u8>,
     stream: OutputStream,
@@ -163,17 +163,25 @@ impl Buffer {
                 .collect();
         }
 
-        let stream = lines
-            .first()
-            .map(|line| line.stream)
-            .filter(|stream| lines.iter().all(|line| line.stream == *stream));
-        let truncated = lines.iter().any(|line| line.truncated);
-        vec![SpawnBatch {
-            lines: lines.into_iter().map(|line| line.bytes).collect(),
-            stream,
-            dropped,
-            truncated,
-        }]
+        if self.keeps_all {
+            let of_stream = lines.chunk_by(|one, next| one.stream == next.stream);
+            return of_stream.map(|lines| batch(lines.to_vec(), 0)).collect();
+        }
+        vec![batch(lines, dropped)]
+    }
+}
+
+/// The stream is none for lines of both.
+fn batch(lines: Vec<BufferedLine>, dropped: u64) -> SpawnBatch {
+    let stream = lines
+        .first()
+        .map(|line| line.stream)
+        .filter(|stream| lines.iter().all(|line| line.stream == *stream));
+    SpawnBatch {
+        stream,
+        dropped,
+        truncated: lines.iter().any(|line| line.truncated),
+        lines: lines.into_iter().map(|line| line.bytes).collect(),
     }
 }
 

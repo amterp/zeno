@@ -7,6 +7,7 @@ use std::sync::Arc;
 use serde_json::{Value as Json, json};
 use zeno_lua::command::ParamType;
 use zeno_lua::declaration::{Declaration, check_message};
+use zeno_lua::host::{IoFailure, OutputStream, SpawnBatch};
 use zeno_lua::pane_code::{Answer, Call, CallEnd, Emitted, Queued, Told, Update};
 use zeno_lua::program_type::CONTRACT;
 use zeno_rows::{
@@ -17,6 +18,9 @@ use zeno_rows::{
 use crate::asking::{Answered, AskedList};
 use crate::message::{self, Drawn, DrawnList, FromProgram, ItemsChange, PageOf};
 use crate::read::Unknown;
+use crate::reply::Reply;
+use crate::request::{Asker, Request, Work};
+use crate::under_way::{MOST_WAITING, UnderWay};
 use crate::waiting::{Changed, ToProgram, Waiting, size_json};
 
 /// Has the driver looked at again, since somebody asked a list of the program's for items. It may
@@ -75,6 +79,7 @@ pub struct Limits {
 #[derive(Debug)]
 pub struct Driver {
     program: Program,
+    asker: Asker,
     limits: Limits,
     bindings: Bindings,
     wake: Wake,
@@ -90,6 +95,7 @@ pub struct Driver {
     focus_told: u64,
     /// The calls that the program has heard of and not answered, by the number of the message.
     calls: BTreeMap<u64, (u64, Call)>,
+    under_way: UnderWay,
     /// What the pane has yet to hear.
     news: Update,
     is_changed: bool,
@@ -121,11 +127,20 @@ impl Source {
 }
 
 /// What the program wants besides what the pane now holds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Wants {
     Nothing,
     /// The pane is to close.
     Close,
+    /// This is to be done, and [`Driver::answer`] or [`Driver::list_opened`] told how it ended.
+    Work {
+        id: u64,
+        work: Work,
+    },
+    /// The request is not wanted any more, or the list that it opened. It has its answer.
+    Cancel {
+        id: u64,
+    },
 }
 
 impl Driver {
@@ -147,6 +162,7 @@ impl Driver {
         let mut waiting = Waiting::default();
         waiting.push(ToProgram::Open(open_message(&program, &opening, &fields)));
         let driver = Driver {
+            asker: Asker::new(opening.pane, opening.machine),
             bindings,
             wake,
             room: Room::new(limits.lists_bytes),
@@ -162,6 +178,7 @@ impl Driver {
             field_told: BTreeMap::new(),
             focus_told: 0,
             calls: BTreeMap::new(),
+            under_way: UnderWay::default(),
             news: Update::default(),
             is_changed: false,
             unknown: Unknown::default(),
@@ -317,6 +334,10 @@ impl Driver {
                 let call = self.calls.iter().find(|(_, (call, _))| call == id);
                 call_seq = call.map(|(seq, _)| *seq);
             }
+            ToProgram::Key { .. } | ToProgram::Submit { .. } | ToProgram::InputCanceled { .. } => {
+                self.under_way.did(seq);
+            }
+            ToProgram::Answer { id, .. } => self.under_way.told(*id),
             _ => {}
         }
         message.written(seq, call_seq)
@@ -325,9 +346,11 @@ impl Driver {
     /// Takes a line that the program wrote. An error says what is wrong with it, and it changed
     /// nothing then.
     pub fn read(&mut self, line: &[u8]) -> Result<Wants, String> {
-        match message::read(line, &self.unknown)? {
+        match message::read(line, &self.unknown, &self.asker)? {
             None => {}
             Some(FromProgram::Close) => return Ok(Wants::Close),
+            Some(FromProgram::Request(request)) => return self.request(request),
+            Some(FromProgram::Cancel { id }) => return Ok(self.cancel_request(id)),
             Some(FromProgram::Page(page)) => self.page(page)?,
             Some(FromProgram::Update(update)) => {
                 let was = self.state.clone();
@@ -339,6 +362,106 @@ impl Driver {
             }
         }
         Ok(Wants::Nothing)
+    }
+
+    fn request(&mut self, request: Request) -> Result<Wants, String> {
+        let Request { id, during, work } = request;
+        let reply = if self.under_way.begin(id)? {
+            match work.and_then(|work| self.allowed(work, during)) {
+                Ok(work) => return Ok(Wants::Work { id, work }),
+                Err(wrong) => Reply::failed("invalid", wrong),
+            }
+        } else {
+            Reply::failed("too_many", format!("{MOST_WAITING} requests wait for an answer"))
+        };
+        self.answer(id, reply);
+        Ok(Wants::Nothing)
+    }
+
+    /// Checks what a request refers to against what there is, and adds to a call the panes that
+    /// wait for it.
+    fn allowed(&self, mut work: Work, during: Option<u64>) -> Result<Work, String> {
+        match (&mut work, during) {
+            (Work::Call { call, .. }, Some(during)) => {
+                let (_, led_here) = self
+                    .calls
+                    .get(&during)
+                    .ok_or_else(|| format!("`during`: no call {during} waits for an answer"))?;
+                call.through.clone_from(&led_here.through);
+                call.through.push(self.asker.pane.clone());
+            }
+            (Work::Ask(_), Some(during)) if !self.under_way.is_of_person(during) => {
+                return Err(format!(
+                    "`during`: the message {during} is not one of the last that told of a key, an \
+                     input or a drop"
+                ));
+            }
+            (Work::ReadList { list, .. }, _) if !self.under_way.is_list(*list) => {
+                return Err(format!("`list`: no list {list} is open"));
+            }
+            _ => {}
+        }
+        Ok(work)
+    }
+
+    fn cancel_request(&mut self, id: u64) -> Wants {
+        if self.under_way.close(id) {
+            self.waiting.forget_list(id);
+        } else if self.under_way.waits(id) {
+            self.answer(id, Reply::of_failure(IoFailure::new("cancelled")));
+        } else {
+            // Its answer crossed this on the way.
+            return Wants::Nothing;
+        }
+        Wants::Cancel { id }
+    }
+
+    /// Answers a request. One that has its answer keeps that.
+    pub fn answer(&mut self, id: u64, reply: Reply) {
+        if self.under_way.answered(id) {
+            self.waiting.push(ToProgram::Answer { id, reply });
+        }
+    }
+
+    /// Answers a request for a list, which is open from now until the program cancels it.
+    pub fn list_opened(&mut self, id: u64) {
+        if self.under_way.opened(id) {
+            self.waiting.push(ToProgram::Answer { id, reply: Reply::done(JsonMap::new()) });
+        }
+    }
+
+    /// Says that a list which the program opened has something newer.
+    pub fn list_changed(&mut self, id: u64) {
+        if self.under_way.is_list(id) {
+            self.waiting.push(ToProgram::ListChanged { id });
+        }
+    }
+
+    /// Gives the program output of the command that a request started.
+    pub fn lines(&mut self, id: u64, batch: SpawnBatch) {
+        let SpawnBatch { lines, stream, truncated, .. } = batch;
+        if self.under_way.waits(id) {
+            let text = |line: Vec<u8>| match String::from_utf8(line) {
+                Ok(line) => line,
+                Err(other) => String::from_utf8_lossy(other.as_bytes()).into_owned(),
+            };
+            self.waiting.push(ToProgram::Lines {
+                id,
+                stream: stream.unwrap_or(OutputStream::Stdout),
+                lines: lines.into_iter().map(text).collect(),
+                truncated,
+            });
+        }
+    }
+
+    /// Whether output of a request's command waits for the program to read it.
+    pub fn has_lines(&self, id: u64) -> bool {
+        self.waiting.has_lines(id)
+    }
+
+    /// About how much room the answers take that the program has not read.
+    pub fn answers_bytes(&self) -> usize {
+        self.waiting.answers_bytes()
     }
 
     fn page(&mut self, PageOf { ask, answer }: PageOf) -> Result<(), String> {

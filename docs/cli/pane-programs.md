@@ -239,14 +239,20 @@ Give each request an `id`. The `answer` repeats it, with the parts that the same
 | `exec` | Runs a command to its end. |
 | `spawn` | Starts a command. Its output arrives as `lines`, and the answer when it ends. |
 | `read`, `write`, `stat` | A file's content, up to 4 MiB, or its facts. |
-| `open_list`, `open_lines` | Has Zeno read a directory or a file's lines. `list_changed` says when there is more. |
+| `open_list`, `open_lines` | Has Zeno read a directory or a file's lines, and keep them up to date. |
 | `read_list` | Reads some items of a list that Zeno opened, with a filter. |
-| `cancel` | Ends a request, or closes a list that Zeno opened. |
+| `cancel` | Ends a request, which answers `cancelled`, or closes a list that Zeno opened. |
 | `close` | Closes the pane. It has no `id`. |
+
+**Requests run side by side**, and their answers come in any order. Wait for the answer to a `write`
+before you `read` the same file. Calls of methods are the exception: they are sent in the order you ask,
+but for one with `"latest": true`, which waits for no other.
 
 **These work on any machine Zeno is attached to**, when they are given a file that is there. A program
 that opens a file itself sees its own machine's disk. A `file` in a message is
-`{"daemon": ..., "path": ...}`, and `machine.daemon` in `open` makes one for the pane's own machine.
+`{"daemon": ..., "path": ...}`, and `machine.daemon` in `open` makes one for the pane's own machine. The
+`cwd` of a command may also be a path on that machine that begins with `/` or `~/`. Without one, a
+command runs in the home directory.
 
     Program: {"type": "open_pane", "id": 3, "pane_type": "files.viewer", "args": {"file": {"daemon": "d4k2m9x7q1", "path": "/Users/kim/fig.png"}}, "split": "right"}
     Zeno: {"type": "answer", "seq": 32, "id": 3, "ok": true, "result": {"pane": "p5t8c1y6eo"}}
@@ -258,6 +264,12 @@ that opens a file itself sees its own machine's disk. A `file` in a message is
     Zeno: {"type": "answer", "seq": 34, "id": 6, "ok": true}
     Zeno: {"type": "list_changed", "seq": 35, "id": 6}
     Program: {"type": "read_list", "id": 7, "list": 6, "from": {"index": 0}, "count": 50}
+
+**`read_list` takes the parts of an `ask` as they are**, so a pane that shows a directory on another
+machine can pass each `ask` on, and make a `page` of the answer with a row for each item. When what the
+last `read_list` gave is not so any more, `list_changed` says so, and you read again. Reads with
+`"screen": false` do not count for that. Zeno looks for changes while a window shows the pane, and a
+directory on another machine only when a read has `"reload": true`.
 
 **Zeno asks the person only for what they began.** `pick`, `input` and `confirm` name in `during` the `seq`
 of the `key`, `submit`, `input_canceled` or `drop` they are for, and are refused without one. The result
@@ -272,11 +284,14 @@ the last is `false`:
     Zeno: {"type": "answer", "seq": 38, "id": 10, "ok": true, "result": {"text": "Figs and ham"}}
 
 **An answer with `"ok": false` has an `error` to show, and a `reason` when Zeno could not do it.**
-`unreachable` means that it was never sent, and `unknown` that it may have happened. Zeno never repeats a
-command or a write by itself.
+`unreachable` means that it was never sent, and `unknown` that it may have happened. After `cancelled` part
+of a command or a write may have been done. Zeno never repeats either by itself.
+
+**The output of `spawn` waits for you.** While you have not read the last `lines`, the command is held up
+and nothing is lost. A line longer than 64 KiB is cut, and `truncated` says so.
 
 **Bytes that are not UTF-8 come as `content_base64`, `stdout_base64` or `stderr_base64`** in place of the
-plain name. `write` takes `content_base64` too.
+plain name. `write` takes `content_base64` too. In `lines` such bytes are replaced with `�`.
 
 ## Test it
 
@@ -305,6 +320,8 @@ printf '%s\n' "$open" "$key" | ./fruit-pane
 - **Keep in fields what must outlast the process.** They may take 64 KiB in all.
 - **A line from the program may be 8 MiB long.** A longer one is dropped with an error. Lines from Zeno
   may be longer, when they answer a request for that much, so read them with something that has no limit.
-- **256 requests may wait for an answer.** The next is refused with `too_many`.
+- **256 requests may wait for an answer.** The next is refused with `too_many`. Zeno does 8 `exec`, 8 file
+  or list reads and 8 questions at once, and the others wait their turn. A program may have 32 `spawn`
+  commands and 16 lists open, and one more is refused with `too_many`.
 - **1,000 inputs may wait for the program.** Past that new ones are dropped until it has caught up, and
   the pane says so.

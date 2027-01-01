@@ -3,8 +3,11 @@
 use std::collections::VecDeque;
 
 use serde_json::{Value as Json, json};
+use zeno_lua::host::OutputStream;
 use zeno_lua::pane_code::{Call, Queued};
 use zeno_rows::{JsonMap, Size};
+
+use crate::reply::Reply;
 
 /// A message to the program but for its number, which it gets as it leaves. `ask` is not among
 /// them, since each list knows what it needs.
@@ -41,6 +44,22 @@ pub(crate) enum ToProgram {
     Shown {
         on_screen: bool,
     },
+    /// How the request with this id ended.
+    Answer {
+        id: u64,
+        reply: Reply,
+    },
+    /// Output of the command that the request with this id started.
+    Lines {
+        id: u64,
+        stream: OutputStream,
+        lines: Vec<String>,
+        truncated: bool,
+    },
+    /// The list that the request with this id opened has something newer.
+    ListChanged {
+        id: u64,
+    },
     /// The last one. The program `restarts` when it is to be started again with the pane's fields.
     Close {
         restarts: bool,
@@ -59,7 +78,8 @@ pub(crate) struct Changed {
 const MOST_KEYS: usize = 1_000;
 
 /// The messages in the order things happened. How many there can be follows from what they are:
-/// inputs and calls have limits of their own, and the others are joined.
+/// inputs, calls and requests have limits of their own, a command waits while its output is not
+/// read, and the others are joined.
 #[derive(Debug, Default)]
 pub(crate) struct Waiting(VecDeque<ToProgram>);
 
@@ -78,6 +98,11 @@ impl Waiting {
             (ToProgram::Shown { .. }, _) => {
                 self.0.retain(|waits| !matches!(waits, ToProgram::Shown { .. }));
             }
+            (ToProgram::ListChanged { id }, _) => {
+                if self.tells_of_list(*id) {
+                    return;
+                }
+            }
             (ToProgram::Key { queued: None, .. }, _) => {
                 let is_key = |waits: &&ToProgram| matches!(waits, ToProgram::Key { .. });
                 if self.0.iter().filter(is_key).count() >= MOST_KEYS {
@@ -91,6 +116,29 @@ impl Waiting {
 
     pub(crate) fn pop(&mut self) -> Option<ToProgram> {
         self.0.pop_front()
+    }
+
+    fn tells_of_list(&self, list: u64) -> bool {
+        self.0.iter().any(|waits| matches!(waits, ToProgram::ListChanged { id } if *id == list))
+    }
+
+    /// Takes out what there is to say of a list that is closed.
+    pub(crate) fn forget_list(&mut self, list: u64) {
+        self.0.retain(|waits| !matches!(waits, ToProgram::ListChanged { id } if *id == list));
+    }
+
+    /// Whether the program has yet to hear output of this request's command.
+    pub(crate) fn has_lines(&self, request: u64) -> bool {
+        self.0.iter().any(|waits| matches!(waits, ToProgram::Lines { id, .. } if *id == request))
+    }
+
+    /// About how much room the answers take that the program has not read.
+    pub(crate) fn answers_bytes(&self) -> usize {
+        let answers = self.0.iter().filter_map(|waits| match waits {
+            ToProgram::Answer { reply, .. } => Some(reply.size_bytes()),
+            _ => None,
+        });
+        answers.sum()
     }
 
     /// Whether the program has yet to hear that Zeno changed this field.
@@ -164,6 +212,23 @@ impl ToProgram {
             }
             ToProgram::Shown { on_screen } => {
                 json!({ "type": "shown", "seq": seq, "on_screen": on_screen })
+            }
+            ToProgram::Answer { id, reply } => reply.written(seq, *id),
+            ToProgram::Lines { id, stream, lines, truncated } => {
+                let stream = match stream {
+                    OutputStream::Stdout => "stdout",
+                    OutputStream::Stderr => "stderr",
+                };
+                let mut message = json!({
+                    "type": "lines", "seq": seq, "id": id, "stream": stream, "lines": lines,
+                });
+                if *truncated {
+                    message["truncated"] = true.into();
+                }
+                message
+            }
+            ToProgram::ListChanged { id } => {
+                json!({ "type": "list_changed", "seq": seq, "id": id })
             }
             ToProgram::Close { restarts } => {
                 let reason = if *restarts { "restart" } else { "closed" };

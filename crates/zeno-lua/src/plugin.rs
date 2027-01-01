@@ -47,7 +47,7 @@ use crate::operations::{self, Calling, Operation, Retry, WatchRun};
 use crate::pane_jobs::AwaitedVerb;
 use crate::pane_run::{self, PaneBreakers, PaneShared};
 use crate::plugin_process::{ProcessCallback, ProcessCallbackKind, SpawnHandlers};
-use crate::prompt::{Asking, Asks, MOST_WAITING, Prompt};
+use crate::prompt::{self, Asking, Asks, MOST_WAITING, Prompt};
 use crate::sandbox;
 use crate::store::{Kept, SharedStore, StoredTimer};
 use crate::watch::Watch;
@@ -133,8 +133,6 @@ pub(crate) struct Env {
     crew: Weak<dyn Crew>,
     /// The number the last Lua state was given.
     last_state: AtomicU64,
-    /// The id the last prompt was given.
-    pub(crate) last_prompt: AtomicU64,
     /// Moved each time a plugin's actions or its defaults for groups may have changed.
     pub(crate) action_revision: AtomicU64,
     pub(crate) group_defaults_revision: AtomicU64,
@@ -281,9 +279,6 @@ impl Env {
         limits: Limits,
         crew: Weak<dyn Crew>,
     ) -> Env {
-        // A window can still show a question from before a restart, so the ids go on from where
-        // any earlier runtime's could have got to rather than starting again.
-        let last_prompt = AtomicU64::new(clock.now_ms() << 12);
         Env {
             host,
             store,
@@ -291,7 +286,6 @@ impl Env {
             outbox: Outbox::default(),
             crew,
             last_state: AtomicU64::new(0),
-            last_prompt,
             action_revision: AtomicU64::new(0),
             group_defaults_revision: AtomicU64::new(0),
             listening_revision: AtomicU64::new(0),
@@ -316,7 +310,7 @@ impl Env {
 
     /// The number of a new question or of anything else that a handler waits for.
     pub(crate) fn next_wait(&self) -> u64 {
-        self.last_prompt.fetch_add(1, Ordering::SeqCst) + 1
+        prompt::next_id(self.clock.now_ms())
     }
 
     /// Counts `shared` among the states that run a type in a pane, for as long as it runs.

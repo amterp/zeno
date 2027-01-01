@@ -1,7 +1,13 @@
-use boon::{Compiler, Schemas};
 use serde_json::json;
 
 use super::*;
+use crate::driver::Machine;
+use crate::schema::Schema;
+
+fn asker() -> Asker {
+    let machine = Machine { daemon: "d1".into(), name: "laptop".into(), home: "/home/kim".into() };
+    Asker::new("p1".to_string(), machine)
+}
 
 /// Every value that differs from `value` in one place: a part left out, or something else in it.
 fn spoiled(value: &Json) -> Vec<Json> {
@@ -36,9 +42,10 @@ fn spoiled(value: &Json) -> Vec<Json> {
 }
 
 fn is_read(message: &Json) -> Result<(), String> {
-    match read(message.to_string().as_bytes(), &Unknown::default())? {
+    match read(message.to_string().as_bytes(), &Unknown::default(), &asker())? {
         None => Err("it is not a message that Zeno knows".to_string()),
         Some(FromProgram::Page(page)) => page.answer.map(drop),
+        Some(FromProgram::Request(request)) => request.work.map(drop),
         Some(_) => Ok(()),
     }
 }
@@ -49,9 +56,8 @@ fn examples() -> Vec<Json> {
     let page = std::fs::read_to_string(page).expect("the page is in the repo");
     let lines = page.lines().filter_map(|line| line.trim().strip_prefix("Program: "));
     let examples = lines.map(|line| serde_json::from_str::<Json>(line).expect("it is JSON"));
-    let ours = |message: &Json| ["update", "page"].contains(&message["type"].as_str().unwrap());
-    let mut examples: Vec<Json> = examples.filter(ours).collect();
-    assert!(examples.len() > 8, "only {} examples are on the page", examples.len());
+    let mut examples: Vec<Json> = examples.collect();
+    assert!(examples.len() >= 20, "only {} examples are on the page", examples.len());
     let file = json!({
         "daemon": "d", "machine": "m", "path": "/a/fig", "kind": "directory", "size_bytes": 3,
     });
@@ -79,26 +85,52 @@ fn examples() -> Vec<Json> {
             "total": 1, "matching": 1, "from": 0, "items": [], "generation": 2,
         }));
     }
+    examples.extend([
+        json!({
+            "type": "pick", "id": 1, "during": 2, "title": "Eat", "multiple": true, "options": [
+                "fig", { "id": "a", "label": "b", "detail": "c", "section": "d", "selected": true },
+            ],
+        }),
+        json!({
+            "type": "confirm", "id": 1, "during": 2, "title": "Eat?", "body": { "markdown": "a" },
+            "confirm": "Eat", "tone": "error", "type_to_confirm": "fig",
+        }),
+        json!({
+            "type": "exec", "id": 1, "argv": ["ls", "-l"], "cwd": "~/figs", "env": { "A": "b" },
+            "stdin": "a", "timeout_ms": 300_000, "max_output_bytes": 4_194_304,
+        }),
+        json!({
+            "type": "spawn", "id": 1, "argv": ["ls"], "cwd": file, "env": { "A": "b" },
+            "streams": "both",
+        }),
+        json!({ "type": "read", "id": 1, "file": file, "max_bytes": 4_194_304 }),
+        json!({
+            "type": "write", "id": 1, "file": file, "content": "a", "atomic": false,
+            "append": true, "create_parents": true,
+        }),
+        json!({ "type": "write", "id": 1, "file": file, "content_base64": "/wA=" }),
+        json!({ "type": "stat", "id": 1, "file": file }),
+        json!({ "type": "open_lines", "id": 1, "file": file, "follow": true }),
+        json!({ "type": "close" }),
+    ]);
+    for from in [json!({ "end": true }), json!({ "around": 4 }), json!({ "around": file })] {
+        examples.push(json!({
+            "type": "read_list", "id": 1, "list": 2, "filter": "a", "from": from, "count": 512,
+            "find": "b", "screen": false, "reload": true,
+        }));
+    }
     examples
 }
 
 #[test]
 fn what_the_schema_refuses_is_refused() {
-    let path = conformance::repo_root().join("proto/zeno_pane.schema.json");
-    let schema = std::fs::read_to_string(path).expect("the schema is in the repo");
-    let mut compiler = Compiler::new();
-    let schema = serde_json::from_str(&schema).expect("the schema is JSON");
-    compiler.add_resource("zeno:///pane.json", schema).expect("the schema has a URL");
-    let mut schemas = Schemas::new();
-    let from_program = compiler.compile("zeno:///pane.json#/$defs/FromProgram", &mut schemas);
-    let from_program = from_program.unwrap_or_else(|wrong| panic!("{wrong:#}"));
-
+    let schema = Schema::of("FromProgram");
     let mut refused = 0;
     for example in examples() {
         assert_eq!(is_read(&example), Ok(()), "{example}");
-        assert!(schemas.validate(&example, from_program).is_ok(), "{example}");
+        assert!(schema.allows(&example), "{example}");
         for spoiled in spoiled(&example) {
-            if schemas.validate(&spoiled, from_program).is_err() {
+            if !schema.allows(&spoiled) {
                 refused += 1;
                 assert!(is_read(&spoiled).is_err(), "the schema refuses {spoiled}");
             }
@@ -110,7 +142,7 @@ fn what_the_schema_refuses_is_refused() {
 #[test]
 fn an_error_says_where_and_a_name_that_zeno_does_not_know_is_noted() {
     let unknown = Unknown::default();
-    let read = |message: Json| read(message.to_string().as_bytes(), &unknown);
+    let read = |message: Json| read(message.to_string().as_bytes(), &unknown, &asker());
     let line = |span: Json| {
         json!({ "type": "update", "handled": 1, "pieces": [
             { "type": "line", "row": { "spans": [] } },

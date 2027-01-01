@@ -551,19 +551,18 @@
             "lines": {
               "type": "array",
               "items": {"type": "string"},
-              "description": "Without their line breaks."
+              "description": "Without their line breaks. Bytes that are not UTF-8 are replaced."
             },
-            "dropped": {
-              "type": "integer",
-              "minimum": 0,
-              "description": "How many lines were left out before these."
+            "truncated": {
+              "type": "boolean",
+              "description": "A line among these was longer than 64 KiB, and its end is missing."
             }
           },
           "required": ["type", "seq", "id", "stream", "lines"]
         },
         {
           "type": "object",
-          "description": "A list that `open_list` or `open_lines` opened has other items.",
+          "description": "The items that the last `read_list` for the screen gave are others now. Read them again.",
           "properties": {
             "type": {"const": "list_changed"},
             "seq": {"$ref": "#/$defs/Seq"},
@@ -796,7 +795,7 @@
               "description": "The program and its arguments."
             },
             "cwd": {
-              "description": "The directory to run in. A file runs the command on that file's machine. A string is a path on the pane's machine, which is also where it runs without one.",
+              "description": "The directory to run in. A file runs the command on that file's machine. A string is a path on the pane's machine that begins with `/` or `~/`. Without one it runs in the home directory there.",
               "anyOf": [{"type": "string", "minLength": 1}, {"$ref": "#/$defs/File"}]
             },
             "env": {
@@ -808,12 +807,14 @@
             "timeout_ms": {
               "type": "integer",
               "minimum": 1,
-              "description": "It is ended after this long."
+              "maximum": 300000,
+              "description": "It is ended after this long. 30,000 when left out."
             },
             "max_output_bytes": {
               "type": "integer",
               "minimum": 0,
-              "description": "Output past this is dropped, for each stream."
+              "maximum": 4194304,
+              "description": "Output past this is dropped, for each stream. 1,048,576 when left out."
             }
           },
           "required": ["type", "id", "argv"]
@@ -831,7 +832,7 @@
               "description": "The program and its arguments."
             },
             "cwd": {
-              "description": "The directory to run in. A file runs the command on that file's machine. A string is a path on the pane's machine, which is also where it runs without one.",
+              "description": "The directory to run in. A file runs the command on that file's machine. A string is a path on the pane's machine that begins with `/` or `~/`. Without one it runs in the home directory there.",
               "anyOf": [{"type": "string", "minLength": 1}, {"$ref": "#/$defs/File"}]
             },
             "env": {
@@ -856,7 +857,8 @@
             "max_bytes": {
               "type": "integer",
               "minimum": 0,
-              "description": "A larger file is refused."
+              "maximum": 4194304,
+              "description": "A larger file is refused. 4,194,304 when left out."
             }
           },
           "required": ["type", "id", "file"]
@@ -913,14 +915,20 @@
         },
         {
           "type": "object",
-          "description": "Reads items of a list that Zeno opened. The result has the parts of a `page`, with items as Lua sees them.",
+          "description": "Reads items of a list that Zeno opened. The result has the parts of a `page`, with items as Lua sees them. Takes the parts of an `ask` as they are.",
           "properties": {
             "type": {"const": "read_list"},
             "id": {"$ref": "#/$defs/RequestId"},
             "list": {"description": "The `id` that opened it.", "$ref": "#/$defs/RequestId"},
             "filter": {"type": "string", "description": "What the items must hold."},
+            "find": {"type": "string", "description": "What they must hold as well."},
             "from": {"$ref": "#/$defs/From"},
-            "count": {"type": "integer", "minimum": 1, "maximum": 512}
+            "count": {"type": "integer", "minimum": 1, "maximum": 512},
+            "screen": {
+              "type": "boolean",
+              "description": "`false` for a read that is not for the screen. `list_changed` is about the last one that is."
+            },
+            "reload": {"type": "boolean", "description": "Look at the directory or the file again."}
           },
           "required": ["type", "id", "list", "from", "count"]
         },

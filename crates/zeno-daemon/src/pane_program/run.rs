@@ -13,6 +13,7 @@ use zeno_pane_program::{Driver, Machine};
 use zeno_rows::{JsonMap, Size};
 
 use super::lines::{Line, Lines};
+use super::requests::Requests;
 use super::{Keeper, ProgramCode};
 use crate::clock;
 use crate::pane_view::Sink as _;
@@ -94,6 +95,7 @@ pub(super) struct Run<'a> {
     keeper: &'a Keeper,
     process: Process,
     driver: Driver,
+    requests: Requests,
     size: Option<Size>,
     on_screen: bool,
     messages: Lines,
@@ -123,6 +125,7 @@ impl<'a> Run<'a> {
         keeper: &'a Keeper,
         process: Process,
         driver: Driver,
+        requests: Requests,
         size: Option<Size>,
         on_screen: bool,
     ) -> Run<'a> {
@@ -131,6 +134,7 @@ impl<'a> Run<'a> {
             keeper,
             process,
             driver,
+            requests,
             size,
             on_screen,
             messages: Lines::new(MAX_LINE_BYTES),
@@ -155,6 +159,7 @@ impl<'a> Run<'a> {
         let mut bytes = vec![0; READ_BYTES];
         loop {
             self.hear();
+            self.requests.go_on(&mut self.driver);
             self.draw();
             self.fill();
             if self.is_over() {
@@ -211,10 +216,14 @@ impl<'a> Run<'a> {
             match told {
                 Told::Closing { .. } => {
                     self.is_closed = true;
+                    self.requests.end();
                     self.ends_by = Some(clock::machine_now() + ENDS_WITHIN);
                 }
                 Told::Resized(size) => self.size = Some(size),
-                Told::OnScreen(on_screen) => self.on_screen = on_screen,
+                Told::OnScreen(on_screen) => {
+                    self.on_screen = on_screen;
+                    self.requests.on_screen(on_screen);
+                }
                 _ => {}
             }
             if let Err(wrong) = self.driver.tell(told) {
@@ -315,7 +324,10 @@ impl<'a> Run<'a> {
                 self.complain(format!("A line from the program is longer than {mib} MiB"));
             } else if !bytes.trim_ascii().is_empty() {
                 match self.driver.read(&bytes) {
-                    Ok(_) => self.said = None,
+                    Ok(wants) => {
+                        self.said = None;
+                        self.requests.take(&mut self.driver, wants);
+                    }
                     Err(wrong) => self.complain(wrong),
                 }
                 // Somebody waits for this, and reads the fields as this message leaves them.
@@ -335,7 +347,7 @@ impl<'a> Run<'a> {
         log::warn(
             "plugin.pane_program.wrong",
             fields! {
-                "plugin" => &self.keeper.code.plugin,
+                "plugin" => &self.keeper.code.plugin.name,
                 "type" => &self.keeper.code.program.pane_type,
                 "pane" => &self.keeper.pane,
                 "error" => &wrong,
@@ -367,7 +379,7 @@ impl<'a> Run<'a> {
                 log::info(
                     "plugin.pane_program.unknown_name",
                     fields! {
-                        "plugin" => &self.keeper.code.plugin,
+                        "plugin" => &self.keeper.code.plugin.name,
                         "type" => &self.keeper.code.program.pane_type,
                         "pane" => &self.keeper.pane,
                         "name" => name,
@@ -412,7 +424,7 @@ impl<'a> Run<'a> {
         log::info(
             "plugin.print",
             fields! {
-                "plugin" => &self.keeper.code.plugin,
+                "plugin" => &self.keeper.code.plugin.name,
                 "type" => &self.keeper.code.program.pane_type,
                 "pane" => &self.keeper.pane,
                 "text" => text,

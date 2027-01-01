@@ -47,7 +47,7 @@ fn offered(app: &mut Control) -> proto::PaneQuestion {
     }
 }
 
-fn withdrawn(app: &mut Control, id: u64) {
+pub(crate) fn withdrawn(app: &mut Control, id: u64) {
     match app.next_pane_question(PATIENCE) {
         Some(Message::PaneQuestionWithdrawn(gone)) => assert_eq!(gone.id, id),
         other => panic!("the question was not withdrawn: {other:?}"),

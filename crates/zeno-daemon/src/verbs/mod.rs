@@ -1094,6 +1094,12 @@ impl Verbs {
             );
             return host::Called::refused(Reason::RateLimited);
         }
+        self.bind_opening(plugin.caller(), operation, intent, false).called
+    }
+
+    /// Binds a call. While it makes a pane whose id the caller drew, the newest call to that pane
+    /// waits for it.
+    fn bind_opening(&self, caller: Caller, operation: &str, intent: Intent, hear: bool) -> Calling {
         let shared = self.shared.get().and_then(Weak::upgrade);
         let opens = match (&intent, &shared) {
             (Intent::New { pane: Some(pane), machine, helper_of, typed, .. }, Some(shared)) => {
@@ -1102,16 +1108,16 @@ impl Verbs {
                 let machine =
                     opens_on::machine_for(shared, machine.as_ref(), helper_of.as_ref(), typed);
                 let machine = machine.filter(is_other);
-                self.latest.opens(pane, (plugin.caller(), operation.to_string()), machine);
+                self.latest.opens(pane, (caller.clone(), operation.to_string()), machine);
                 Some((shared, pane.clone()))
             }
             _ => None,
         };
-        let called = self.bind(plugin.caller(), operation, intent, false, None).called;
-        if let (Some((shared, pane)), Some(ending)) = (opens, &called.ending) {
+        let calling = self.bind(caller, operation, intent, hear, None);
+        if let (Some((shared, pane)), Some(ending)) = (opens, &calling.called.ending) {
             calling::opened(shared, &pane, ending);
         }
-        called
+        calling
     }
 
     /// Whether a call makes `pane` that is still under way, or that has just made it on another
@@ -1127,7 +1133,8 @@ impl Verbs {
         operation: &str,
         intent: Intent,
     ) -> Calling {
-        self.bind(Caller::Program { name: program.to_string() }, operation, intent, true, None)
+        let caller = Caller::Program { name: program.to_string() };
+        self.bind_opening(caller, operation, intent, true)
     }
 
     /// [`Self::call_for_program`] for a post, made for the request `cause`. A repeat of one whose

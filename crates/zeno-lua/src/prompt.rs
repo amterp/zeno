@@ -1,6 +1,8 @@
 //! What `ui.pick`, `ui.input` and `ui.confirm` ask the person (`docs/contracts.md`, section 5.9):
 //! the prompt a suspended handler waits on, as the window that started its action shows it.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use mlua::{IntoLua, Lua, Value};
 use zeno_core::overlay::{MAX_LABEL_CHARS, Tone};
 use zeno_core::plugin_prompt::{Confirm, Pick, PickOption, PluginAsks, PluginReply};
@@ -21,7 +23,7 @@ pub const LONGEST_BODY_BYTES: usize = 16 * 1024;
 
 /// The call that asks, which says the fields it takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Asking {
+pub enum Asking {
     Pick,
     Input,
     Confirm,
@@ -54,6 +56,14 @@ impl Asking {
     }
 }
 
+/// The id of a new question, which no other has that this process asks. A window can still show one
+/// from before a restart, so the ids go on from where an earlier process could have got to.
+pub fn next_id(now_ms: u64) -> u64 {
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    LAST.fetch_max(now_ms << 12, Ordering::SeqCst);
+    LAST.fetch_add(1, Ordering::SeqCst) + 1
+}
+
 /// A prompt a handler is suspended on, by the id its answer names.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Prompt {
@@ -72,7 +82,7 @@ pub struct Asks {
 
 /// What a handler is given for the person's answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Accepted {
+pub enum Accepted {
     /// Dismissed, or answered with something that was not asked for.
     Nothing,
     Text(String),
@@ -93,7 +103,7 @@ impl IntoLua for Accepted {
 
 impl Asks {
     /// Reads the table a question was asked with.
-    pub(crate) fn read(asking: Asking, opts: &Json) -> Result<Asks, String> {
+    pub fn read(asking: Asking, opts: &Json) -> Result<Asks, String> {
         let what = asking.call();
         // An empty Lua table reads as an empty list.
         let none = JsonMap::new();
@@ -127,7 +137,7 @@ impl Asks {
 
     /// What the handler is given for the person's `reply`. A dismissal is nothing, and so is an
     /// answer the question did not offer.
-    pub(crate) fn accepts(&self, reply: Option<PluginReply>) -> Accepted {
+    pub fn accepts(&self, reply: Option<PluginReply>) -> Accepted {
         match (&self.kind, reply) {
             (PluginAsks::Pick(pick), Some(PluginReply::Text(picked)))
                 if !pick.multiple && pick.options.iter().any(|option| option.id == picked) =>

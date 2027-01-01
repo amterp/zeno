@@ -9,6 +9,13 @@ mod asking;
 mod driver;
 mod message;
 mod read;
+mod reply;
+mod request;
+#[cfg(test)]
+mod schema;
+mod under_way;
 mod waiting;
 
-pub use driver::{Driver, Limits, Machine, Opening, Program, Wake};
+pub use driver::{Driver, Limits, Machine, Opening, Program, Wake, Wants};
+pub use reply::Reply;
+pub use request::Work;

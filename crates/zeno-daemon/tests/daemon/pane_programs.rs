@@ -7,19 +7,25 @@ use proto::Outcome;
 use proto::input_event::{self, Input as Event};
 use proto::pane_request::Create;
 use proto::session_request::PushedPlugin;
+use proto::workspace_request;
 use serde_json::{Value, json};
 use zeno_core::input::Key;
 use zeno_harness::{Input, write_script};
 
+use crate::core_actions::app;
 use crate::pane_calls::{call, called};
-use crate::pane_types::{restart_type, taken_over_with};
-use crate::plugins::logged_by;
+use crate::pane_questions::{shown, withdrawn};
+use crate::pane_types::{TYPES, restart_type, taken_over_with};
+use crate::persistence::record;
+use crate::plugins::{confirm_prompt, logged_by};
 use crate::pushed_plugins::{file, init_lua, pushed};
 use crate::reopen::close;
 use crate::support::*;
+use crate::workspace;
 
 /// Counts in a field how often Return was pressed, and writes what it hears to `$1/heard`. `x` has
-/// it exit and `s` has it stop reading. The pid of a child that it starts is in `$1/child`.
+/// it exit, `s` has it stop reading and `a` has it write the lines in `$1/say`. The pid of a child
+/// that it starts is in `$1/child`.
 const COUNTER: &str = r#"
 dir=$1
 sleep 600 < /dev/null > /dev/null 2>&1 &
@@ -39,6 +45,7 @@ while IFS= read -r line; do
     *'"name":"press"'*) count=$((count + 1)); show ;;
     *'"name":"crash"'*) echo 'no more fruit' >&2; exit 3 ;;
     *'"name":"stall"'*) sleep 600 ;;
+    *'"name":"say"'*) cat "$dir/say" ;;
     *'"type":"call"'*) show ', "answers": [{"call": '$seq', "result": '$count'}]' ;;
     esac
 done
@@ -47,7 +54,7 @@ done
 const DECLARES: &str = "contract = '0.1'\ncontent = 'rows'\n\
     fields.count = { type = 'int', default = 0 }\n\
     methods.count = { args = { note = { type = 'string', optional = true } } }\n\
-    keys = { enter = 'press', x = 'crash', s = 'stall' }\n";
+    keys = { enter = 'press', x = 'crash', s = 'stall', a = 'say' }\n";
 
 const NAME: &str = "counter";
 
@@ -124,6 +131,44 @@ impl Counter {
         heard.lines().map(|line| serde_json::from_str(line).unwrap()).collect()
     }
 
+    /// Has the program write these messages, all at once.
+    fn say(&mut self, messages: &[Value]) {
+        let lines: Vec<String> = messages.iter().map(|message| format!("{message}\n")).collect();
+        std::fs::write(self.directory.join("say"), lines.concat()).unwrap();
+        self.press(Key::KeyA, "a");
+    }
+
+    /// Waits for a message to the program.
+    fn until_told(&self, what: &str, is_it: impl Fn(&Value) -> bool) -> Value {
+        until_some(what, || self.heard().into_iter().find(|told| is_it(told)))
+    }
+
+    /// The answer to a request.
+    fn answer(&self, id: u64) -> Value {
+        let what = format!("the answer to {id}");
+        self.until_told(&what, |told| told["type"] == "answer" && told["id"] == id)
+    }
+
+    /// What a request that was done gave.
+    fn result(&self, id: u64) -> Value {
+        let mut answer = self.answer(id);
+        assert_eq!(answer["ok"], true, "{answer}");
+        answer["result"].take()
+    }
+
+    /// Output of the command that a request started.
+    fn lines(&self, id: u64, stream: &str) -> Vec<Value> {
+        let of_it = |told: &Value| told["type"] == "lines" && told["id"] == id;
+        let heard = self.heard().into_iter().filter(of_it);
+        let lines = heard.filter(|told| told["stream"] == stream);
+        lines.flat_map(|told| told["lines"].as_array().unwrap().clone()).collect()
+    }
+
+    fn file(&self, name: &str) -> Value {
+        let open = &self.heard()[0];
+        json!({ "daemon": open["machine"]["daemon"], "path": self.directory.join(name) })
+    }
+
     fn until_told_to_close(&self, reason: &str) {
         let is_told = |told: &Value| told["type"] == "close" && told["reason"] == reason;
         until(
@@ -191,12 +236,13 @@ fn a_program_that_stops_reading_is_reported() {
     let daemon = daemon();
     let mut counter = Counter::made(&daemon);
     counter.press(Key::KeyS, "s");
-    let mut client = daemon.api();
-    // Together more than a pipe holds.
+    // Together more than a pipe holds. A connection waits for the end of each of its calls.
     let note = json!({ "note": "fruit".repeat(6_000) });
-    for operation in ["o1", "o2", "o3", "o4", "o5"] {
+    let _clients = ["o1", "o2", "o3", "o4", "o5"].map(|operation| {
+        let mut client = daemon.api();
         client.send(on_pane(call(NAME, "count", &note, operation, 0)));
-    }
+        client
+    });
     counter.until("./counter does not answer. It has read nothing for 5 s");
 }
 
@@ -219,4 +265,167 @@ fn the_daemon_that_takes_over_starts_the_program_again() {
     assert_eq!(opens().next_back().unwrap()["fields"], json!({ "count": 1 }));
     counter.press(Key::Enter, "");
     counter.until("pressed 2");
+}
+
+#[test]
+fn a_program_has_zeno_run_commands_and_read_and_write_files() {
+    let daemon = daemon();
+    let mut counter = Counter::made(&daemon);
+    let note = counter.file("notes/fig");
+    let sh = |script: &str| json!(["/bin/sh", "-c", script]);
+    counter.say(&[
+        json!({ "type": "exec", "id": 1, "argv": sh("cat; pwd; echo no >&2; exit 3"), "stdin": "fig ",
+                "cwd": counter.file("") }),
+        json!({ "type": "write", "id": 2, "file": note, "content": "fig", "create_parents": true }),
+        json!({ "type": "spawn", "id": 3, "argv": sh("echo one; echo two >&2; echo three; exit 4"),
+                "streams": "both" }),
+        json!({ "type": "spawn", "id": 4, "argv": ["/bin/sleep", "600"] }),
+        json!({ "type": "exec", "id": 5, "argv": ["/no/such/program"] }),
+    ]);
+    let ran = counter.answer(1);
+    assert_eq!((&ran["ok"], ran.get("reason")), (&json!(false), None), "{ran}");
+    let (code, stderr) = (&ran["result"]["exit_code"], &ran["result"]["stderr"]);
+    assert_eq!((code, stderr), (&json!(3), &json!("no\n")));
+    let stdout = ran["result"]["stdout"].as_str().unwrap();
+    assert!(stdout.starts_with("fig /") && stdout.trim_end().ends_with("plugin"), "{stdout}");
+    assert_eq!(counter.result(2), json!({ "bytes": 3 }));
+    assert_eq!(counter.answer(3)["result"], json!({ "exit_code": 4 }));
+    assert_eq!(counter.lines(3, "stdout"), [json!("one"), json!("three")]);
+    assert_eq!(counter.lines(3, "stderr"), [json!("two")]);
+    assert_eq!(counter.answer(5)["ok"], false);
+
+    counter.say(&[
+        json!({ "type": "cancel", "id": 4 }),
+        json!({ "type": "read", "id": 6, "file": note }),
+        json!({ "type": "stat", "id": 7, "file": note }),
+        json!({ "type": "stat", "id": 8, "file": counter.file("notes/pear") }),
+        json!({ "type": "read", "id": 9, "file": counter.file("notes/pear") }),
+    ]);
+    assert_eq!(counter.answer(4)["reason"], "cancelled");
+    assert_eq!(counter.result(6), json!({ "bytes": 3, "content": "fig" }));
+    let stat = counter.result(7);
+    assert_eq!((&stat["kind"], &stat["size_bytes"]), (&json!("file"), &json!(3)));
+    assert_eq!(counter.result(8), json!({ "exists": false }));
+    assert_eq!(counter.answer(9)["reason"], "not_found");
+}
+
+/// The program here reads nothing while it starts a command that prints far more than a pipe holds.
+#[test]
+fn a_command_waits_for_a_program_that_does_not_read_its_output() {
+    const LINES: u64 = 200_000;
+    let daemon = daemon();
+    let mut counter = Counter::made(&daemon);
+    let done = counter.directory.join("done");
+    let script = format!("seq {LINES}; echo > '{}'; sleep 600", done.display());
+    counter.say(&[json!({ "type": "spawn", "id": 1, "argv": ["/bin/sh", "-c", script] })]);
+    counter.until_told("the first lines", |told| told["type"] == "lines");
+    until("the command to end", || done.exists(), ());
+    let lines = || counter.lines(1, "stdout");
+    until("every line", || lines().len() as u64 == LINES, ());
+    let expected = (1..=LINES).map(|line| json!(line.to_string()));
+    assert!(lines().into_iter().eq(expected), "the lines are in their order");
+}
+
+#[test]
+fn a_program_reads_a_list_that_zeno_keeps() {
+    let daemon = daemon();
+    let mut counter = Counter::made(&daemon);
+    // Zeno looks at a file again only while a window shows the pane.
+    let _app = app(&daemon, true);
+    let log = counter.directory.join("log");
+    std::fs::write(&log, "fig\npear\n").unwrap();
+    let reads = |id: u64| json!({ "type": "read_list", "id": id, "list": 1, "from": { "index": 0 }, "count": 9 });
+    let finds = |id: u64| {
+        let mut finds = reads(id);
+        (finds["filter"], finds["screen"]) = (json!("PE"), json!(false));
+        finds
+    };
+    counter.say(&[
+        json!({ "type": "open_lines", "id": 1, "file": counter.file("log"), "follow": true }),
+        reads(2),
+        finds(5),
+    ]);
+    counter.result(1);
+    let page = counter.result(2);
+    assert_eq!(
+        (&page["total"], &page["matching"], &page["from"]),
+        (&json!(2), &json!(2), &json!(0))
+    );
+    assert!(page["items"][1].to_string().contains("pear"), "{page}");
+
+    let found = counter.result(5);
+    assert_eq!((&found["total"], &found["matching"]), (&json!(2), &json!(1)));
+
+    let is_change = |told: &Value| told["type"] == "list_changed";
+    assert!(!counter.heard().iter().any(is_change), "nothing has changed yet");
+    std::fs::write(&log, "fig\npear\nplum\n").unwrap();
+    assert_eq!(counter.until_told("the list to change", is_change)["id"], 1);
+    counter.say(&[reads(3)]);
+    assert_eq!(counter.result(3)["total"], 3);
+    counter.say(&[json!({ "type": "cancel", "id": 1 }), reads(4)]);
+    assert_eq!(counter.answer(4)["reason"], "invalid");
+}
+
+#[test]
+fn a_program_asks_the_person_about_what_they_did() {
+    let daemon = daemon();
+    let mut counter = Counter::made(&daemon);
+    let mut app = app(&daemon, true);
+    counter.press(Key::Enter, "");
+    counter.until("pressed 1");
+    let key = counter.until_told("the key", |told| told["type"] == "key")["seq"].clone();
+    counter.say(&[
+        json!({ "type": "confirm", "id": 1, "title": "Eat?", "during": key }),
+        json!({ "type": "confirm", "id": 2, "title": "Eat?", "during": 1 }),
+    ]);
+    let refused = counter.answer(2);
+    assert_eq!(refused["reason"], "invalid", "{refused}");
+    let question = shown(&mut app);
+    assert_eq!((question.title.as_str(), question.plugin.as_str()), ("Eat?", "user"));
+    expect(&mut app, confirm_prompt(question.id, ""), Outcome::Done);
+    assert_eq!(counter.result(1), json!({ "confirmed": true }));
+
+    counter.say(&[json!({ "type": "input", "id": 3, "during": key, "title": "Which?" })]);
+    let question = shown(&mut app);
+    counter.say(&[json!({ "type": "cancel", "id": 3 })]);
+    withdrawn(&mut app, question.id);
+    counter.say(&[json!({ "type": "input", "id": 4, "during": key, "title": "Which?" })]);
+    let question = shown(&mut app);
+    close(&mut counter.control, NAME);
+    withdrawn(&mut app, question.id);
+}
+
+#[test]
+fn a_program_opens_a_pane_beside_its_own_calls_it_and_closes() {
+    let daemon = daemon_with(&[TYPES]);
+    let mut counter = Counter::made(&daemon);
+    workspace::configure(&mut counter.control);
+    let put = workspace_request::PutWindow { window: Some(workspace::window("window-1", &["t1"])) };
+    let put = workspace::asking(workspace_request::Ask::PutWindow(put));
+    expect(&mut counter.control, put, Outcome::Done);
+
+    counter.say(&[
+        json!({ "type": "open_pane", "id": 1, "pane_type": "test.counter", "split": "down" }),
+        json!({ "type": "open_pane", "id": 2, "pane_type": "no.such" }),
+    ]);
+    let opened = counter.result(1)["pane"].as_str().unwrap().to_string();
+    let shown = snapshot(&mut counter.control);
+    let opens = record(&shown, &opened).r#type.as_ref().map(|opens| opens.name.as_str());
+    assert_eq!(opens, Some("test.counter"));
+    assert_eq!(counter.answer(2)["ok"], false);
+
+    let calls = |id: u64, method: &str| json!({ "type": "call", "id": id, "pane": opened, "method": method, "args": { "by": 3 } });
+    let mut follows = calls(5, "add");
+    follows["latest"] = json!(true);
+    counter.say(&[calls(3, "add"), calls(4, "fly")]);
+    assert_eq!(counter.result(3), json!({ "result": 3 }));
+    assert_eq!(counter.answer(4)["reason"], "no_method");
+    counter.say(&[follows]);
+    assert_eq!(counter.result(5), json!({}));
+
+    counter.say(&[json!({ "type": "close" })]);
+    counter.until_told_to_close("closed");
+    let is_gone =
+        |control: &mut Control| !snapshot(control).panes.iter().any(|pane| pane.pane == NAME);
+    until("the pane to close", || is_gone(&mut counter.control), ());
 }
