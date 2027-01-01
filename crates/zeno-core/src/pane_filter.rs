@@ -173,7 +173,7 @@ impl PaneTest {
                 .is_none_or(|asked| subject.state().is_some_and(|held| asked.contains(&held)))
             && self.directory.as_deref().is_none_or(|asked| {
                 let asked = subject.home().map_or(asked.into(), |home| from_home(asked, home));
-                subject.directory().is_some_and(|held| is_under(held, &asked))
+                subject.directory().is_some_and(|held| !held.is_empty() && is_under(held, &asked))
             })
             && self.owned.is_none_or(|asked| subject.owned() == asked)
             && self.daemon.as_deref().is_none_or(|name| match name {
