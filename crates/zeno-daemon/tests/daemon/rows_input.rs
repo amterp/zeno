@@ -339,6 +339,7 @@ fn a_type_that_has_too_much_to_do_says_so_and_takes_nothing_until_it_is_done() {
     for _ in 0..1100 {
         list.press(Key::KeyJ, "j");
     }
+    list.until_read();
     list.until("This pane is behind.");
     let refused = list.send("", &["j"], false, Outcome::Refused);
     assert!(refused.contains("is behind"), "{refused}");
