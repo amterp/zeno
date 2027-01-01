@@ -1,8 +1,9 @@
 //! `zeno pane new --type` with no machine named: the window asks a daemon where the type opens.
 
 use zeno::proto::{SplitPane, request, response};
-use zeno_harness::requests::snapshot;
-use zeno_harness::{Daemon, until_some};
+use zeno_daemon_proto::{self as daemon_proto, session_request};
+use zeno_harness::requests::{expect, session, snapshot};
+use zeno_harness::{Daemon, until, until_some};
 
 use super::ssh_latency::Machines;
 use super::surface_input::answer;
@@ -53,8 +54,38 @@ fn a_new_pane_goes_to_the_machine_its_type_or_its_file_names() {
     let named = SplitPane { new_pane_daemon_id: "devenv".into(), ..split("p1", "user.home", None) };
     assert!(holds(machines.far(), &made(&named)), "the machine that was named");
 
-    let gone = split("p1", "user.viewer", Some(("no-such-daemon", "desk")));
-    let refused = answer(request::Payload::SplitPane(gone)).payload;
-    let Some(response::Payload::Failure(refused)) = refused else { panic!("{refused:?}") };
-    assert!(refused.reason.contains("opens on desk"), "{}", refused.reason);
+    for (machine, called) in [("desk", "desk"), ("", "no-such-daemon")] {
+        let gone = split("p1", "user.viewer", Some(("no-such-daemon", machine)));
+        let refused = answer(request::Payload::SplitPane(gone)).payload;
+        let Some(response::Payload::Failure(refused)) = refused else { panic!("{refused:?}") };
+        assert!(refused.reason.contains(&format!("opens on {called},")), "{}", refused.reason);
+    }
+}
+
+/// Only the workstation's daemon is linked to every machine, and an SSH machine can hold an older
+/// Zeno that knows no types.
+#[test]
+fn the_workstation_says_where_a_type_opens_for_a_pane_on_an_ssh_machine_too() {
+    let _turn = zeno::testing::fresh_session();
+    let machines = Machines::start("");
+    machines.add_type("home", HOME);
+    let home = made(&split("p1", "user.home", None));
+    assert!(holds(machines.laptop(), &home));
+
+    let mut far = machines.far().connect();
+    let none = session_request::SetPlugins::default();
+    let none = session(session_request::Request::SetPlugins(none));
+    expect(&mut far, none, daemon_proto::Outcome::Done);
+    let asked = daemon_proto::TypeOpensOn { r#type: "user.home".into(), ..Default::default() };
+    let asked = session(session_request::Request::TypeOpensOn(asked));
+    let mut knows_it = || match far.ask(asked.clone()).answer.detail {
+        Some(daemon_proto::answer::Detail::OpensOn(opens_on)) => !opens_on.daemon.is_empty(),
+        _ => false,
+    };
+    until("the SSH machine to forget the type", || !knows_it(), ());
+
+    let asked = request::Payload::SplitPane(split("p1devenv00", "user.home", None));
+    let answered = answer(asked).payload;
+    let Some(response::Payload::Made(home)) = answered else { panic!("{answered:?}") };
+    assert!(holds(machines.laptop(), &home.pane_id));
 }
