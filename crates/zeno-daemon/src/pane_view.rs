@@ -1584,6 +1584,36 @@ mod key_tests {
     }
 
     #[test]
+    fn a_shell_whose_type_is_behind_says_so_and_takes_nothing_until_half_is_done() {
+        let shell = Shell::new(16);
+        shell.start(false).unwrap();
+        shell.told();
+        let drop_one = || shell.view.drop_files(vec![FileRef::default()], None);
+        for _ in 1..rows_input::MOST {
+            shell.press("cmd+j").unwrap();
+        }
+        drop_one().unwrap();
+        assert_eq!(shell.press("cmd+j"), Err(Dropped::Behind));
+        let why = drop_one().unwrap_err();
+        assert!(why.contains("behind"), "{why}");
+        let behind = "The type of this pane is behind. Its keys and the files you drop are ignored \
+                      until it catches up.";
+        assert_eq!(shell.says(), Some((behind.to_string(), false)));
+
+        let mut waits = shell.told();
+        assert_eq!(waits.len(), rows_input::MOST);
+        waits.truncate(rows_input::MOST / 2 + 1);
+        assert_eq!(shell.press("cmd+j"), Err(Dropped::Behind));
+        waits.truncate(rows_input::MOST / 2);
+        let last = shell.reports.try_iter().last().map(|last| last.what);
+        assert!(matches!(last, Some(Reported::TypeCaughtUp)), "{last:?}");
+        shell.view.caught_up();
+        assert_eq!(shell.says(), None);
+        shell.press("cmd+k").unwrap();
+        assert_eq!(shell.keys(), ["cmd+k"]);
+    }
+
+    #[test]
     fn keys_wait_behind_those_of_the_daemon_handing_over() {
         let shell = Shell::new(16);
         shell.view.wait_for_predecessor();

@@ -91,7 +91,7 @@ fn counter(says: &str) -> String {
     )
 }
 
-fn until_called(pane: &mut Listening, title: &str) {
+pub(crate) fn until_called(pane: &mut Listening, title: &str) {
     let called = || record(&snapshot(&mut pane.control), "keys").type_title == title;
     until(&format!("the pane to be called {title}"), called, ());
 }
@@ -122,6 +122,33 @@ fn a_close_that_replaced_code_asked_for_by_the_id_of_its_pane_is_refused() {
     let is_renamed =
         || record(&snapshot(&mut pane.control), "keys").name.as_deref() == Some("later");
     until("the pane to have its new name", is_renamed, ());
+}
+
+/// What the header of a shell says while its type has too much to do.
+pub(crate) const BEHIND: &str = "The type of this pane is behind. Its keys and the files you drop \
+                                 are ignored until it catches up.";
+
+#[test]
+fn a_shell_says_when_the_lua_of_its_type_cannot_follow_a_held_key() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    let slow = "return { content = 'shell',
+       keys = {
+         ['cmd+j'] = function() for _ = 1, 200000 do end end,
+         ['cmd+k'] = function(view) view.scratch.title = 'again' end,
+       },
+       title = function(view) return view.scratch.title or 'slow' end }";
+    pushed(&mut control, with_types(&[("slow", slow)]), &Value::Null);
+    make_of_type(&mut control, "first", "user.slow");
+    let mut pane = Listening::of_type(&daemon, "user.slow", &serde_json::json!({}));
+    until_called(&mut pane, "slow");
+    for _ in 0..3_000 {
+        pane.take("cmd+j");
+    }
+    pane.until_says(BEHIND, false);
+    until_says(&mut pane.control, None);
+    pane.take("cmd+k");
+    until_called(&mut pane, "again");
 }
 
 #[test]
