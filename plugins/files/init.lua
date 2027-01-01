@@ -1,11 +1,9 @@
 zeno.action("open", { title = "Open File Browser", pane = "optional" }, function(ctx)
   local pane = ctx.pane or ctx.caller_pane
-  local directory = pane and pane.directory or ""
-  if directory == "" then directory = "~" end
   local made = zeno.pane.new{
     operation = "open:" .. zeno.now_ms(),
     type = ".browser",
-    args = { root = zeno.fs.file(directory) },
+    args = { root = zeno.fs.file(pane and pane.directory or "~") },
     beside = pane,
     split = pane and "right",
     await = true,

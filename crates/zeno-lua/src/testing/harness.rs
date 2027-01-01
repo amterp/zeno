@@ -590,7 +590,9 @@ impl Harness {
             if pane.machine.is_empty() {
                 pane.machine.clone_from(&recorded.world.machine.daemon);
             }
-            if !given.contains_key("directory") {
+            let projected = pane.project().map_err(|error| format!("t.pane: {error}"))?;
+            let is_shell = projected.record.content() == zeno_api::PaneContent::Shell;
+            if is_shell && !given.contains_key("directory") {
                 pane.directory = format!("{}/project", recorded.world.machine.home);
             }
             let taken = recorded

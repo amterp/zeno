@@ -274,6 +274,26 @@ fn a_reopen_names_the_closed_pane_as_it_was_given_and_takes_no_guard() {
 }
 
 #[test]
+fn a_closed_pane_with_no_directory_has_none_in_lua() {
+    let mut bench = Bench::running(
+        "zeno.on('resync', function()
+           for _, row in ipairs(zeno.pane.reopenable()) do print(row.pane, row.directory) end
+         end)",
+    );
+    let shell = bench.pane_like(Pane {
+        callsign: "shell".into(),
+        directory: "/work".into(),
+        ..Pane::default()
+    });
+    let page = bench.pane_like(Pane { callsign: "page".into(), ..Pane::default() });
+    bench.close(&page);
+    bench.advance(Duration::from_secs(1));
+    bench.close(&shell);
+    bench.tell(Kind::Resync);
+    assert_eq!(bench.printed(), ["id-shell\t/work", "id-page\tnil"]);
+}
+
+#[test]
 fn closed_panes_read_newest_first_and_a_reopen_goes_to_the_daemon_one_names() {
     let mut bench = Bench::running(
         "zeno.on('resync', function()

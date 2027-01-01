@@ -486,12 +486,10 @@ title in the omni bar (⌘P), and can be given a key in `config.toml`:
 -- init.lua
 zeno.action("browse", { title = "Browse Files", pane = "optional" }, function(ctx)
   local pane = ctx.pane or ctx.caller_pane
-  local directory = pane and pane.directory or ""
-  if directory == "" then directory = "~" end
   local made = zeno.pane.new{
     operation = "browse:" .. zeno.now_ms(),
     type = ".browser",
-    args = { root = zeno.fs.file(directory) },
+    args = { root = zeno.fs.file(pane and pane.directory or "~") },
     beside = pane,
     split = pane and "right",
     await = true,

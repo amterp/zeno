@@ -6,9 +6,7 @@ local function path_at_add(ctx, path)
   elseif path:sub(1, 1) ~= "/" then
     local caller = ctx.caller_pane or ctx.pane
     local pane = caller and zeno.pane(caller)
-    local cwd = ctx.cwd
-    if not cwd or cwd == "" then cwd = pane and pane.directory end
-    if not cwd or cwd == "" then cwd = home end
+    local cwd = ctx.cwd ~= "" and ctx.cwd or pane and pane.directory or home
     path = cwd .. "/" .. path
   end
   if path:sub(1, 1) ~= "/" then return nil end

@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 use std::sync::{Arc, LazyLock};
 
 use crate::host::{Json, Kind, Observation, Pane, Subject};
+use crate::records::drop_empty_directory;
 use zeno_api as api;
 
 static EMPTY_FACTS: LazyLock<Json> =
@@ -54,8 +55,7 @@ pub fn closed(
     reason: Option<&str>,
     by: Option<&str>,
 ) -> Observation {
-    let mut last = api::json::message_json("zeno.api.Pane", pane);
-    last["owned"] = owned.into();
+    let last = pane_json(pane, owned);
     let mut observation = about(Kind::PaneClosed, pane, owned, at_ms).with("last", last);
     if let Some(reason) = reason {
         observation = observation.with("reason", reason);
@@ -64,6 +64,15 @@ pub fn closed(
         observation = observation.with("by", by);
     }
     observation
+}
+
+/// A pane's record as Lua reads it.
+fn pane_json(pane: &api::Pane, owned: bool) -> Json {
+    let mut record = api::json::message_json("zeno.api.Pane", pane);
+    let fields = record.as_object_mut().expect("a pane is a JSON object");
+    fields.insert("owned".into(), owned.into());
+    drop_empty_directory(fields);
+    record
 }
 
 fn fields_changed<'a>(before: &'a Json, after: &'a Json) -> BTreeSet<&'a str> {
@@ -75,8 +84,7 @@ fn fields_changed<'a>(before: &'a Json, after: &'a Json) -> BTreeSet<&'a str> {
 }
 
 pub fn changed(before: &api::Pane, after: &api::Pane, owned: bool, at_ms: u64) -> Vec<Observation> {
-    let old = api::json::message_json("zeno.api.Pane", before);
-    let now = api::json::message_json("zeno.api.Pane", after);
+    let (old, now) = (pane_json(before, owned), pane_json(after, owned));
     let mut fields = fields_changed(&old, &now);
     fields.remove("title");
     fields.remove("type_title");

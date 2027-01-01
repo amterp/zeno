@@ -1,7 +1,7 @@
 use serde::Serialize;
 use zeno_api as api;
 
-use crate::host::Json;
+use crate::host::{Json, JsonMap};
 use crate::workspace::PaneFloat;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -25,6 +25,7 @@ impl Pane {
         let mut value = api::json::message_json("zeno.api.Pane", &self.record);
         let fields = value.as_object_mut().expect("a pane is a JSON object");
         fields.insert("owned".into(), self.owned.into());
+        drop_empty_directory(fields);
         if let Some(api::pane::Body::Canvas(canvas)) = &self.record.body
             && *canvas == api::Canvas::default()
         {
@@ -40,6 +41,14 @@ impl Pane {
     }
 }
 
+/// Takes an empty `directory` out of a pane's `fields`, so that Lua reads nil for a pane that has
+/// none. The API says an empty string, which is true in Lua: `pane.directory or "~"` would keep it.
+pub(crate) fn drop_empty_directory(fields: &mut JsonMap) {
+    if fields.get("directory").and_then(Json::as_str) == Some("") {
+        fields.remove("directory");
+    }
+}
+
 /// A closed pane that can still be reopened.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ClosedPane {
@@ -50,7 +59,9 @@ pub struct ClosedPane {
 impl ClosedPane {
     pub(crate) fn json(&self) -> Json {
         let mut value = api::json::message_json("zeno.api.ReopenablePane", &self.record);
-        value["owned"] = self.owned.into();
+        let fields = value.as_object_mut().expect("a closed pane is a JSON object");
+        fields.insert("owned".into(), self.owned.into());
+        drop_empty_directory(fields);
         value
     }
 }

@@ -194,7 +194,7 @@ const FUNCTIONS: &[Item] = items![
 const TEST_FUNCTIONS: &[Item] = items![
     V01 "t.case" "(name, fn)" "One test. It fails if `fn` raises.";
     V01 "t.eq" "(got, want, [what])" "Fails unless the two are equal, tables compared by content.";
-    V01 "t.pane" "{...}" "Opens a pane and returns it. Any field a plugin reads on a pane can be given; `id` and `callsign` are made up when left out. `t.pane{ machine = \"devenv\", owned = false }` is a pane on another machine, and `directory = \"\"` is that of a pane with no shell. Giving a closed pane's `id` reopens it.";
+    V01 "t.pane" "{...}" "Opens a pane and returns it. Any field a plugin reads on a pane can be given; `id` and `callsign` are made up when left out. `t.pane{ machine = \"devenv\", owned = false }` is a pane on another machine, and `directory = \"\"` is a shell whose directory is not known, which reads as nil. Left out, a shell is in `~/project` and any other pane has none. Giving a closed pane's `id` reopens it.";
     V10 "t.forwards" "([forwards])" "Set the SSH forwards `zeno.forward.list` finds, in place of those it held. Each is a row as that read gives it, such as `{ machine = \"devenv\", listen = \"127.0.0.1:3000\", to = \"127.0.0.1:3000\" }`, with an `id` made up and `active` true when left out. Called with nothing, the daemon is an SSH machine's, where the read returns `unsupported`.";
     V10 "t.group_log" "(group, { entries, [held_after], [deleted] })" "Set the log `zeno.msg.history` finds for a group, in place of what it held. Each of `entries` is an entry as the API gives it, such as `{ number = 4, post = { author = \"otter\", body = \"Done\" } }`, oldest first. An entry with no `number` follows the one before it. `t.post` adds its post to the log.";
     V10 "t.pane_text" "(pane, { rows, [oldest_row], [turn_row], [turn_moved], [alternate] })" "Set what `zeno.pane.read` finds in a pane, in place of what it held. `rows` is a list of strings, oldest first, numbered from `oldest_row`, which defaults to 0. `turn_row` is where the agent's last turn began; without it a read of the turn returns `cannot`. `alternate` is what `find` reports.";
@@ -897,6 +897,10 @@ fn schema_record(out: &mut String, seen: &mut BTreeSet<String>, descriptor: &Mes
         let list = if field.is_list() { "list of " } else { "" };
         let path = format!("{record}.{}", field.name());
         let since = schema_since(&path);
+        let kind = match path.as_str() {
+            "Pane.directory" | "ReopenablePane.directory" => "string, nil when it has none".into(),
+            _ => kind,
+        };
         writeln!(out, "| `{}` | {list}{kind} | {since} |", field.name()).unwrap();
     }
     for oneof in descriptor.oneofs().filter(|oneof| !oneof.is_synthetic()) {
