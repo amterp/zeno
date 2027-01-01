@@ -234,10 +234,11 @@ impl ListSource for FixtureList {
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::mpsc::channel;
 
     use super::*;
     use crate::crew::StateId;
-    use crate::host::Host;
+    use crate::host::{FilesCopied, Host};
 
     struct Opened {
         list: Arc<dyn ListSource>,
@@ -267,6 +268,14 @@ mod tests {
         fn texts(&self) -> Vec<String> {
             let page = &self.list.shown().page;
             page.items.iter().map(text_of).collect()
+        }
+
+        /// How many items there are for a page beside the screen.
+        fn total_beside(&self) -> usize {
+            let (pages, page) = channel();
+            let done = Box::new(move |page| pages.send(page).unwrap());
+            let _ticket = self.list.page(asked("", From::Index(0)), done);
+            page.recv().unwrap().unwrap().total
         }
 
         fn wakes(&self) -> usize {
@@ -367,6 +376,54 @@ mod tests {
         assert_eq!(near.texts(), ["one", "two"]);
         assert!(near.wakes() > 0);
         assert_eq!((far.texts(), far.wakes()), (vec!["one".into()], 0));
+    }
+
+    #[test]
+    fn a_page_beside_the_screen_is_of_what_is_there_now() {
+        let host = RecordingHost::new();
+        let [here, there] = ["", "far"].map(|daemon| file(daemon, "/a.log"));
+        for log in [&here, &there] {
+            put(&host, log, "one\n");
+        }
+        let far = open(&host, &there, FileList::Lines { follow: true });
+        let still = open(&host, &here, FileList::Lines { follow: false });
+        for log in [&here, &there] {
+            put(&host, log, "one\ntwo\n");
+        }
+        assert_eq!((far.total_beside(), still.total_beside()), (2, 1));
+    }
+
+    #[test]
+    fn a_file_that_comes_back_with_other_lines_is_told_from_the_same_one() {
+        let host = RecordingHost::new();
+        let log = file("", "/a.log");
+        put(&host, &log, "one\n");
+        let lines = open(&host, &log, FileList::Lines { follow: true });
+        let first = lines.list.shown().generation;
+        for (content, is_same) in [("one\ntwo\n", true), ("other\n", false)] {
+            host.fixture_file("/a.log", None).unwrap();
+            assert!(matches!(lines.list.shown().state, State::Failed(_)));
+            put(&host, &log, content);
+            assert_eq!(lines.list.shown().generation == first, is_same, "{content}");
+        }
+    }
+
+    #[test]
+    fn a_directory_shows_an_empty_folder_that_was_copied_into_it() {
+        let host = RecordingHost::new();
+        for path in ["/from/folder/a.txt", "/once/b.txt", "/twice/c.txt"] {
+            put(&host, &file("", path), "text");
+        }
+        let copy = |from: &str, into: &str| {
+            let done = Box::new(|copied: FilesCopied| assert_eq!(copied.failure, None));
+            host.copy_files(StateId::for_test(1), vec![file("", from)], file("", into), done);
+        };
+        copy("/from/folder", "/once");
+        // Only a folder that was copied is there without a file in it.
+        host.fixture_file("/once/folder/a.txt", None).unwrap();
+        let twice = open(&host, &file("", "/twice"), FileList::Entries);
+        copy("/once/folder", "/twice");
+        assert_eq!(twice.texts(), ["folder", "c.txt"]);
     }
 
     #[test]
