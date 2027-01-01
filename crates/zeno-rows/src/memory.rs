@@ -6,10 +6,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde_json::Value as Json;
 use zeno_core::diagnostics::poison;
-use zeno_core::file_ref::FileRef;
 
 use crate::JsonMap;
-use crate::row::{Row, Span};
+use crate::row::{Row, file_bytes};
 use crate::source::{Asked, Item, Key, ListSource, Made, Page, Paged, Shown, State, Ticket};
 
 /// How a type describes the items it will give.
@@ -40,6 +39,8 @@ impl Default for Room {
     }
 }
 
+const MIB: usize = 1024 * 1024;
+
 impl Room {
     pub const DEFAULT_BYTES: usize = 64 * 1024 * 1024;
 
@@ -50,7 +51,6 @@ impl Room {
     /// Has a list that held `was_bytes` hold `bytes`, or refuses to when that is more than there
     /// is room for and more than it held.
     fn change(&self, was_bytes: usize, bytes: usize) -> Result<(), String> {
-        const MIB: usize = 1024 * 1024;
         let Counted { limit_bytes, used_bytes } = &*self.0;
         let after = |used: usize| used.saturating_sub(was_bytes).saturating_add(bytes);
         let fits = |used| bytes <= was_bytes || after(used) <= *limit_bytes;
@@ -154,6 +154,20 @@ impl MemoryList {
         self.held().page(&self.of, asked)
     }
 
+    /// How much there is once `value` is added to `given_bytes` that one call gives. Err when that is
+    /// more than all lists of the pane may hold, so that whoever reads the items can stop.
+    pub fn given_bytes(&self, given_bytes: usize, value: &JsonMap) -> Result<usize, String> {
+        let limit_bytes = self.room.0.limit_bytes;
+        let given_bytes = given_bytes + size_of::<Item>() + fields_bytes(value);
+        if given_bytes <= limit_bytes {
+            return Ok(given_bytes);
+        }
+        Err(format!(
+            "these items take more than the {} MiB that `pane_lists_mib` under `[plugins]` allows",
+            limit_bytes / MIB
+        ))
+    }
+
     /// Whether its items are numbered as they arrive, for want of a part that is their key.
     pub fn numbers_items(&self) -> bool {
         self.of.key.is_none()
@@ -207,7 +221,7 @@ impl MemoryList {
     /// The item with this key, whether or not a filter hides it.
     pub fn get(&self, key: &Key) -> Option<Item> {
         let items = Arc::clone(&self.held().items);
-        items.list.iter().find(|item| item.key() == *key).cloned()
+        items.position(key).map(|position| items.list[position].clone())
     }
 
     /// Changes how many items the list keeps.
@@ -287,6 +301,18 @@ impl ListOf {
 }
 
 impl Items {
+    fn position(&self, key: &Key) -> Option<usize> {
+        if self.keys.is_empty() {
+            // Numbered in turn, so each is as far from the first as its number.
+            let (Key::Number(number), Key::Number(first)) = (key, self.list.front()?.key()) else {
+                return None;
+            };
+            let position = usize::try_from(number.checked_sub(first)?).ok()?;
+            return (position < self.list.len()).then_some(position);
+        }
+        self.list.iter().position(|item| item.is(key))
+    }
+
     /// How many of the oldest go when `new` ones come, and how much memory the rest take.
     fn after(&self, max_items: Option<usize>, new: &[Item]) -> (usize, usize) {
         let count = self.list.len() + new.len();
@@ -339,31 +365,18 @@ fn item_bytes(item: &Item) -> usize {
         Item::Given { value, .. } => fields_bytes(value),
         Item::Made(made) => {
             let Made { key, row, text, value } = &**made;
-            let Row { spans, left, right, cut: _, file, link } = row;
-            let leads_to = |file: &Option<FileRef>, link: &Option<String>| {
-                file.as_ref().map_or(0, file_bytes) + link.as_ref().map_or(0, String::len)
-            };
             let key = match key {
                 Key::File(file) => file_bytes(file),
                 Key::Text(text) => text.len(),
                 Key::Number(_) => 0,
             };
-            let spans =
-                spans.iter().chain(left).chain(right).map(|Span { text, file, link, .. }| {
-                    size_of::<Span>() + text.len() + leads_to(file, link)
-                });
-            let row = spans.sum::<usize>() + leads_to(file, link);
             let value = value.as_deref().map_or(0, fields_bytes);
             let text = text.as_ref().map_or(0, String::len);
-            size_of::<Made>() + key + row + text + value
+            size_of::<Made>() - size_of::<Row>() + key + row.size_bytes() + text + value
         }
         Item::Entry { .. } | Item::Line { .. } => 0,
     };
     size_of::<Item>() + holds
-}
-
-fn file_bytes(FileRef { daemon, machine, path, .. }: &FileRef) -> usize {
-    daemon.len() + machine.len() + path.len()
 }
 
 fn fields_bytes(fields: &JsonMap) -> usize {
@@ -406,9 +419,7 @@ impl Held {
 }
 
 fn page(items: &Items, found: Option<&[usize]>, asked: &Asked) -> Page {
-    let place = |key: &Key| {
-        items.list.iter().position(|item| item.key() == *key).map(|position| (position, true))
-    };
+    let place = |key: &Key| items.position(key).map(|position| (position, true));
     Page::of(items.list.len(), found, asked, place, |position| items.list[position].clone())
 }
 
@@ -448,8 +459,10 @@ impl ListSource for MemoryList {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
+    use zeno_core::file_ref::FileRef;
 
     use super::*;
+    use crate::row::Span;
     use crate::source::{At, From};
 
     fn values(values: Json) -> Vec<JsonMap> {

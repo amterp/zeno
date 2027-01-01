@@ -29,6 +29,28 @@ pub struct Span {
     pub link: Option<String>,
 }
 
+impl Span {
+    /// Other text that looks like this one and stands for the same.
+    pub(crate) fn with_text(&self, text: String) -> Span {
+        Span { text, style: self.style, file: self.file.clone(), link: self.link.clone() }
+    }
+
+    /// About how much memory it takes.
+    pub fn size_bytes(&self) -> usize {
+        size_of::<Span>()
+            + self.text.len()
+            + stands_for_bytes(self.file.as_ref(), self.link.as_ref())
+    }
+}
+
+fn stands_for_bytes(file: Option<&FileRef>, link: Option<&String>) -> usize {
+    file.map_or(0, file_bytes) + link.map_or(0, String::len)
+}
+
+pub(crate) fn file_bytes(FileRef { daemon, machine, path, .. }: &FileRef) -> usize {
+    daemon.len() + machine.len() + path.len()
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Style {
     /// None is the theme's own.
@@ -106,6 +128,14 @@ impl fmt::Display for Color {
 }
 
 impl Row {
+    /// About how much memory it takes.
+    pub fn size_bytes(&self) -> usize {
+        let spans = self.spans.iter().chain(&self.left).chain(&self.right).map(Span::size_bytes);
+        size_of::<Row>()
+            + spans.sum::<usize>()
+            + stands_for_bytes(self.file.as_ref(), self.link.as_ref())
+    }
+
     pub fn plain(text: impl Into<String>) -> Row {
         Row { spans: vec![Span::plain(text)], ..Row::default() }
     }

@@ -949,6 +949,9 @@ built-in plugins alone, and a pane whose type is not among them says the same.
 | `[plugins] pane_fields_kib` | 64, for each pane |
 | `[plugins] max_typed_panes` | 100 on a machine, counting those whose type has code |
 
+What `draw` returns, and the rows on screen, may take 16 MiB each in Rust, which no setting changes. One Lua
+table given a thousand times over would otherwise be copied a thousand times.
+
 **The run log** gets an event when a type opens, fails, restarts or is stopped, and one for any key that
 takes over 50 ms, with the time of each step. It never holds a key, a row or a field's value. Usage
 records count opens by built-in type, and all others together, since a person names their own.

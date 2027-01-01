@@ -236,6 +236,17 @@ impl Item {
         }
     }
 
+    /// Whether this is the item with `key`. It costs less than taking the item's own.
+    pub fn is(&self, key: &Key) -> bool {
+        match (self, key) {
+            (Item::Entry { file, .. }, Key::File(key)) => file == key,
+            (Item::Line { number, .. }, Key::Number(key)) => number == key,
+            (Item::Given { key: own, .. }, key) => own == key,
+            (Item::Made(made), key) => made.key == *key,
+            (Item::Entry { .. } | Item::Line { .. }, _) => false,
+        }
+    }
+
     /// The row that came with the item.
     pub fn made_row(&self) -> Option<&Row> {
         match self {

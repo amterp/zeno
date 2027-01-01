@@ -51,7 +51,7 @@ impl Source {
     fn get(&self, key: &Key) -> Option<Item> {
         match &self.given {
             Some(given) => given.get(key),
-            None => self.list.shown().page.items.iter().find(|item| item.key() == *key).cloned(),
+            None => self.list.shown().page.items.iter().find(|item| item.is(key)).cloned(),
         }
     }
 }
@@ -161,13 +161,15 @@ fn changes(
         let wrong = |why: String| mlua::Error::runtime(format!("source:{method}: {why}"));
         let given = source.given(method)?;
         pane.check_may_change().map_err(wrong)?;
-        change(given, items_of(&items).map_err(wrong)?).map_err(wrong)
+        change(given, items_of(given, &items).map_err(wrong)?).map_err(wrong)
     })
 }
 
-fn items_of(given: &Value) -> Result<Vec<JsonMap>, String> {
-    let Value::Table(list) = given else {
-        return Err(format!("it takes a list of items, and was given {}", named(given)));
+/// The items that `value` has for the list `given`. Many of them may be one table, which takes
+/// little of Lua's memory and would be copied for each, so they are counted on the way.
+fn items_of(given: &MemoryList, value: &Value) -> Result<Vec<JsonMap>, String> {
+    let Value::Table(list) = value else {
+        return Err(format!("it takes a list of items, and was given {}", named(value)));
     };
     let list = GivenTable::of(list);
     let item = |(at, item): (usize, Value)| match lua_to_json(&item) {
@@ -188,9 +190,12 @@ fn items_of(given: &Value) -> Result<Vec<JsonMap>, String> {
         let name = name.to_string().unwrap_or_default();
         return Err(format!("it takes a list of items, and this table has `{name}`"));
     }
+    let mut given_bytes = 0;
     let items = (1..=count).map(|at| {
         let value = list.get(at).map_err(|error| crate::runtime::describe(&error))?;
-        item((at, value))
+        let item = item((at, value))?;
+        given_bytes = given.given_bytes(given_bytes, &item)?;
+        Ok(item)
     });
     items.collect()
 }

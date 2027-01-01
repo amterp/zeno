@@ -1408,6 +1408,7 @@ impl Instance {
         let (pane, made, lua) = (Arc::clone(&run.shared), Arc::clone(&run.made), self.lua.clone());
         let Some(wanted) = pane.held().board.as_ref().map(Board::wanted) else { return Ok(None) };
         let mut rows = Vec::with_capacity(wanted.len());
+        let mut rows_bytes = 0;
         pane.held().only_reads = Some("row");
         let ran = self.run_step(&handler, None, || {
             for wanted in &wanted {
@@ -1421,6 +1422,13 @@ impl Instance {
                     Err(error) if is_memory_error(&error) => return Err(error),
                     Err(error) => Err(describe(&error)),
                 };
+                let read = read.and_then(|row| {
+                    rows_bytes += row.size_bytes();
+                    if rows_bytes > pane_ui::MOST_DRAWN_BYTES {
+                        return Err("the rows on screen take more than 16 MiB".to_string());
+                    }
+                    Ok(row)
+                });
                 rows.push(read.map_err(|why| {
                     let key = wanted.item.key().to_json();
                     mlua::Error::runtime(format!(

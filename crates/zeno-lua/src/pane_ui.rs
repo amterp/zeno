@@ -301,6 +301,21 @@ pub(crate) fn item_value(lua: &Lua, item: &Item) -> mlua::Result<Value> {
     json_to_lua(lua, &item.to_json())
 }
 
+/// The most that `draw` may return, and the most that the rows on screen may take. One table may be
+/// given many times, which takes little of Lua's memory and is copied each time.
+pub(crate) const MOST_DRAWN_BYTES: usize = 16 * 1024 * 1024;
+
+impl Made {
+    fn size_bytes(&self) -> usize {
+        size_of::<Made>()
+            + match &self.piece {
+                Piece::Line(row) => row.size_bytes(),
+                Piece::Input(input) => input.prompt.iter().map(Span::size_bytes).sum(),
+                Piece::List(list) => list.empty.as_ref().map_or(0, String::len),
+            }
+    }
+}
+
 /// The pieces that `draw` returned.
 pub(crate) fn drawn(given: Option<&Value>) -> Result<Vec<Made>, String> {
     let wanted = "`draw` returns a list of what `ui.line`, `ui.input` and `ui.list` give";
@@ -314,12 +329,19 @@ pub(crate) fn drawn(given: Option<&Value>) -> Result<Vec<Made>, String> {
     if let Some(name) = names.keys().next() {
         return Err(format!("{wanted}, and this one has `{name}`"));
     }
+    let mut drawn_bytes = 0;
     let skipped = |value: &&Value| matches!(value, Value::Nil | Value::Boolean(false));
     let made = listed.iter().filter(|(_, value)| !skipped(value)).map(|(at, value)| {
         let made = value.as_userdata().map(AnyUserData::borrow::<Made>);
         let Some(Ok(made)) = made else {
             return Err(format!("{wanted}, and has {} at {at}", named(value)));
         };
+        drawn_bytes += made.size_bytes();
+        if drawn_bytes > MOST_DRAWN_BYTES {
+            return Err("`draw` returned more than 16 MiB: give only what a screen has room for, \
+                        and put the rest in a list"
+                .to_string());
+        }
         Ok(made.clone())
     });
     made.collect()

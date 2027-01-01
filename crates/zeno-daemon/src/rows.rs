@@ -143,6 +143,9 @@ pub(crate) struct Notice {
 /// never takes more than half of them either.
 const MOST_NOTICE_ROWS: usize = 5;
 
+/// The most of a notice's text that is kept, which is more than its rows have room for.
+const MOST_NOTICE_BYTES: usize = 16 * 1024;
+
 /// What a pane that holds rows shows, and what of it is on the screen.
 #[derive(Debug, Default)]
 pub(crate) struct Drawing {
@@ -170,7 +173,10 @@ impl Drawing {
         self.frame = frame;
     }
 
-    pub(crate) fn set_notice(&mut self, notice: Option<Notice>) {
+    pub(crate) fn set_notice(&mut self, mut notice: Option<Notice>) {
+        for span in notice.iter_mut().flat_map(|notice| &mut notice.said.spans) {
+            span.text.truncate(span.text.floor_char_boundary(MOST_NOTICE_BYTES));
+        }
         self.notice = notice;
     }
 
@@ -247,8 +253,8 @@ impl Drawing {
             return one_row(said.clone());
         }
         let text = Row { spans: said.spans.clone(), ..Row::default() };
-        let mut rows = wrapped(&text, size.cols, zeno_vt::clusters);
         let most = usize::from(size.rows / 2).clamp(1, MOST_NOTICE_ROWS);
+        let mut rows = wrapped(&text, size.cols, most + 1, zeno_vt::clusters);
         if rows.len() > most {
             rows.truncate(most);
             let last = rows.pop().unwrap_or_default();

@@ -58,7 +58,7 @@ fn the_part_on_the_right_keeps_to_the_edge_and_cuts_the_left() {
 #[test]
 fn the_part_on_the_left_stays_and_leaves_room_for_the_text() {
     let row = Row { left: vec![Span::plain(" 12 ")], ..Row::plain("abcdefgh") };
-    let at = |cols| wrapped(&row, cols, one_cell_each).iter().map(LaidRow::text).collect();
+    let at = |cols| wrapped(&row, cols, 99, one_cell_each).iter().map(LaidRow::text).collect();
     let at: [Vec<String>; 3] = [12, 7, 3].map(at);
     assert_eq!(
         at,
@@ -124,9 +124,13 @@ fn text_is_cut_and_wrapped_between_clusters_and_loses_control_characters() {
     }
     let row = Row::plain("a\u{1b}b\nc");
     assert_eq!(line(&row, 5, two_each).text(), "ab");
-    let rows: Vec<String> = wrapped(&row, 5, two_each).iter().map(LaidRow::text).collect();
+    let rows: Vec<String> = wrapped(&row, 5, 99, two_each).iter().map(LaidRow::text).collect();
     assert_eq!(rows, ["ab", "c"]);
-    assert_eq!(wrapped(&row, 1, two_each).len(), 3, "a letter to a row, though it does not fit");
+    assert_eq!(
+        wrapped(&row, 1, 99, two_each).len(),
+        3,
+        "a letter to a row, though it does not fit"
+    );
 }
 
 #[test]
