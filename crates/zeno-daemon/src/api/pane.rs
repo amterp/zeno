@@ -300,7 +300,7 @@ fn reopened(
     let handled = session.handle(service, &caller.outbox);
     session.cause = None;
     let starting = match handled {
-        Handled::Start(_) | Handled::ReopenCanvas(_) | Handled::ReopenConversation(_) => handled,
+        Handled::Start(_) | Handled::Reopen(_) => handled,
         Handled::Reply(reply) => {
             operation.forget(&mut session);
             let refusal = match reply.outcome {
@@ -429,6 +429,8 @@ fn composed(asked: &api::NewPane) -> making::NewPane {
         name: said(&asked.name),
         env: asked.env.clone(),
         parent,
+        pane_type: asked.r#type.clone(),
+        args_json: asked.args_json.clone(),
         ..making::NewPane::default()
     }
 }

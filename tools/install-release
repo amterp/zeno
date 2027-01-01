@@ -67,6 +67,7 @@ fi
 # office shares one.
 unreachable="Could not ask GitHub for the newest $track release. Check the network, then run this again."
 version=
+installed=
 if [[ $track == stable ]]; then
     # The page of the latest release redirects to its tag, and GitHub never makes a prerelease the latest.
     latest=$(fetch --silent --show-error --head --output /dev/null --write-out '%{url_effective}' "$releases/latest") ||
@@ -140,3 +141,7 @@ elif ! "$yes"; then
     [[ $answer == [yY] || $answer == [yY][eE][sS] ]] || exit 0
 fi
 "$stage/install-bundle" "${args[@]}"
+# A release from before the guide has no such topic.
+if [[ -n $installed ]] && ! "$dry_run" && "$app/Contents/MacOS/zeno-cli" docs migrate > /dev/null 2>&1; then
+    echo "If a script, plugin or setting stops working, \`zeno docs migrate\` says what changed and what to do."
+fi

@@ -448,7 +448,7 @@ pub(crate) fn register(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> mlua::Re
                                 .is_some_and(|float| float.scope == FloatScope::Window))
                 })
             });
-            to_lua(lua, pane)
+            to_lua(lua, pane.map(Arc::as_ref))
         })?,
     )?;
 

@@ -1,6 +1,5 @@
-//! Files dropped on a pane from the Finder of another machine, which the window that drew the
-//! pane copies over SSH into `<drop-id>/<name>` under `install::drops_directory` (zeno-seam's
-//! `file_drop`).
+//! Files dropped on a pane from another machine, which the daemon that holds the SSH connections
+//! copies into `<drop-id>/<name>` under `install::drops_directory` (`copies`).
 //! Nothing here writes them. This removes each one a week after it came, as the image cache
 //! does with pasted images.
 //!
@@ -115,7 +114,7 @@ fn sweep_drop(drop: &Path, now: SystemTime) -> io::Result<()> {
             }
         }
     }
-    // An interrupted upload can leave a directory with SFTP's copied mode.
+    // Copied folders keep their permissions, and one its owner may not write cannot be emptied.
     for (directory, checked) in read_only {
         let handle = fs::OpenOptions::new()
             .read(true)

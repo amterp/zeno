@@ -1182,6 +1182,16 @@ fn forget_events() {
     EVENTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
 }
 
+/// Whether a daemon has connected since [`forget_events`], which is said once a window has taken
+/// in all the daemon holds.
+fn reconnected() -> bool {
+    let events = EVENTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    events.iter().any(|event| {
+        matches!(&event.payload, Some(event::Payload::BackendHealth(health))
+            if health.state == "connected")
+    })
+}
+
 pub(crate) fn last_view(window: &str) -> Option<zeno::proto::ViewChanged> {
     let events = EVENTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     events.iter().rev().find_map(|event| match &event.payload {
@@ -2232,6 +2242,79 @@ fn a_dropped_tab_reorder_matches_the_cli_tab_reorder_verb() {
     }));
     assert_eq!(cli_after.outcome(), api::Outcome::Done, "{:?}", cli_after.answer);
     until("window-1 to match cli --after", || listed("window-1") == drop_after, String::new);
+}
+
+/// The daemon goes on listing its tabs in the order they were made, so only the window and the
+/// workspace know the order somebody put them in.
+fn reordered_tabs_keep_their_order_when(the_daemon_goes_and_returns: impl FnOnce(&mut Daemon)) {
+    let _turn = quiet_session();
+    let mut daemon = Daemon::start_built();
+    let first = one_window(&daemon, &daemon.zeno_config());
+    for count in 2..=3 {
+        let create = request::Payload::CreateTab(CreateTab::default());
+        assert_ok(&answer(&in_window("window-1", create)));
+        until("the window to list the new tab", || listed("window-1").len() == count, String::new);
+    }
+    let made = listed("window-1");
+    let reordered = [made[2].clone(), made[0].clone(), made[1].clone()];
+    assert_ok(&answer(&in_window(
+        "window-1",
+        request::Payload::MoveTab(MoveTab {
+            tab_id: made[2].clone(),
+            before: first,
+            ..MoveTab::default()
+        }),
+    )));
+    let mut control = daemon.connect();
+    until_workspace(&mut control, "the daemon to record the new order", |workspace| {
+        tabs_of(workspace, "window-1") == reordered
+    });
+    quiet(&mut control);
+    let state = daemon.root().join("daemon.state.json");
+    let saved = || std::fs::read_to_string(&state).unwrap_or_default();
+    until(
+        "the daemon to write every tab down",
+        || made.iter().all(|tab| saved().contains(tab.as_str())),
+        saved,
+    );
+
+    drop(control);
+    forget_events();
+    the_daemon_goes_and_returns(&mut daemon);
+
+    // A window goes on listing a daemon's tabs while it is away.
+    until("the window to follow the daemon again", reconnected, String::new);
+    until("the window to list its tabs again", || listed("window-1").len() == 3, String::new);
+    let settled = quiet(&mut daemon.connect());
+    assert_eq!(listed("window-1"), reordered, "the window's order");
+    assert_eq!(tabs_of(&settled, "window-1"), reordered, "the daemon's order");
+}
+
+#[test]
+fn reordered_tabs_keep_their_order_when_the_daemon_restarts() {
+    reordered_tabs_keep_their_order_when(|daemon| {
+        let stop = session(session_request::Request::Stop(session_request::Stop {}));
+        assert_eq!(daemon.connect().ask(stop).outcome(), daemon_proto::Outcome::Done);
+        daemon.wait_for_exit();
+        until("the window to lose its tabs", || listed("window-1").is_empty(), String::new);
+        daemon.restart();
+    });
+}
+
+#[test]
+fn reordered_tabs_keep_their_order_when_the_daemon_is_killed() {
+    reordered_tabs_keep_their_order_when(|daemon| {
+        daemon.kill();
+        daemon.restart();
+    });
+}
+
+#[test]
+fn reordered_tabs_keep_their_order_when_another_daemon_takes_over() {
+    reordered_tabs_keep_their_order_when(|daemon| {
+        let handed = daemon.replace(None);
+        assert_eq!(handed.outcome(), daemon_proto::Outcome::Done, "{handed:?}");
+    });
 }
 
 #[test]

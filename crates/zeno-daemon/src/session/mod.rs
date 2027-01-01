@@ -46,14 +46,15 @@ pub(crate) use helpers::Orphans;
 use layout::{Target, place_in, put_back};
 pub(crate) use layout::{grid, node_from_record, node_record, side, valid_name, valid_ratio};
 use panes::given_name;
-pub(crate) use panes::{Close, Starting};
+pub(crate) use panes::{Close, Programless, Starting};
+pub(crate) use plugins::OwnWorkspace;
 use plugins::applying;
 use reopen::{REOPEN_CLOSED_MINUTES, Reopening, StartedPane};
-pub(crate) use reopen::{ReopeningDocument, asking_back, carry_out, reopen_here};
+pub(crate) use reopen::{ReopeningProgramless, asking_back, carry_out, reopen_here};
 pub(crate) use reports::{PromptReport, Turn};
 use reports::{is_waiting, silence};
-use restore::{Launched, ProgramLaunch, Started, flag_names, saved_canvas_record, saved_pane};
-pub(crate) use restore::{restore, saved_conversation_record};
+use restore::{Launched, ProgramLaunch, Started, flag_names, saved_pane};
+pub(crate) use restore::{restore, saved_document};
 pub(crate) use resume::shares_sessions;
 pub(crate) use schedules::{PaneStanding, RunPlaces};
 pub(crate) use settings::Loading;
@@ -67,7 +68,7 @@ use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::Sender;
-use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::sync::{Arc, Mutex, Weak};
 
 use proto::answer::Detail;
 use zeno_core::diagnostics::log::LogLevel;
@@ -87,13 +88,16 @@ use crate::canvas::Store;
 use crate::clock;
 use crate::compaction;
 use crate::control::Outbox;
+use crate::counted::{Counted, Counting};
 use crate::daemon_log::DaemonLog;
 use crate::data::Data;
 use crate::detect::{self, Detecting};
 use crate::effects::{self, Reports};
 use crate::messages::{Doorbell, Messages, Peers};
 use crate::operations::{Operations, Record};
-use crate::pane::{Ended, Pane, PaneIo, TerminalPane};
+use crate::pane::{Ended, OnGrid, Pane, PaneIo, TerminalPane};
+use crate::pane_screen::PaneScreen;
+use crate::pane_types::Types;
 use crate::persist::{self, Persister, Tab};
 use crate::program_resume;
 use crate::ready_line;
@@ -151,7 +155,7 @@ pub(crate) enum Stop {
 /// What every thread of the daemon shares.
 #[derive(Debug)]
 pub(crate) struct Shared {
-    pub(crate) session: Mutex<Session>,
+    pub(crate) session: Counted<Session>,
     pub(crate) images: crate::images::Images,
     pub(crate) canvases: Store,
     pub(crate) overlays: Arc<Mutex<crate::overlays::Overlays>>,
@@ -160,7 +164,7 @@ pub(crate) struct Shared {
     /// Writes panes' scrollback to disk, and reads it back for a pane restored or reopened.
     pub(crate) scrollback: Arc<Saver>,
     /// Messages between agents, under a lock of their own (see [`crate::messages`]).
-    pub(crate) messages: Mutex<Messages>,
+    pub(crate) messages: Counted<Messages>,
     /// Held while prompt reports are taken from the session and applied to the messages, so two
     /// threads apply them in the order they were made, and a thread finding none left knows the
     /// one before it has applied its own. Taken before either lock above.
@@ -170,6 +174,7 @@ pub(crate) struct Shared {
     /// Links to other machines' daemons, which groups span machines over.
     pub(crate) peers: Arc<Peers>,
     pub(crate) machine_links: crate::machine_links::MachineLinks,
+    pub(crate) copies: crate::copies::Copies,
     /// The manifests panes are detected by, which the doorbell reads a prompt with too.
     pub(crate) detecting: Arc<Detecting>,
     /// Told when the daemon should exit, and why.
@@ -261,19 +266,22 @@ impl Shared {
                 canvases: Store::beside(&socket.path),
                 restarts: Arc::clone(&restarts),
                 scrollback: Arc::clone(&scrollback),
-                messages: Mutex::new(messages),
+                messages: Counted::new(messages),
                 applying_prompt_reports: Mutex::new(()),
                 doorbell: Doorbell::default(),
                 peers: Arc::clone(&peers),
                 machine_links: crate::machine_links::MachineLinks::beside(&socket.path),
+                copies: crate::copies::Copies::default(),
                 detecting: Arc::clone(&detecting),
-                session: Mutex::new(Session {
+                session: Counted::new(Session {
                     instance,
                     seq: 0,
                     tabs: Vec::new(),
                     panes: Vec::new(),
                     settings,
                     warned_missing_shell: Arc::default(),
+                    types: Types::builtin(),
+                    views_stopped: false,
                     settled,
                     deferred: Vec::new(),
                     orphaned_helpers: false,
@@ -339,6 +347,7 @@ impl Shared {
                     api: Arc::clone(&api),
                     api_panes: BTreeMap::new(),
                     api_pane_closes: VecDeque::new(),
+                    back_next_run: Vec::new(),
                     tab_peers: Vec::new(),
                     cause: None,
                     pane_operations: Operations::from_saved(pane_operations),
@@ -394,14 +403,11 @@ impl Shared {
     }
 
     pub(crate) fn lock(&self) -> Locked<'_> {
-        Locked {
-            session: Some(poison::lock(&self.session, "daemon.session")),
-            doorbell: &self.doorbell,
-        }
+        Locked { session: Some(self.session.lock("daemon.session")), doorbell: &self.doorbell }
     }
 
-    pub(crate) fn messages(&self) -> MutexGuard<'_, Messages> {
-        poison::lock(&self.messages, "daemon.messages")
+    pub(crate) fn messages(&self) -> Counting<'_, Messages> {
+        self.messages.lock("daemon.messages")
     }
 
     /// Points the link beside the socket at this daemon, and tells panes started from now the
@@ -446,9 +452,16 @@ impl Places {
 /// The session, locked. Letting go of it does whatever work on panes' terminals the holder
 /// left deferred, once the lock is released.
 pub(crate) struct Locked<'a> {
-    session: Option<MutexGuard<'a, Session>>,
+    session: Option<Counting<'a, Session>>,
     /// Woken after changes to panes that the doorbell needs to record or act on.
     doorbell: &'a Doorbell,
+}
+
+impl Locked<'_> {
+    /// How often the session may have changed ([`Counted::changes`]).
+    pub(crate) fn changes(&self) -> u64 {
+        self.session.as_ref().expect("held until dropped").changes()
+    }
 }
 
 impl Deref for Locked<'_> {
@@ -467,14 +480,15 @@ impl DerefMut for Locked<'_> {
 
 impl Drop for Locked<'_> {
     fn drop(&mut self) {
-        let Some(mut session) = self.session.take() else { return };
+        let Some(mut locked) = self.session.take() else { return };
+        let session = locked.uncounted();
         let deferred = std::mem::take(&mut session.deferred);
         let presence_changed = std::mem::take(&mut session.presence_changed);
         let wake_doorbell = std::mem::take(&mut session.orphaned_helpers)
             || presence_changed
             || !session.reopens.is_empty()
             || !session.closes.is_empty();
-        drop(session);
+        drop(locked);
         for work in deferred {
             work.run();
         }
@@ -487,14 +501,14 @@ impl Drop for Locked<'_> {
 /// Work on a pane's terminal that a request caused, done once the session is unlocked.
 enum Deferred {
     HangUp(Box<Pane>, proto::DetachReason),
-    Settle(Arc<PaneIo>, Arc<Settled>),
+    Settle(OnGrid, Arc<Settled>),
 }
 
 impl Deferred {
     fn run(self) {
         match self {
             Deferred::HangUp(pane, reason) => pane.hang_up(reason),
-            Deferred::Settle(io, settled) => io.settle(&settled),
+            Deferred::Settle(pane, settled) => pane.settle(&settled),
         }
     }
 }
@@ -549,6 +563,8 @@ pub(crate) struct Session {
     /// against (`api::panes::news`).
     api_panes: BTreeMap<String, zeno_api::Pane>,
     api_pane_closes: VecDeque<zeno_api::PaneClosed>,
+    /// The panes this daemon closed by stopping, which its next run brings back.
+    back_next_run: Vec<zeno_api::ReopenablePane>,
     tab_peers: Vec<Weak<crate::messages::peer::Link>>,
     /// The API request being carried out under this lock, whose events carry its correlation id
     /// to the connection that sent it.
@@ -575,6 +591,9 @@ pub(crate) struct Session {
     /// The daemon's own environment, which every pane's starts from.
     inherited: Vec<(OsString, OsString)>,
     resume_policy: program_resume::Policy,
+    types: Types,
+    /// The panes' types were stopped for a handoff, and start again if it fails.
+    views_stopped: bool,
     /// Where a pane starts when nothing says where.
     home: PathBuf,
     /// The plugin settings an app last pushed, with their directories placed on this machine.
@@ -752,8 +771,9 @@ pub(crate) enum Handled {
     Reply(Reply),
     /// A pane to start with the session unlocked, then finish with [`Session::started`].
     Start(Box<Starting>),
-    ReopenCanvas(Box<ReopeningDocument>),
-    ReopenConversation(Box<ReopeningDocument>),
+    /// A closed pane with no program to bring back, once what it shows is read with the session
+    /// unlocked ([`ReopeningProgramless::read`]).
+    Reopen(Box<ReopeningProgramless>),
     /// A pane's text to read with the session unlocked, since a long page takes a while to
     /// format. It holds the pane's lock a batch of rows at a time.
     Read(Box<Reading>),
@@ -813,7 +833,7 @@ impl ReadingPluginLog {
 /// A `pane.read` whose pane has been found.
 #[derive(Debug)]
 pub(crate) struct Reading {
-    io: Arc<PaneIo>,
+    screen: Arc<PaneScreen>,
     first_row: u64,
     rows: u32,
     /// The last rows asked for instead, when not zero.
@@ -821,7 +841,7 @@ pub(crate) struct Reading {
     /// What the pane's agent printed in its last turn asked for instead.
     turn: bool,
     /// The pane's agent, and what reads its prompt, when what the prompt holds was asked for too.
-    prompt: Option<(String, Arc<Detecting>)>,
+    prompt: Option<(Arc<PaneIo>, String, Arc<Detecting>)>,
 }
 
 impl Reading {
@@ -838,42 +858,43 @@ impl Reading {
     /// The page asked for, or None for a turn when none has started since this daemon began
     /// watching the pane.
     pub(crate) fn page(&self) -> Option<proto::PaneText> {
-        let rows = |first, count| self.io.screen().rows(first, count);
+        let rows = |first, count| self.screen.screen().rows(first, count);
         let text = if self.turn {
-            let start = self.io.screen().turn_start()?;
+            let start = self.screen.screen().turn_start()?;
             proto::PaneText {
                 turn: Some(start.row),
                 turn_moved: start.moved,
                 ..screen::since(start.row, screen::PAGE_BYTES, rows)
             }
         } else if self.last > 0 && self.last <= screen::HELD_TAIL {
-            let held = self.io.screen();
+            let held = self.screen.screen();
             screen::last_page(self.last, screen::PAGE_BYTES, |first, count| held.rows(first, count))
         } else if self.last > 0 {
             screen::last_page(self.last, screen::PAGE_BYTES, rows)
         } else {
             screen::page(self.first_row, self.rows, screen::PAGE_BYTES, rows)
         };
-        let prompt = self.prompt.as_ref().and_then(|(agent, detecting)| {
-            crate::messages::prompt_holds(&self.io, agent, detecting)
-        });
+        let prompt = self
+            .prompt
+            .as_ref()
+            .and_then(|(io, agent, detecting)| crate::messages::prompt_holds(io, agent, detecting));
         Some(proto::PaneText { prompt, ..text })
     }
 }
 
 #[derive(Debug)]
 pub(crate) struct Finding {
-    io: Arc<PaneIo>,
+    screen: Arc<PaneScreen>,
     text: String,
 }
 
 impl Finding {
     pub(crate) fn matches(&self) -> Result<proto::PaneMatches, &'static str> {
-        // SAFETY: the same PaneIo owns the terminal under its screen lock for the whole search.
+        // SAFETY: the same PaneScreen owns the terminal under its screen lock for the whole search.
         let matches = unsafe {
             zeno_vt::search::find(
                 &self.text,
-                || self.io.screen(),
+                || self.screen.screen(),
                 |screen| (screen.terminal(), screen.oldest_row()),
             )
         }?;
@@ -950,6 +971,8 @@ impl Session {
                 | S::StopLinkedDaemon(_)
                 | S::Forward(_)
                 | S::ForwardLease(_)
+                | S::RunCopy(_)
+                | S::CancelCopy(_)
                 | S::PullTelemetry(_) => Reply::unsupported(),
                 S::ReadGrids(_) => self.grids(),
                 S::ReadHarnesses(_) => Reply {
@@ -1129,7 +1152,7 @@ impl Session {
             .panes
             .iter()
             .filter_map(|pane| {
-                let grid = pane.body.terminal()?.io.grid();
+                let grid = pane.body.screen()?.grid();
                 let size = proto::Grid {
                     cols: u32::from(grid.cols),
                     rows: u32::from(grid.rows),
@@ -1458,6 +1481,9 @@ impl Session {
                 .body
                 .terminal()
                 .ok_or_else(|| Reply::refused(format!("pane {name} has no terminal"))),
+            Some(Kind::Rows(_)) => Err(Reply::refused(format!(
+                "pane {name} holds rows that its type draws, and no program runs in it"
+            ))),
             Some(Kind::Canvas(_)) => {
                 Err(Reply::refused(format!("pane {name} is a canvas and has no terminal")))
             }
@@ -1498,6 +1524,23 @@ impl Session {
         Ok(Arc::clone(&terminal.io))
     }
 
+    /// What a stream connection needs of a pane drawn on the terminal grid.
+    pub(crate) fn on_grid(&self, name: &str) -> Result<OnGrid, Reply> {
+        let pane = self.find_pane(name)?;
+        match pane.on_grid() {
+            Some(on_grid) => Ok(on_grid),
+            None => Err(Self::need_terminal(pane).expect_err("it is not on the grid")),
+        }
+    }
+
+    /// The screen a pane's text is read from.
+    fn screen_of(pane: &Pane) -> Result<&Arc<PaneScreen>, Reply> {
+        match pane.body.screen() {
+            Some(screen) => Ok(screen),
+            None => Err(Self::need_terminal(pane).expect_err("it has no screen")),
+        }
+    }
+
     /// Something of every pane, read with the session held, for work that goes on without it -
     /// the message service's presence (MIP-4, section 7).
     pub(crate) fn each_pane<T>(&self, view: impl Fn(&Pane) -> T) -> Vec<T> {
@@ -1529,29 +1572,28 @@ impl Session {
 
     pub(crate) fn reading(&self, read: &pane_request::Read) -> Result<Reading, Reply> {
         let pane = self.find_pane(&read.pane)?;
-        let terminal = Self::need_terminal(pane).map_err(|mut refused| {
+        let screen = Self::screen_of(pane).map_err(|mut refused| {
             if pane.record.canvas().is_some() {
                 refused.reason.push_str(". Use `zeno canvas read`.");
             }
             refused
         })?;
+        let agent = pane.record.harness.clone().filter(|_| read.prompt);
         Ok(Reading {
-            io: Arc::clone(&terminal.io),
+            screen: Arc::clone(screen),
             first_row: read.first_row,
             rows: read.rows,
             last: read.last,
             turn: read.turn,
-            prompt: read
-                .prompt
-                .then(|| pane.record.harness.clone())
-                .flatten()
-                .map(|agent| (agent, Arc::clone(&self.detecting))),
+            prompt: agent
+                .zip(pane.body.terminal())
+                .map(|(agent, held)| (Arc::clone(&held.io), agent, Arc::clone(&self.detecting))),
         })
     }
 
     pub(crate) fn finding(&self, asked: pane_request::Find) -> Result<Finding, Reply> {
-        let pane = Self::need_terminal(self.find_pane(&asked.pane)?)?;
-        Ok(Finding { io: Arc::clone(&pane.io), text: asked.text })
+        let screen = Self::screen_of(self.find_pane(&asked.pane)?)?;
+        Ok(Finding { screen: Arc::clone(screen), text: asked.text })
     }
 
     pub(crate) fn open_panes(&self) -> BTreeSet<String> {
@@ -1625,14 +1667,14 @@ pub(crate) mod tests {
         }
     }
 
-    pub(super) fn scratch(name: &str) -> PathBuf {
+    pub(crate) fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("zeno-session-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }
 
-    pub(super) fn mixed_tab(dir: &Path) -> (Arc<Shared>, UnixStream, i32) {
+    pub(crate) fn mixed_tab(dir: &Path) -> (Arc<Shared>, UnixStream, i32) {
         let (shared, events) = session(&dir.join("daemon.state.json"));
         let argv = [
             "/bin/sh".into(),
@@ -1682,6 +1724,7 @@ pub(crate) mod tests {
             },
             serial,
             body: PaneBody::Canvas(Arc::new(Canvas::default())),
+            view: None,
             episodes: crate::episodes::Episodes::default(),
             quiet_before_orphaned: None,
             kept_after_parent_closed: false,
@@ -1873,6 +1916,7 @@ pub(crate) mod tests {
                     quiet_before_orphaned: None,
                     kept_after_parent_closed: false,
                     hidden_from: None,
+                    typed: None,
                     delegations: &[],
                     episodes: &crate::episodes::Saved::default(),
                 },

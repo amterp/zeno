@@ -12,8 +12,8 @@
 //! a machine linked to two others shows neither to the other.
 //!
 //! The channel is under the daemon protocol's version rule and not the API's. Only a daemon that
-//! speaks [`API_OVER_LINK`] is sent a channel, since an older one drops the frames unread: its
-//! machine is shown as too old until a newer app replaces its daemon. Neither side judges the
+//! speaks [`OLDEST_LINKED`] is sent a channel or served one: an older one's machine is shown as
+//! too old until a newer app replaces its daemon. Neither side judges the
 //! API version the other says, so a breaking API minor on one daemon costs the link nothing, and
 //! `crates/zeno-api/tests/feed.rs` holds the messages the channel feeds to the baseline.
 
@@ -30,7 +30,7 @@ use zeno_api::connection::LARGEST_MESSAGE;
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
 use zeno_daemon_proto as proto;
-use zeno_daemon_proto::version::API_OVER_LINK;
+use zeno_daemon_proto::version::OLDEST_LINKED;
 
 use super::hub::{Cause, Reach};
 use super::linked::{Carrier, Feeding, Lost};
@@ -252,9 +252,9 @@ pub(crate) fn received(shared: &Arc<Shared>, link: &Arc<Link>, frame: proto::Api
             );
         }
         None if frame.yours => {}
-        // A daemon too old for the feed is shown none of this one's panes or groups either. One
-        // that old opens no channel, so this is only said of a daemon that misstates itself.
-        None if link.speaks.minor < API_OVER_LINK => {}
+        // A daemon this one shows as too old may open a channel by its own rules. It is shown none
+        // of this one's panes or groups either.
+        None if link.speaks.minor < OLDEST_LINKED => {}
         // Unanswered: the other daemon's read waits out its Welcome and asks again later, and
         // nothing here waits on a writer the other daemon may have stopped draining.
         None if link.channels.serving.load(Ordering::Acquire) >= SERVED_AT_MOST => {
@@ -353,7 +353,7 @@ fn serve(shared: &Arc<Shared>, link: &Arc<Link>, channel: u64, hello: &[u8]) {
 
 /// Reads the panes of the daemon at the other end of `link`, for as long as the link lasts.
 pub(crate) fn follow(shared: &Arc<Shared>, link: &Arc<Link>) {
-    if link.speaks.minor < API_OVER_LINK || link.speaks.major != proto::version::PROTOCOL.major {
+    if link.speaks.minor < OLDEST_LINKED || link.speaks.major != proto::version::PROTOCOL.major {
         log::warn(
             "daemon.api.link_too_old",
             fields! {
@@ -362,9 +362,11 @@ pub(crate) fn follow(shared: &Arc<Shared>, link: &Arc<Link>) {
                 "impact" => "that machine is shown as too old: none of its panes or groups are \
                              in this daemon's API, so programs using it do not see or reach \
                              them, and no verb is sent to it; messages still cross the link",
-                "check" => "the Zeno version on that machine: it needs one whose daemon speaks \
-                            protocol 1.20 or later, and a newer app taking its panes over \
-                            replaces the daemon",
+                "check" => format!(
+                    "the Zeno version on that machine: it needs one whose daemon speaks protocol \
+                     1.{OLDEST_LINKED} or later, and a newer app taking its panes over replaces \
+                     the daemon"
+                ),
             },
         );
         shared.api.linked.too_old(&shared.api, &link.peer.name, now_ms());

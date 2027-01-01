@@ -287,6 +287,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     return false
   }
 
+  func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    Copies.mayQuit() ? .terminateNow : .terminateCancel
+  }
+
   func applicationWillTerminate(_ notification: Notification) {
     Core.info("app.quit")
     GlobalHotkeys.stop()

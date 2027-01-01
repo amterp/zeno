@@ -162,6 +162,7 @@ extension Roster.Pane {
   init(_ pane: Zeno_RosterPane, homes: [String: String]) {
     let canvas: CanvasInfo?
     let conversation: ConversationGroup?
+    var isRows = false
     switch pane.kind {
     case .canvas(let info):
       canvas = CanvasInfo(info)
@@ -169,6 +170,10 @@ extension Roster.Pane {
     case .conversation(let target):
       canvas = nil
       conversation = ConversationGroup(target)
+    case .rows:
+      canvas = nil
+      conversation = nil
+      isRows = true
     case .terminal, nil:
       canvas = nil
       conversation = nil
@@ -197,6 +202,7 @@ extension Roster.Pane {
       helpersOpen: pane.helpersOpen,
       canvas: canvas,
       conversationBody: conversation,
+      isRows: isRows,
       color: pane.color,
       floatingMinimized: pane.hasFloating ? pane.floating.minimized : nil,
       zoomSelected: pane.zoomSelected,

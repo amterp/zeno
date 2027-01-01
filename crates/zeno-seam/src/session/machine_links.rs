@@ -388,7 +388,7 @@ pub(super) fn get(
 
 /// The SSH link to `daemon`'s machine as the coordinator holds it now: its master, and where
 /// the daemon's socket is over there.
-pub(super) fn link_of(daemon: &DaemonId) -> Result<proto::MachineLinkInfo, String> {
+pub(crate) fn link_of(daemon: &DaemonId) -> Result<proto::MachineLinkInfo, String> {
     let (coordinator, expected) = {
         let current = poison::lock(&CURRENT, "machine link configuration");
         let plan = current.plan.as_ref().ok_or("there is no SSH coordinator")?;
@@ -678,6 +678,48 @@ fn remove_on(stream: &mut UnixStream, id: String) -> Result<(), String> {
             action: Some(proto::forward_request::Action::Remove(id)),
         }),
     )?;
+    match answer.outcome() {
+        proto::Outcome::Done | proto::Outcome::NotThere => Ok(()),
+        _ => Err(answer.reason),
+    }
+}
+
+/// Has the daemon that holds the SSH connections copy files between machines, and returns where
+/// each is once all have arrived. `started` is handed the connection the copy lasts as long as:
+/// closing it cancels the copy.
+pub(crate) fn run_copy(
+    asked: proto::RunCopy,
+    started: impl FnOnce(UnixStream),
+) -> Result<Vec<String>, NotCopied> {
+    let (mut stream, _) = connect(&coordinator()?)?;
+    stream.set_read_timeout(None).map_err(|error| error.to_string())?;
+    started(stream.try_clone().map_err(|error| error.to_string())?);
+    let answer = ask(&mut stream, Asked::RunCopy(asked))?;
+    match (answer.outcome(), answer.detail) {
+        (proto::Outcome::Done, Some(proto::answer::Detail::Copied(copied))) => Ok(copied.paths),
+        (_, Some(proto::answer::Detail::Copied(copied))) if copied.canceled => {
+            Err(NotCopied::Canceled)
+        }
+        _ => Err(NotCopied::Failed(answer.reason)),
+    }
+}
+
+/// Why [`run_copy`] copied nothing, or not everything.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum NotCopied {
+    Canceled,
+    Failed(String),
+}
+
+impl From<String> for NotCopied {
+    fn from(why: String) -> NotCopied {
+        NotCopied::Failed(why)
+    }
+}
+
+pub(crate) fn cancel_copy(id: String) -> Result<(), String> {
+    let (mut stream, _) = connect(&coordinator()?)?;
+    let answer = ask(&mut stream, Asked::CancelCopy(proto::CancelCopy { id }))?;
     match answer.outcome() {
         proto::Outcome::Done | proto::Outcome::NotThere => Ok(()),
         _ => Err(answer.reason),

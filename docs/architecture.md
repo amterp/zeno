@@ -287,6 +287,19 @@ port or a Unix socket in a private directory. The master carries traffic over a 
 socket for each forward. A reverse listener follows its control connection to the coordinator.
 The desired forwards survive reconnects and daemon handoff. See `docs/cli/ssh.md` for their lifetime.
 
+**Files travel on a second SSH connection to the machine.** Everything on one connection shares a TCP stream, so on a
+2 MB/s link a key typed during a copy waited over a second. `MachineLinks::lease` gives whoever moves a lot of bytes the
+machine's second connection, opened when first asked for and closed a minute after its last user
+(`crates/zeno-ssh/src/traffic.rs`). Where a second login fails or takes over 10 s, the lease is on the panes' connection
+and says so.
+
+**The coordinator runs every copy**, whether a Finder drop, `zeno cp` or a program asked for it
+(`crates/zeno-daemon/src/copies.rs`, Fencil: `ssh-file-copy`). It is the daemon that holds the SSH connections, and a
+copy between two SSH machines passes through it, since they may not reach each other. `tar` at the source writes to
+`tar` at the target (`crates/zeno-ssh/src/copy.rs`). The target unpacks into a private directory, compares the size and
+number of files with the source's, and then moves the copy into place. The daemon holds back the last 64 KiB until the
+source has ended well, so a copy that was canceled or cut arrives short and the target discards it.
+
 **Zeno's SSH clients leave the control path to the master.** Every ssh that runs a command over a master pins
 `ControlMaster=no` and `ControlPersist=no`, because under a personal config's `ControlMaster auto` a client that finds
 nothing answering its `-S` path becomes the master for it, with no forward, and `-O check` then calls a tunnel healthy
@@ -575,7 +588,7 @@ between "bytes" and "control":
   pair, which hears only its own machine, so nothing is sent back where it came from and no machine is shown a third,
   and which reads messages and is refused every `msg.*` request that writes, so a channel is no way around the name
   checks the link applies to messages. The channel answers to the daemon protocol's version rule and not the API's:
-  neither side judges the API version the other says, a daemon below the minor that has the channel is shown as
+  neither side judges the API version the other says, a daemon from before pane types (protocol 1.32) is shown as
   `too_old` and shares nothing, and `crates/zeno-api/tests/feed.rs` holds the API messages the channel feeds to the
   baseline with no break excused (`docs/contracts.md`, section 6.5). So the API's rules hold across machines by
   construction: the far daemon numbers its events and answers after them on the one channel, and remembers the operation
@@ -584,7 +597,7 @@ between "bytes" and "control":
   one link at a time feeds a machine, and whatever an ended feed still delivers is dropped, so an older link never
   doubles an event. A link that drops leaves the machine and its panes unreachable with their last state until another
   catches them up, and a request carried meanwhile is not sent, or unknown when the link went after it was sent
-  (`api/carrying.rs`). A daemon before protocol 1.20 drops these frames unread, so neither side opens a channel to one.
+  (`api/carrying.rs`).
 - **A group kept on another machine is followed, not copied** (MIP-10, Fencil: `public-api-reads-every-linked-group`).
   The near daemon keeps each linked machine's groups as that machine last described them, in the near daemon's names
   (`api/followed.rs`), and passes their events on; it holds none of their posts, and carries `msg.history` to the
@@ -1672,10 +1685,10 @@ The backend seam needs no such file, because zeno-daemon takes its settings as r
 
 ## Pane bodies
 
-A daemon's tab tree holds terminal, canvas, and conversation panes. A terminal has a PTY, program,
-and output stream. A conversation pane stores the identity of the daemon keeping the group's log
-and the group's name on that daemon. The daemon that owns the pane saves its target and placement
-together for restart, handoff, and reopen.
+A daemon's tab tree holds terminal, canvas, rows, and conversation panes. A terminal has a PTY,
+program, and output stream. A conversation pane stores the identity of the daemon keeping the
+group's log and the group's name on that daemon. The daemon that owns the pane saves its target and
+placement together for restart, handoff, and reopen.
 The group log stays with the messaging service, and the shell renders its conversation inside the
 pane. See the [conversation target decision](../.fencil/decisions/conversation-pane-target.toml).
 
@@ -1769,6 +1782,28 @@ so a write needs no step that clears it. Nothing saves it or hands it to a repla
 because the shell reports again whenever it draws the page. An error's text is the page's own
 words: all three hold it to 20 errors of 1024 bytes each, it is drawn only as plain text, and it
 is written to neither the run log nor telemetry.
+
+### Types
+
+Every pane has a type: a name, and the source the name came from. A type picks what the pane holds
+and may add code (`docs/pane-types.md`). A shell has the type `terminal`, a document or web page
+`canvas`, and a group's messages `conversation`. These three are built in and have no code. No type
+that a person can open holds rows yet.
+
+The daemon owns a pane's arguments, saved fields and focus. The type's code runs on a thread of its
+own (`crates/zeno-daemon/src/pane_view.rs`). The daemon queues what happened for it: the pane opened,
+took a new size, or is closing. The code answers when it likes, with everything the pane should now
+hold, and nothing in the daemon waits for it. Each start of the code has a number, and the daemon
+drops what an earlier start sends, so code that never returns can be left behind.
+
+When the code is missing or fails, the pane keeps its rows and its fields, and its bottom row says
+why. A pane remembers its type's source as well as its name. A type of the same name from another
+source does not run for it, since that code would not know the fields.
+
+A pane that holds rows has libghostty's screen and a bridge, as a terminal does, and no PTY. The
+daemon draws the rows on the alternate screen, cuts each to the pane's width, and sends only those
+that changed, as one synchronized frame. libghostty's own table measures the text, so the daemon and
+the renderer agree where a row ends.
 
 ## Degradation
 
@@ -1979,6 +2014,13 @@ deleted. A
 live handoff also transfers canvas panes and uses the same document files. Each of these paths
 keeps the revision the file holds. If a document cannot be read, the daemon reports that
 failure. Reopening it does not start a terminal.
+
+A pane's saved record names its type, arguments, fields and focus when the type is not built in. A
+restart or a reopen starts the type's code again and gives it those. So does a handoff, which stops
+the code before the daemon takes its final copy, and starts it again if the handoff fails. Rows are
+not saved: the code draws them again. The daemon writes state format 11 only while an open or
+reopenable pane needs it, and an older daemon leaves such a file alone. The daemon refuses to hand
+over to one from before protocol 1.32 while it holds or can reopen such a pane, and names the panes.
 
 A pane remembers each group entry that began its work. The daemon appends each addition or
 retraction to a file beside its state file. State format 6 records how many bytes are committed
@@ -2204,9 +2246,10 @@ is written against: the Lua API, the API for programs, `zeno events --json`, and
   (Fencil: `harness-directory-sync`).
 - **A Lua plugin tells Zeno what to do across panes.** Standard Lua 5.4 runs inside each pane's owning daemon
   (sandboxed via `mlua` with memory and instruction budgets), so plugins survive the app quitting or another machine
-  disconnecting. Listeners default to local-owned subjects (`scope = "local"`) with opt-in `scope = "all"` on linked
-  daemons. Zeno's own agent automations (compaction first, then helpers, stall notices, and messaging behaviors)
-  use the same primitives as user plugins. The daemon ships five built-in plugins in its data
+  disconnecting. A pool of threads runs the plugins, each in a Lua state of its own, so one that is slow or stuck holds
+  up no other (`lua-plugins.md`, section 4.3). Listeners default to local-owned subjects (`scope = "local"`) with opt-in
+  `scope = "all"` on linked daemons. Zeno's own agent automations (compaction first, then helpers, stall notices, and
+  messaging behaviors) use the same primitives as user plugins. The daemon ships five built-in plugins in its data
   directory: `compaction`, `conversation`, `helpers`, `models`, and `stalls`.
   Rust keeps per-byte work, readiness-gated typing (the doorbell), delivery guarantees, attribution and durability.
   Lua decides when to compact or notify an agent and when to close a helper that has come to rest. For

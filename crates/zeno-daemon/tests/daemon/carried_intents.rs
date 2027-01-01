@@ -776,41 +776,6 @@ fn a_plugin_opens_and_reads_a_canvas_on_the_linked_machine() {
     );
 }
 
-/// Reading a canvas on a linked daemon speaking a protocol before `PEER_CANVAS_READ` returns
-/// `peer_too_old` without sending the call.
-#[test]
-fn reading_a_canvas_on_an_older_linked_daemon_returns_peer_too_old() {
-    let Linked { near, far, mut near_control, holding: _holding, .. } =
-        linked_with(&[("ZENO_DAEMON_PEERS_SPEAK", "1.22")]);
-    let mut far_control = far.connect();
-    let create = proto::pane_request::CreateCanvas {
-        pane: "c1".into(),
-        placement: Some(in_new_tab("tc")),
-        document: Some(proto::CanvasDocument {
-            kind: proto::CanvasKind::Markdown.into(),
-            body: b"older".to_vec(),
-            image_type: String::new(),
-            title: "Note".into(),
-        }),
-        opened_by: None,
-        ..Default::default()
-    };
-    expect(
-        &mut far_control,
-        pane(proto::pane_request::Request::CreateCanvas(create)),
-        proto::Outcome::Done,
-    );
-    until_some("c1 mirrored on near", || {
-        let subscribed = near.api().subscribe(&[api::Topic::Panes]);
-        subscribed.snapshot().panes.iter().any(|pane| pane.pane == "c1").then_some(())
-    });
-    tell(&mut near_control, "read c1 r1");
-    assert_eq!(
-        written(&near, "read", "peer_too_old read", |read| !read.is_empty()),
-        ["err:peer_too_old"]
-    );
-}
-
 /// A linked daemon from before the verbs on a pane that came after the first six is never sent
 /// one: the call is refused `peer_too_old`, and binds nothing.
 #[test]
@@ -842,64 +807,6 @@ fn a_raw_send_is_typed_into_the_linked_machines_pane_at_once() {
     until_some("the far agent to read the line", || {
         heard_by_the_far_agent(&far, "hello-there").then_some(())
     });
-}
-
-#[test]
-fn a_raw_send_to_a_linked_daemon_that_predates_it_is_refused_and_types_nothing() {
-    let Linked { near, far, mut near_control, holding: _holding, .. } =
-        linked_with(&[("ZENO_DAEMON_PEERS_SPEAK", "1.27")]);
-    tell(&mut near_control, "send f1 s1 hello-there");
-    assert_eq!(heard(&near, 1), ["s1:call:refused:peer_too_old"]);
-    tell(&mut near_control, "color f1 hue blue");
-    assert_eq!(heard(&near, 2)[1], "hue:line:done:");
-    assert!(!heard_by_the_far_agent(&far, "hello-there"));
-}
-
-#[test]
-fn a_tracked_post_refuses_a_pane_hop_that_would_drop_its_source() {
-    let Linked { near, far, mut near_control, holding: _holding, .. } =
-        linked_with(&[("ZENO_DAEMON_PEERS_SPEAK", "1.20")]);
-    join(&mut near_control, &msg_request::Caller::default(), "@human", "g");
-    join(&mut far.connect(), &named("c"), "c", "g");
-    tell(&mut near_control, "ask-about f1 tracked");
-    assert_eq!(heard(&near, 1), ["tracked:call:refused:peer_too_old"]);
-    assert!(!posts_in(&mut near_control, "g").iter().any(|post| post.contains("over budget")));
-}
-
-#[test]
-fn a_tracked_post_refuses_a_home_that_would_drop_its_source() {
-    let Linked { near, far, mut near_control, holding: _holding, .. } =
-        linked_with(&[("ZENO_DAEMON_PEERS_SPEAK", "1.20")]);
-    let mut home = far.connect();
-    join(&mut home, &named("c"), "c", "h");
-    join(&mut home, &msg_request::Caller::default(), "@human", "h");
-    assert_eq!(join(&mut near_control, &named("b"), "b", "h"), "h@far");
-
-    tell(&mut near_control, "ask-far h@far tracked");
-    assert_eq!(heard(&near, 1), ["tracked:line:refused:peer_too_old"]);
-    assert!(!posts_in(&mut home, "h").iter().any(|post| post.contains("over budget")));
-
-    tell(&mut near_control, "post-far h@far @human untracked plain");
-    assert_eq!(heard(&near, 2)[1], "untracked:line:done:");
-    assert!(posts_in(&mut home, "h").iter().any(|post| post.contains("plain")));
-}
-
-#[test]
-fn a_tracked_post_checks_the_home_link_again_after_crossing_the_pane_link() {
-    let (linked, _) = linked_as(near_with(&[]), &[("ZENO_DAEMON_PEERS_SPEAK", "1.20")], None);
-    let Linked { near, far, mut near_control, mut near_log, mut far_log, holding: _holding } =
-        linked;
-    let home = Daemon::start_detecting();
-    let mut home_control = home.connect();
-    join(&mut home_control, &named("c"), "c", "h");
-    let _from_publisher = link_named(&near, home.socket_path(), "home", &mut near_log, 2);
-    let _from_pane = link_named(&far, home.socket_path(), "home", &mut far_log, 2);
-    assert_eq!(join(&mut near_control, &msg_request::Caller::default(), "@human", "h"), "h@home");
-    assert_eq!(join(&mut far.connect(), &named("d"), "d", "h@home"), "h@home");
-
-    tell(&mut near_control, "ask-about f1 tracked h@home");
-    assert_eq!(heard(&near, 1), ["tracked:line:refused:peer_too_old"]);
-    assert!(!posts_in(&mut home_control, "h").iter().any(|post| post.contains("over budget")));
 }
 
 /// The ending of a try is lost on the link, so the plugin hears `unknown` with `no_answer` at
@@ -1697,16 +1604,4 @@ fn a_plugin_reads_a_pane_on_the_linked_machine() {
     cut(holding, &mut near_log, &mut far_log, 1);
     tell(&mut near_control, "read-text f1 r3");
     assert_eq!(reads(3)[2], "unreachable");
-}
-
-#[test]
-fn reading_a_pane_on_a_linked_daemon_that_predates_it_returns_peer_too_old() {
-    let Linked { near, far: _far, mut near_control, holding: _holding, .. } =
-        linked_with(&[("ZENO_DAEMON_PEERS_SPEAK", "1.27")]);
-    tell(&mut near_control, "read-text f1 r1");
-    tell(&mut near_control, "find-text f1 r2 anything");
-    assert_eq!(
-        written(&near, "text", "both reads", |reads| reads.len() == 2),
-        ["peer_too_old", "peer_too_old"]
-    );
 }

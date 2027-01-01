@@ -147,11 +147,13 @@ echo 'source=Notarized Developer ID' >&2""")
         self.assertEqual(self.version_of(self.app), "2.0.0")
 
     def test_first_install_and_no_downgrade(self):
-        self.install("--dry-run")
+        self.assertNotIn("unbound variable", self.install("--dry-run"))
         self.assertFalse(self.app.exists())
         self.install(ok=False)
         self.assertFalse(self.app.exists())
-        self.install("--yes")
+        said = self.install("--yes")
+        self.assertNotIn("zeno docs migrate", said)
+        self.assertNotIn("unbound variable", said)
         self.assertTrue((self.app / CLI).is_file())
         downloads = self.downloads()
         self.assertIn("already at the newest stable release", self.install("--yes"))
@@ -165,7 +167,9 @@ echo 'source=Notarized Developer ID' >&2""")
         fixtures.make_app(self.app, "1.9.9")
         self.install("--dry-run")
         self.assertFalse(self.backups.exists())
+        self.assertNotIn("zeno docs migrate", self.install("--dry-run"))
         output = self.install("--yes")
+        self.assertIn("zeno docs migrate", output)
         self.assertEqual((self.root / "checked-env").read_text().splitlines(),
                          ["/bin/zsh", str(self.root / "custom")])
         self.assertEqual(self.version_of(self.app), "2.0.0")
@@ -192,6 +196,15 @@ echo 'source=Notarized Developer ID' >&2""")
         self.assertIsNotNone(process.wait(5))
         self.assertEqual(self.version_of(self.app), "2.0.0")
         self.assertIn(f"ZENO_HOME={self.root}/custom\n", (self.root / "opened-env").read_text())
+
+    def test_a_guide_the_new_version_lacks_is_not_named(self):
+        fixtures.make_app(self.app, "1.9.9")
+        published = self.root / "Published/Zeno.app"
+        cli = published / CLI
+        cli.write_text(cli.read_text().replace("if [[", "if [[ $1 == docs ]]; then exit 2; fi\nif [[", 1))
+        self.pack(published)
+        self.assertNotIn("zeno docs migrate", self.install("--yes"))
+        self.assertEqual(self.version_of(self.app), "2.0.0")
 
     def test_a_damaged_installed_app_is_replaced(self):
         fixtures.make_app(self.app, "1.9.9")

@@ -1,9 +1,9 @@
 //! Holds a pane filter against a pane as a plugin's handler sees it.
 
-use zeno_api::pane::Kind;
+use zeno_api::PaneContent;
 use zeno_core::AgentState;
 use zeno_core::pane_filter::FilterSubject;
-use zeno_core::plugin_action::ActionPaneKind;
+use zeno_core::pane_type::Content;
 
 use crate::host::{Pane, World};
 
@@ -14,12 +14,18 @@ pub(crate) struct Seen<'a> {
 }
 
 impl FilterSubject for Seen<'_> {
-    fn kind(&self) -> Option<ActionPaneKind> {
-        self.pane.record.kind.as_ref().map(|kind| match kind {
-            Kind::Terminal(_) => ActionPaneKind::Terminal,
-            Kind::Canvas(_) => ActionPaneKind::Canvas,
-            Kind::Conversation(_) => ActionPaneKind::Conversation,
-        })
+    fn pane_type(&self) -> Option<&str> {
+        Some(self.pane.record.r#type.as_str()).filter(|name| !name.is_empty())
+    }
+
+    fn content(&self) -> Option<Content> {
+        match self.pane.record.content() {
+            PaneContent::Unspecified => None,
+            PaneContent::Shell => Some(Content::Shell),
+            PaneContent::Rows => Some(Content::Rows),
+            PaneContent::Web => Some(Content::Web),
+            PaneContent::Conversation => Some(Content::Conversation),
+        }
     }
 
     fn harness(&self) -> Option<&str> {
@@ -27,9 +33,8 @@ impl FilterSubject for Seen<'_> {
     }
 
     fn state(&self) -> Option<AgentState> {
-        let document =
-            matches!(self.kind(), Some(ActionPaneKind::Canvas | ActionPaneKind::Conversation));
-        (!document).then(|| AgentState::from_backend(&self.pane.state_word()))
+        let runs_a_program = self.content().is_none_or(|content| content == Content::Shell);
+        runs_a_program.then(|| AgentState::from_backend(&self.pane.state_word()))
     }
 
     fn directory(&self) -> Option<&str> {
@@ -119,10 +124,13 @@ mod tests {
                     parent: text("parent"),
                     hidden: flag("hidden"),
                     quiet: flag("quiet"),
-                    kind: Some(match text("kind").as_deref() {
-                        Some("canvas") => Kind::Canvas(zeno_api::Canvas::default()),
-                        _ => Kind::Terminal(zeno_api::Terminal::default()),
-                    }),
+                    r#type: text("type").unwrap_or_else(|| "terminal".into()),
+                    content: match text("content").as_deref() {
+                        Some("web") => PaneContent::Web,
+                        Some("rows") => PaneContent::Rows,
+                        _ => PaneContent::Shell,
+                    }
+                    .into(),
                     decorations: of["decorations"]
                         .as_array()
                         .into_iter()

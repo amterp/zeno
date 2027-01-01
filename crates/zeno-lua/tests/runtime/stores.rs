@@ -240,3 +240,45 @@ fn a_plugin_that_loads_counts_what_the_ones_left_running_store() {
     bench.load(&sources);
     assert_eq!(bench.printed().last().unwrap(), "store_full");
 }
+
+#[test]
+fn an_update_stores_what_its_function_makes_of_the_value() {
+    let mut bench = Bench::running(
+        "zeno.on('pane.facts', function(ev) \
+           local store = zeno.pane(ev.pane):store() \
+           assert(store:update('seen', function(seen) return (seen or 0) + 1 end)) \
+           zeno.store:update('panes', function(panes) \
+             panes = panes or {} panes[#panes + 1] = ev.pane return panes end) \
+         end) \
+         zeno.on('resync', function() \
+           print(zeno.store:update('panes', function() return nil end)) \
+           print(zeno.store:update('much', function() return string.rep('x', 300000) end)) \
+         end)",
+    );
+    let otter = bench.pane("otter");
+    bench.facts(&otter, json!({ "subagents": 1 }));
+    bench.facts(&otter, json!({ "subagents": 2 }));
+    let saved = bench.stored("subject");
+    assert_eq!(saved["panes"]["id-otter"]["seen"], json!(2));
+    assert_eq!(saved["global"]["panes"], json!(["id-otter", "id-otter"]));
+
+    bench.tell(Kind::Resync);
+    assert_eq!(bench.printed(), ["true", "nil\tstore_full"]);
+    assert_eq!(bench.stored("subject")["global"], json!({}));
+}
+
+#[test]
+fn an_update_whose_function_raises_or_calls_zeno_stores_nothing() {
+    let mut bench = Bench::running(
+        "zeno.store:set('n', 1) \
+         zeno.on('resync', function() \
+           print(pcall(function() zeno.store:update('n', function() error('no', 0) end) end)) \
+           local called, why = pcall(function() \
+             zeno.store:update('n', function(n) return n + #zeno.store:keys() end) end) \
+           print(called, why:find('may not call Zeno', 1, true) ~= nil) \
+           print(zeno.store:get('n')) \
+         end)",
+    );
+    bench.tell(Kind::Resync);
+    assert_eq!(bench.printed(), ["false\tno", "false\ttrue", "1"]);
+}

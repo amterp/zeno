@@ -149,12 +149,8 @@ impl Holding {
     }
 }
 
-/// The request whose events are being published: on which connection, and its correlation id.
-#[derive(Debug, Clone)]
-pub(crate) struct Cause {
-    pub(crate) connection: u64,
-    pub(crate) correlation: String,
-}
+/// The request whose events are being published.
+pub(crate) use zeno_lua::host::Cause;
 
 /// A subscription being gathered on a connection, from [`Api::begin`] to [`Api::go_live`].
 #[derive(Debug)]

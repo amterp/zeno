@@ -1,31 +1,32 @@
 //! What the runtime asks of the daemon (`zeno_lua::host::Host`).
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
 
 use zeno_lua::host::{
-    Bound, Called, Clock, Exec, ExecId, FileStat, Host, Intent, IoFailure, JsonMap, Machine,
-    MachineStatus, PanePlacement, PidInfo, PidWatch, PluginId, PluginIdentity, ProcessId,
+    Bound, Called, Cause, Clock, Exec, ExecId, FileStat, Holding, Host, Intent, IoFailure, JsonMap,
+    Machine, PanePlacement, PidInfo, PidWatch, PluginId, PluginIdentity, ProcessEvent, ProcessId,
     Publication, RecordPane, Refused, Spawn, SystemClock, World, WriteFile,
 };
 
+use super::pool::aside;
 use crate::clock::{self, Moment};
 use crate::session::Shared;
 use crate::verbs::Verbs;
 
 /// The daemon's clock, for plugins. The CPU time a handler spends and the local time zone are the
 /// machine's.
-pub(super) struct PluginClock {
+pub(crate) struct PluginClock {
     started: Moment,
     machine: SystemClock,
 }
 
 impl PluginClock {
-    pub(super) fn new() -> PluginClock {
+    pub(crate) fn new() -> PluginClock {
         PluginClock { started: clock::now(), machine: SystemClock::new() }
     }
 }
@@ -56,7 +57,7 @@ pub(super) struct DaemonHost {
     pub(super) spawns: Arc<super::spawn::Spawns>,
     pub(super) pid_watches: Option<super::pid::PidWatches>,
     pub(super) clock: Arc<dyn Clock>,
-    pub(super) cause: Arc<Mutex<Option<crate::api::Cause>>>,
+    pub(super) copy: super::shared_copy::SharedCopy,
 }
 
 impl Host for DaemonHost {
@@ -165,8 +166,8 @@ impl Host for DaemonHost {
         self.exec.submit(plugin, id, exec)
     }
 
-    fn cancel_exec(&self, id: ExecId) {
-        self.exec.cancel(id);
+    fn cancel_execs(&self, ids: &[ExecId]) {
+        self.exec.cancel(ids);
     }
 
     fn spawn(
@@ -196,42 +197,26 @@ impl Host for DaemonHost {
     }
 
     fn read_file(&self, path: &str, max_bytes: usize) -> Result<Vec<u8>, IoFailure> {
-        super::files::read(path, &self.machine.home, max_bytes)
+        aside(|| super::files::read(path, &self.machine.home, max_bytes))
     }
 
     fn write_file(&self, path: &str, content: &[u8], options: WriteFile) -> Result<(), IoFailure> {
-        super::files::write(path, &self.machine.home, content, options)
+        aside(|| super::files::write(path, &self.machine.home, content, options))
     }
 
     fn stat_file(&self, path: &str) -> Result<Option<FileStat>, IoFailure> {
-        super::files::stat(path, &self.machine.home)
+        aside(|| super::files::stat(path, &self.machine.home))
     }
 
-    fn world(&self) -> World {
-        let Some(shared) = self.shared.upgrade() else { return World::default() };
-        // One lock at a time, each let go before the next is taken.
-        let peers = shared.peers.speaking(zeno_daemon_proto::version::WORKSPACE_VERBS);
-        let (mut world, tab_floats) =
-            shared.lock().plugin_world(&shared.api.source(), &self.machine.name, &peers);
-        {
-            let messages = shared.messages();
-            messages.plugin_groups(&mut world);
-            world.person.in_reach = messages.helper_facts.person_in_reach;
+    fn world(&self) -> Arc<World> {
+        let Some(shared) = self.shared.upgrade() else { return Arc::default() };
+        self.copy.world(&shared, &self.machine)
+    }
+
+    fn time_holdings(&self, holdings: &mut [Holding]) {
+        if let Some(shared) = self.shared.upgrade() {
+            crate::messages::time_holdings(&shared, holdings);
         }
-        if shared.lock().workspace().is_none() {
-            world.workstation = crate::messages::human_home_elsewhere(&shared);
-        }
-        world.machine = self.machine.clone();
-        world.machines.push(MachineStatus {
-            daemon: self.machine.daemon.clone(),
-            name: self.machine.name.clone(),
-            version: self.machine.version.clone(),
-            state: "current".into(),
-        });
-        shared.api.linked.extend_plugin_world(&mut world);
-        crate::plugins::workspace::attach_pane_floats(&mut world, &tab_floats);
-        world.holdings = crate::messages::plugin_holdings(&shared);
-        world
     }
 
     fn linked_pane_settings(&self, placement: &PanePlacement) -> Option<BTreeMap<String, JsonMap>> {
@@ -259,7 +244,7 @@ impl Host for DaemonHost {
         asked: &zeno_api::ReadPane,
     ) -> Result<zeno_lua::host::PaneRead, zeno_verbs::Reason> {
         let shared = self.shared.upgrade().ok_or(zeno_verbs::Reason::Cannot)?;
-        crate::verbs::pane_text::read(&shared, asked)
+        aside(|| crate::verbs::pane_text::read(&shared, asked))
     }
 
     fn history(
@@ -267,7 +252,7 @@ impl Host for DaemonHost {
         asked: &zeno_lua::host::HistoryAsked,
     ) -> Result<zeno_api::Page, zeno_verbs::Reason> {
         let shared = self.shared.upgrade().ok_or(zeno_verbs::Reason::Cannot)?;
-        crate::verbs::group_log::read(&shared, asked)
+        aside(|| crate::verbs::group_log::read(&shared, asked))
     }
 
     fn forwards(
@@ -275,12 +260,12 @@ impl Host for DaemonHost {
         machine: Option<&str>,
     ) -> Result<Vec<zeno_api::Forward>, zeno_verbs::Reason> {
         let shared = self.shared.upgrade().ok_or(zeno_verbs::Reason::Cannot)?;
-        crate::verbs::forward::list(&shared, machine)
+        aside(|| crate::verbs::forward::list(&shared, machine))
     }
 
     fn read_canvas(&self, pane: &str) -> Result<zeno_lua::host::CanvasRead, zeno_verbs::Reason> {
         match self.shared.upgrade() {
-            Some(shared) => crate::verbs::canvas::read(&shared, pane),
+            Some(shared) => aside(|| crate::verbs::canvas::read(&shared, pane)),
             None => Err(zeno_verbs::Reason::Cannot),
         }
     }
@@ -291,13 +276,15 @@ impl Host for DaemonHost {
         full_page: bool,
     ) -> Result<zeno_lua::host::CanvasScreenshot, zeno_verbs::Reason> {
         let shared = self.shared.upgrade().ok_or(zeno_verbs::Reason::Cannot)?;
-        crate::verbs::canvas::screenshot(&shared, pane, full_page).map_err(|(reason, why)| {
-            log::info(
-                "plugin.canvas_screenshot_refused",
-                fields! { "pane" => pane, "reason" => reason.as_str(), "why" => why },
-            );
-            reason
-        })
+        aside(|| crate::verbs::canvas::screenshot(&shared, pane, full_page)).map_err(
+            |(reason, why)| {
+                log::info(
+                    "plugin.canvas_screenshot_refused",
+                    fields! { "pane" => pane, "reason" => reason.as_str(), "why" => why },
+                );
+                reason
+            },
+        )
     }
 
     fn scroll_canvas(
@@ -307,13 +294,15 @@ impl Host for DaemonHost {
         by_pages: Option<f64>,
     ) -> Result<zeno_lua::host::CanvasScrolled, zeno_verbs::Reason> {
         let shared = self.shared.upgrade().ok_or(zeno_verbs::Reason::Cannot)?;
-        crate::verbs::canvas::scroll(&shared, pane, to, by_pages).map_err(|(reason, why)| {
-            log::info(
-                "plugin.canvas_scroll_refused",
-                fields! { "pane" => pane, "reason" => reason.as_str(), "why" => why },
-            );
-            reason
-        })
+        aside(|| crate::verbs::canvas::scroll(&shared, pane, to, by_pages)).map_err(
+            |(reason, why)| {
+                log::info(
+                    "plugin.canvas_scroll_refused",
+                    fields! { "pane" => pane, "reason" => reason.as_str(), "why" => why },
+                );
+                reason
+            },
+        )
     }
 
     fn screenshot_window(
@@ -321,13 +310,15 @@ impl Host for DaemonHost {
         window: &str,
     ) -> Result<zeno_lua::host::WindowScreenshot, zeno_verbs::Reason> {
         let shared = self.shared.upgrade().ok_or(zeno_verbs::Reason::Cannot)?;
-        crate::verbs::workspace::window::screenshot(&shared, window).map_err(|(reason, why)| {
-            log::info(
-                "plugin.window_screenshot_refused",
-                fields! { "window" => window, "reason" => reason.as_str(), "why" => why },
-            );
-            reason
-        })
+        aside(|| crate::verbs::workspace::window::screenshot(&shared, window)).map_err(
+            |(reason, why)| {
+                log::info(
+                    "plugin.window_screenshot_refused",
+                    fields! { "window" => window, "reason" => reason.as_str(), "why" => why },
+                );
+                reason
+            },
+        )
     }
 
     fn navigate_canvas(
@@ -349,7 +340,7 @@ impl Host for DaemonHost {
             pane: pane.to_string(),
             r#move: r#move.into(),
         };
-        crate::verbs::canvas::navigate(&shared, asked).map_err(|(reason, why)| {
+        aside(|| crate::verbs::canvas::navigate(&shared, asked)).map_err(|(reason, why)| {
             log::info(
                 "plugin.canvas_navigation_refused",
                 fields! { "pane" => pane, "reason" => reason.as_str(), "why" => why },
@@ -361,7 +352,7 @@ impl Host for DaemonHost {
     fn open_url(&self, plugin: &PluginIdentity, url: &str) -> Result<(), zeno_verbs::Reason> {
         let shared = self.shared.upgrade().ok_or(zeno_verbs::Reason::Cannot)?;
         let name = plugin.name.as_str();
-        crate::verbs::open_url::open(&shared, url, name).map_err(|(reason, why)| {
+        aside(|| crate::verbs::open_url::open(&shared, url, name)).map_err(|(reason, why)| {
             log::info(
                 "plugin.open_url_refused",
                 fields! { "plugin" => name, "reason" => reason.as_str(), "why" => why },
@@ -400,27 +391,33 @@ impl Host for DaemonHost {
         }
     }
 
-    fn publish(&self, plugin: &PluginId, publication: Publication) -> Result<(), Refused> {
-        let session = || {
-            let shared = self.shared.upgrade().ok_or_else(|| Refused::because("unavailable"))?;
-            let cause = poison::lock(&self.cause, "daemon.plugin.decoration_cause").clone();
-            Ok((shared, cause))
-        };
+    fn publish(
+        &self,
+        plugin: &PluginId,
+        publication: Publication,
+        cause: Option<&Cause>,
+    ) -> Result<(), Refused> {
+        let session = || self.shared.upgrade().ok_or_else(|| Refused::because("unavailable"));
         match publication {
             Publication::Decoration { pane, key, decoration } => {
-                let (shared, cause) = session()?;
+                let shared = session()?;
+                let cause = cause.cloned();
                 shared.lock().set_plugin_decoration(plugin, &pane, key, decoration, cause)
             }
             Publication::Tag { pane, name, on } => {
-                let (shared, cause) = session()?;
-                shared.lock().set_plugin_tag(plugin, &pane, name, on, cause)
+                let shared = session()?;
+                shared.lock().set_plugin_tag(plugin, &pane, name, on, cause.cloned())
             }
-            publication => self.publish_record_or_event(plugin, publication, false),
+            publication => self.publish_record_or_event(plugin, publication, false, cause),
         }
     }
 
     fn restore_record(&self, plugin: &PluginId, record: Publication) -> Result<(), Refused> {
-        self.publish_record_or_event(plugin, record, true)
+        self.publish_record_or_event(plugin, record, true, None)
+    }
+
+    fn process_events(&self, id: ProcessId) -> Vec<ProcessEvent> {
+        self.spawns.take(id)
     }
 
     fn remove_plugin_records(&self, plugin: &PluginId) {
@@ -436,9 +433,9 @@ impl Host for DaemonHost {
         }
     }
 
-    fn pane_records(&self, pane: &str, state: RecordPane) {
+    fn pane_records(&self, plugin: &PluginId, pane: &str, state: RecordPane) {
         if let Some(shared) = self.shared.upgrade() {
-            shared.api.plugin_pane_records(pane, state, self.clock.now_ms());
+            shared.api.plugin_pane_records(plugin, pane, state, self.clock.now_ms());
         }
     }
 
@@ -474,6 +471,7 @@ impl DaemonHost {
         plugin: &PluginId,
         publication: Publication,
         restore: bool,
+        cause: Option<&Cause>,
     ) -> Result<(), Refused> {
         let shared = self.shared.upgrade().ok_or_else(|| Refused::because("unavailable"))?;
         let visible = match &publication {
@@ -493,14 +491,13 @@ impl DaemonHost {
             }
             _ => true,
         };
-        let cause = poison::lock(&self.cause, "daemon.plugin.action_cause").clone();
         shared.api.plugin_publication(
             plugin,
             publication,
             self.clock.as_ref(),
             restore,
             visible,
-            cause.as_ref(),
+            cause,
         )
     }
 }

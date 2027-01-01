@@ -188,8 +188,8 @@ impl Recorded {
             self.world.panes.iter().find(|fixture| fixture.id == pane).ok_or(Reason::NoPane)?;
         let projected = fixture.project().map_err(|_| Reason::Cannot)?;
         let holds = matches!(
-            projected.record.kind,
-            Some(zeno_api::pane::Kind::Canvas(canvas)) if canvas.kind() == kind
+            projected.record.body,
+            Some(zeno_api::pane::Body::Canvas(canvas)) if canvas.kind() == kind
         );
         if !holds {
             return Err(Reason::Cannot);
@@ -548,8 +548,10 @@ impl Host for RecordingHost {
         poison::lock(&self.execs, "plugin.test.exec").submit(id, exec, self.clock.monotonic())
     }
 
-    fn cancel_exec(&self, id: ExecId) {
-        poison::lock(&self.execs, "plugin.test.exec").waiting.retain(|(job, _, _)| *job != id);
+    fn cancel_execs(&self, ids: &[ExecId]) {
+        poison::lock(&self.execs, "plugin.test.exec")
+            .waiting
+            .retain(|(job, _, _)| !ids.contains(job));
     }
 
     fn spawn(
@@ -605,7 +607,7 @@ impl Host for RecordingHost {
         poison::lock(&self.files, "plugin.test.fs").stat(path, &self.recorded().world.machine.home)
     }
 
-    fn world(&self) -> World {
+    fn world(&self) -> Arc<World> {
         let recorded = self.recorded();
         let mut world = recorded.world.project();
         world.machines = recorded.machines();
@@ -616,7 +618,7 @@ impl Host for RecordingHost {
                 world.plugin_holdings.entry(plugin.clone()).or_default().push(post.clone());
             }
         }
-        world
+        Arc::new(world)
     }
 
     fn linked_pane_settings(&self, placement: &PanePlacement) -> Option<LinkedSettings> {
@@ -632,7 +634,7 @@ impl Host for RecordingHost {
             return Err(Reason::Unreachable);
         }
         let projected = fixture.project().map_err(|_| Reason::Cannot)?;
-        if matches!(projected.record.kind, Some(zeno_api::pane::Kind::Canvas(_))) {
+        if matches!(projected.record.body, Some(zeno_api::pane::Body::Canvas(_))) {
             return Err(Reason::Invalid);
         }
         let rows = recorded.pane_rows.get(&asked.pane).cloned().unwrap_or_default();
@@ -832,7 +834,12 @@ impl Host for RecordingHost {
         recorded.carry_out(change);
     }
 
-    fn publish(&self, plugin: &PluginId, publication: Publication) -> Result<(), Refused> {
+    fn publish(
+        &self,
+        plugin: &PluginId,
+        publication: Publication,
+        _cause: Option<&crate::host::Cause>,
+    ) -> Result<(), Refused> {
         self.publish_with_rate(plugin, publication, true)
     }
 
@@ -846,9 +853,9 @@ impl Host for RecordingHost {
         recorded.rates.remove(plugin);
     }
 
-    fn pane_records(&self, pane: &str, state: RecordPane) {
+    fn pane_records(&self, plugin: &PluginId, pane: &str, state: RecordPane) {
         self.recorded().records.retain_mut(|record| {
-            if record.pane.as_deref() != Some(pane) {
+            if record.plugin != *plugin || record.pane.as_deref() != Some(pane) {
                 return true;
             }
             record.visible = state == RecordPane::Open;

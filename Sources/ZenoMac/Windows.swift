@@ -21,6 +21,7 @@ public protocol ShellWindow: AnyObject {
   func apply(appearance: Core.Appearance)
   func apply(bindings: [Core.Binding])
   func apply(problems: [Problem])
+  func apply(copies: [RunningCopy])
   func apply(groups: [SidebarModel.MessageGroup])
   func apply(asking: [AskingEntry])
   func hold(_ held: HeldPaste)

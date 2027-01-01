@@ -32,10 +32,14 @@ fn overlays_unavailable() -> Rejection {
 /// Everything the runtime asks of whatever it runs inside: a daemon, or a test.
 ///
 /// Methods return at once except for bounded file operations. None calls back into the runtime.
-pub trait Host: Send {
-    /// The panes, groups and machines as they stand. Called at most once per handler, when the
-    /// handler first reads.
-    fn world(&self) -> World;
+pub trait Host: Send + Sync {
+    /// The panes, groups and machines as they stand, asked for at most once per handler, when it
+    /// first reads. Handlers that read before anything changes may be given the same copy.
+    fn world(&self) -> Arc<World>;
+
+    /// Fills in what changes with every moment, and so is in no copy of the workspace: how long
+    /// ago each pane in `holdings` last drew.
+    fn time_holdings(&self, _holdings: &mut [Holding]) {}
     /// Settings above the root for the placement carried by a linked pane observation.
     fn linked_pane_settings(
         &self,
@@ -161,20 +165,29 @@ pub trait Host: Send {
     fn ask_linked_banner_answers(&self) {}
     /// Queues a record, an event, a decoration or a tag and returns at once. Returns the cap it broke,
     /// if it broke one.
-    fn publish(&self, plugin: &PluginId, publication: Publication) -> Result<(), Refused>;
+    /// `cause` is the request that started the run which publishes, where one did.
+    fn publish(
+        &self,
+        plugin: &PluginId,
+        publication: Publication,
+        cause: Option<&Cause>,
+    ) -> Result<(), Refused>;
     fn restore_record(&self, plugin: &PluginId, record: Publication) -> Result<(), Refused> {
-        self.publish(plugin, record)
+        self.publish(plugin, record, None)
     }
     fn remove_plugin_records(&self, _plugin: &PluginId) {}
     fn set_plugin_order(&self, _plugins: &[PluginId]) {}
-    fn pane_records(&self, _pane: &str, _state: RecordPane) {}
+    /// Shows or hides what `plugin` records about a pane, as the pane opens, closes or is
+    /// forgotten.
+    fn pane_records(&self, _plugin: &PluginId, _pane: &str, _state: RecordPane) {}
     fn reconcile_records(&self, _world: &World) {}
 
     fn exec(&self, _plugin: &PluginIdentity, _id: ExecId, _exec: Exec) -> Result<(), IoFailure> {
         Err(IoFailure::new("exec_unavailable"))
     }
 
-    fn cancel_exec(&self, _id: ExecId) {}
+    /// Cancels programs that run or wait, all of them before another starts in the place of one.
+    fn cancel_execs(&self, _ids: &[ExecId]) {}
 
     fn spawn(
         &self,
@@ -186,6 +199,12 @@ pub trait Host: Send {
     }
 
     fn stop_spawn(&self, _id: ProcessId, _reason: &'static str) {}
+
+    /// What a process has produced since this was last asked. The host reads no more of a process
+    /// than fits until its plugin has asked again.
+    fn process_events(&self, _id: ProcessId) -> Vec<ProcessEvent> {
+        Vec::new()
+    }
 
     fn watch_pid(&self, _id: ProcessId, _request: PidWatch) -> Result<PidInfo, IoFailure> {
         Err(IoFailure::new("watch_unavailable"))
@@ -209,6 +228,13 @@ pub trait Host: Send {
     fn stat_file(&self, _path: &str) -> Result<Option<FileStat>, IoFailure> {
         Err(IoFailure::new("fs_unavailable"))
     }
+}
+
+/// A request of the public API: on which connection, and its correlation id.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Cause {
+    pub connection: u64,
+    pub correlation: String,
 }
 
 pub trait Clock: Send + Sync {
@@ -359,7 +385,7 @@ impl Clock for FakeClock {
 }
 
 /// Where each plugin's durable state is kept.
-pub trait PluginStore: Send {
+pub trait PluginStore: Send + Sync {
     fn load(&self, plugin: &PluginIdentity) -> Result<Option<Stored>, StoreError>;
     fn save(&self, plugin: &PluginIdentity, stored: &Stored) -> Result<(), StoreError>;
     /// Removes the state of every plugin named `plugin` but those in `keep`, and says whether
@@ -380,11 +406,11 @@ pub use crate::records::{ClosedPane, Group, Pane, reopenable};
 /// The panes, groups and machines as one handler sees them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct World {
-    pub panes: Vec<Pane>,
+    pub panes: Vec<Arc<Pane>>,
     pub workspace: crate::workspace::Workspace,
     /// Panes that are closed and can still be reopened.
     pub closed: Vec<ClosedPane>,
-    pub groups: Vec<Group>,
+    pub groups: Vec<Arc<Group>>,
     pub participants: BTreeMap<String, String>,
     pub machine: Machine,
     pub machines: Vec<MachineStatus>,
@@ -397,8 +423,12 @@ pub struct World {
 }
 
 impl World {
-    pub(crate) fn holdings_with_own(&self, plugin: &str) -> Vec<Holding> {
-        let mut holdings = self.holdings.clone();
+    /// `holdings`, this world's own, with the posts `plugin` made on its own account.
+    pub(crate) fn with_own_holdings(
+        &self,
+        mut holdings: Vec<Holding>,
+        plugin: &str,
+    ) -> Vec<Holding> {
         for own in self.plugin_holdings.get(plugin).into_iter().flatten() {
             let normal = holdings
                 .iter_mut()
@@ -423,12 +453,14 @@ impl World {
             return self
                 .panes
                 .iter()
-                .find(|pane| !pane.owned && pane.machine == machine && pane.named(name));
+                .find(|pane| !pane.owned && pane.machine == machine && pane.named(name))
+                .map(Arc::as_ref);
         }
-        self.panes.iter().find(|pane| pane.named(reference)).or_else(|| {
+        let named = self.panes.iter().find(|pane| pane.named(reference)).or_else(|| {
             let id = self.participants.get(reference)?;
             self.panes.iter().find(|pane| pane.record.pane == *id)
-        })
+        });
+        named.map(Arc::as_ref)
     }
 
     pub(crate) fn apply_local_facts(&mut self, report: &zeno_api::Pane) {
@@ -442,6 +474,7 @@ impl World {
                 && live.session == report.session
                 && live.context_generation == report.context_generation
         }) {
+            let pane = Arc::make_mut(pane);
             pane.record.facts.clone_from(&report.facts);
             pane.record.compacting_itself = report.compacting_itself;
         }
@@ -1159,6 +1192,8 @@ pub enum Intent {
         quiet: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         show_in_sidebar: Option<bool>,
+        #[serde(flatten)]
+        typed: NewPaneType,
         /// Optional workspace placement: tab, window, split, or floating placement.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         placement: Option<NewPlacement>,
@@ -1209,6 +1244,34 @@ pub enum Intent {
         #[serde(flatten)]
         guards: Guards,
     },
+}
+
+/// The type a pane is made with, and its arguments by name. No name is a shell.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NewPaneType {
+    #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(skip_serializing_if = "JsonMap::is_empty")]
+    pub args: JsonMap,
+}
+
+impl NewPaneType {
+    /// Reads the arguments as a request carries them: a JSON object, or empty for none.
+    pub fn read(name: Option<String>, args_json: &str) -> Result<NewPaneType, String> {
+        let args = match args_json {
+            "" => JsonMap::new(),
+            json => serde_json::from_str(json).map_err(|error| {
+                format!("the type's arguments are not a JSON object: {error}; nothing was made")
+            })?,
+        };
+        Ok(NewPaneType { name, args })
+    }
+
+    /// The arguments as a request carries them.
+    pub fn args_json(&self) -> String {
+        if self.args.is_empty() { String::new() } else { Json::from(self.args.clone()).to_string() }
+    }
 }
 
 /// Workspace placement options for `zeno.pane.new`.

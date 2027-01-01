@@ -22,7 +22,7 @@ use zeno_daemon_proto::connection;
 use zeno_daemon_proto::{self as proto, stream_message, stream_request};
 
 use crate::clock;
-use crate::pane::PaneIo;
+use crate::pane::OnGrid;
 use crate::session::{self, Shared};
 
 /// Output a bridge may have unacknowledged before the pane's program waits for it, unless the
@@ -282,9 +282,9 @@ pub(crate) fn serve(mut stream: UnixStream, shared: &Arc<Shared>) {
             return;
         }
     };
-    let terminal = shared.lock().pane_io(&attach.pane);
-    let io = match terminal {
-        Ok(io) => io,
+    let found = shared.lock().on_grid(&attach.pane);
+    let pane = match found {
+        Ok(pane) => pane,
         Err(rejected) => {
             let kind = if rejected.outcome == proto::Outcome::NotThere {
                 proto::AttachRefusal::NoPane
@@ -316,21 +316,21 @@ pub(crate) fn serve(mut stream: UnixStream, shared: &Arc<Shared>) {
     let id = NEXT_BRIDGE.fetch_add(1, Ordering::Relaxed);
     let credit = Credit::new(window(attach.window));
     let bridge = Bridge { id, frames, written, urgent, credit, full_since: None, socket };
-    if let Err(refusal) = io.attach(bridge, grid, attach.takeover) {
+    if let Err(refusal) = pane.attach(bridge, grid, attach.takeover) {
         refuse(refusal.frames, refusal.kind, refusal.reason);
         return;
     }
     log::info("daemon.stream.attached", fields! { "pane" => attach.pane, "bridge" => id });
 
-    follow(&mut stream, &io, id, &attach.pane);
+    follow(&mut stream, &pane, id, &attach.pane);
     // Dropping the bridge, if the pane still holds it, ends the writer, which hangs the
     // connection up once what is queued is written.
-    io.detach(id);
+    pane.detach(id);
     log::info("daemon.stream.detached", fields! { "pane" => attach.pane, "bridge" => id });
 }
 
 /// Reads a bridge's credit and resizes until it hangs up or is detached.
-fn follow(stream: &mut UnixStream, io: &Arc<PaneIo>, id: u64, pane: &str) {
+fn follow(stream: &mut UnixStream, shown: &OnGrid, id: u64, pane: &str) {
     loop {
         let request = match connection::receive::<proto::StreamRequest>(stream) {
             Ok(Some(request)) => request,
@@ -349,9 +349,9 @@ fn follow(stream: &mut UnixStream, io: &Arc<PaneIo>, id: u64, pane: &str) {
             }
         };
         match request.request {
-            Some(stream_request::Request::Credit(credit)) => io.acknowledge(id, credit.bytes),
+            Some(stream_request::Request::Credit(credit)) => shown.acknowledge(id, credit.bytes),
             Some(stream_request::Request::Resize(resize)) => match resize.grid.map(session::grid) {
-                Some(Ok(grid)) => io.resize(grid),
+                Some(Ok(grid)) => shown.resize(grid),
                 Some(Err(reason)) => log::warn(
                     "daemon.stream.bad_resize",
                     fields! {

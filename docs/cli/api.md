@@ -41,13 +41,14 @@ does a `zeno msg` verb.
 A version is a major and a minor. The daemon serves a client of its own major no older than the
 oldest version it still serves, and a newer minor too, saying its own version in the Welcome; the
 client then checks that it can read that daemon. A release that changes the schema raises the minor
-once. A daemon that speaks 0.11 serves clients from 0.8 onward.
-Until Zeno's 1.0 the API is 0.x and a minor may break clients; the release notes say when one
-does. `Welcome.machine.features` lists every request and topic this daemon serves. A field added
-to an existing request has an entry in `features.options` as `<request>.<field>`. A field added to
-an existing answer or event is covered by an entry in `features.fields`, which can cover several
-fields introduced together. The registry in `proto/zeno_api.features.toml` tracks these entries
-for additions above the oldest minor served.
+once. A daemon that speaks 0.18 serves clients from 0.18 onward. Until Zeno's 1.0 the API is 0.x and
+a minor may break clients; the release notes say when one does. `Welcome.machine.features` lists
+every request and topic this daemon serves. A field added to an existing request has an entry in
+`features.options` as `<request>.<field>`. A field added to an existing answer or event is covered
+by an entry in `features.fields`, which can cover several fields introduced together. The registry
+in `proto/zeno_api.features.toml` tracks these entries for additions above the oldest minor served.
+A daemon that serves you has everything this page marks with that minor or an older one, so such an
+addition has no entry, and needs no check.
 
 ## Publishing an overlay
 
@@ -125,19 +126,16 @@ says so rather than answering nothing.
 
 ### msg.post
 
-Posts as `zeno msg post` does: as the human unless `as` names another participant, to the group
-it names or, naming none, the conversation holding only the author and `to`, made for it when there
-is none.
-Every post records the client's name from its Hello, shown beside the author as `Alex (@human) via
-lookout`. That name is attribution, not identity: any program can give any name. Since 0.8, a
-post Zeno made for a plugin, by `@zeno`, names that plugin in `via_plugin`
-(`msg.post.via_plugin` in `features.fields`). Since 0.11, a post an HTML canvas's page made
-has `author_kind` `AUTHOR_KIND_CANVAS` (`msg.post.author_kind` in `features.fields`); on every
-other post it is unset. A post offering
-`options` is a question, and one with `answering` answers a question. An answer is composed as the
-CLI composes one, `Answer: Yes` and then the post's body as a note, and goes to whoever asked
-unless `to` names others. A question takes one answer, so a second is refused ANSWERED, and a
-phone can say it was answered at the desk.
+Posts as `zeno msg post` does: as the human unless `as` names another participant, to the group it
+names or, naming none, the conversation holding only the author and `to`, made for it when there is
+none. Every post records the client's name from its Hello, shown beside the author as `Alex (@human)
+via lookout`. That name is attribution, not identity: any program can give any name. Since 0.8, a
+post Zeno made for a plugin, by `@zeno`, names that plugin in `via_plugin`. Since 0.11, a post an
+HTML canvas's page made has `author_kind` `AUTHOR_KIND_CANVAS`; on every other post it is unset. A
+post offering `options` is a question, and one with `answering` answers a question. An answer is
+composed as the CLI composes one, `Answer: Yes` and then the post's body as a note, and goes to
+whoever asked unless `to` names others. A question takes one answer, so a second is refused
+ANSWERED, and a phone can say it was answered at the desk.
 
 Since 0.3, an `answering` with no `answer` answers the question in the post's own words, picking
 none of its answers: the body is composed `Answer: ` and then the words, and a post with no words
@@ -180,12 +178,11 @@ is safe in both, and settles it once that machine answers. A post whose daemon w
 its answer came is UNKNOWN on every repeat. Where the human is homed on another machine, a post as
 them is refused UNSUPPORTED: post through that machine's daemon.
 
-Since 0.7, `Posted.recipient_outcomes` describes how the daemon first tried to reach each
-resolved recipient. A held wake reports DEFERRED and can include the reason. A harness with
-no readable prompt and no other wake route reports NO_READABLE_PROMPT. A known unreachable
-machine reports UNREACHABLE. An older peer's answer or a lost reply can give UNKNOWN.
-`features.fields` advertises this as `msg.post.recipient_outcomes`. An older daemon or a
-repeated operation can omit the list.
+Since 0.7, `Posted.recipient_outcomes` describes how the daemon first tried to reach each resolved
+recipient. A held wake reports DEFERRED and can include the reason. A harness with no readable
+prompt and no other wake route reports NO_READABLE_PROMPT. A known unreachable machine reports
+UNREACHABLE. An older peer's answer or a lost reply can give UNKNOWN. A repeated operation can omit
+the list.
 
 Since 0.8, `about` names the pane the post is about, here or on a linked machine, which `expect`
 and `unless` are checked against once before the post is sent: `expect` as for `pane.compact`, and
@@ -217,22 +214,23 @@ dismissing a notification read nothing for the human.
 
 ### pane.new
 
-Makes a pane as `zeno pane new --run` does: a command in a directory, which must be absolute, in
-a tab of its own and hidden if asked. As a helper of another pane it is hidden among its parent's
+Makes a pane as `zeno pane new --run` does: a command in a directory, which must be absolute, in a
+tab of its own and hidden if asked. As a helper of another pane it is hidden among its parent's
 helpers, quiet unless asked otherwise, and in its parent's directory unless given one. Since 0.11,
-`env` sets variables for the command (`pane.new.env` in `Features.options`), and optional placement
-fields (`tab`, `window`, `split`, `floating`, `scope`, `rect`, `minimized`, advertised as
-`pane.new.<field>` in `Features.options`) route creation through the workstation daemon to place
-the new pane in an existing tab or float it over a tab or window. `tab` takes a tab's id, or a
-pane's id to put the new pane wherever that pane is: in its tab, or over its window with `scope`
-`window`.
+`env` sets variables for the command, and optional placement fields (`tab`, `window`, `split`,
+`floating`, `scope`, `rect`, `minimized`) route creation through the workstation daemon to place the
+new pane in an existing tab or float it over a tab or window. `tab` takes a tab's id, or a pane's id
+to put the new pane wherever that pane is: in its tab, or over its window with `scope` `window`.
 
 Since 0.15, `beside` names the pane a `split` splits, in place of its tab's selected pane, and
-`ratio` is the share of the split that pane keeps, above 0 and below 1 (`pane.new.beside` and
-`pane.new.ratio` in `Features.options`).
+`ratio` is the share of the split that pane keeps, above 0 and below 1.
 
-Since 0.12, use `show_in_sidebar = false` to leave the pane out of the sidebar. The daemon
-advertises this option as `pane.new.show_in_sidebar`.
+Since 0.12, use `show_in_sidebar = false` to leave the pane out of the sidebar.
+
+Since 0.18, `type` names the pane's type, `terminal` when unset, and `args_json` is a JSON object of
+the arguments the type declares, by name. The daemon checks both before it makes anything, and
+refuses a name or an argument it does not know. A type that draws rows runs no program, so it takes
+no `run`, `directory`, `env` or `helper_of`.
 
 `machine`, a daemon's identity from `Source.daemon`, makes it on that machine: the answering
 daemon's own, or since 0.8 a machine linked to it ("Other machines"). It carries an operation id
@@ -244,13 +242,11 @@ lost its result. The header's "Operation ids" has the rest.
 
 ### pane.send
 
-Types into a pane as `zeno pane send` does: the text, then each key as a keystroke a dialog or
-menu reads, then Return if asked. Text sent to an agent whose prompt already holds a draft is
-refused unless the request asks to append, since the next Return would submit both. A key the
-daemon cannot read, or a send of nothing, is refused INVALID before anything is typed. Text with a
-line longer than the pane's terminal takes is refused too, and since 0.15 `force` sends it anyway;
-test for `pane.send.force` in `features.options`. A linked daemon older than 0.15 ignores `force`
-and still refuses the text.
+Types into a pane as `zeno pane send` does: the text, then each key as a keystroke a dialog or menu
+reads, then Return if asked. Text sent to an agent whose prompt already holds a draft is refused
+unless the request asks to append, since the next Return would submit both. A key the daemon cannot
+read, or a send of nothing, is refused INVALID before anything is typed. Text with a line longer
+than the pane's terminal takes is refused too, and since 0.15 `force` sends it anyway.
 
 With `confirm`, the daemon reads the pane back: DONE once the text shows more often than it did,
 REFUSED when the pane shows it was not taken, and UNKNOWN when the pane changed without showing it
@@ -337,18 +333,17 @@ multiline follow-ups use bracketed paste. The daemon types the compaction once t
 at an empty prompt. A pane running no agent, or one whose harness Zeno cannot compact, is
 refused. A compaction already queued for the pane is replaced and ends `superseded`.
 
-Since 0.8, `guards` (`pane.guards` in `features.options`) say what must still hold, so a client
-that decided from an earlier read acts only if nothing has moved since. `expect` names fields of
-the pane with the values the client read: `session`, `harness`, `parent`, `state`,
-`compacting_itself` and `context_generation`, and the number of an episode the client read
-(`turn`, `work`, `rest`, `block`, `wait`, `unread_input`, `orphan`), which the pane must still be
-in; `absent` lists the ones the pane must not have.
-`unless` takes `pending`, which refuses while the pane has a compaction, a clear, a line or the
-prompt after one queued, and `holding`, which refuses while the member in the pane holds a message
-unread. `give_up_after_ms` is how long the daemon tries, 10 minutes when it is 0. The daemon that
-runs the pane checks `expect` when it takes the work up and again before each line it types, and
-`unless` when it takes the work up. A guard that fails is answered REFUSED with the reason
-`guard <word>`, the word being the field or the condition that failed.
+Since 0.8, `guards` say what must still hold, so a client that decided from an earlier read acts
+only if nothing has moved since. `expect` names fields of the pane with the values the client read:
+`session`, `harness`, `parent`, `state`, `compacting_itself` and `context_generation`, and the
+number of an episode the client read (`turn`, `work`, `rest`, `block`, `wait`, `unread_input`,
+`orphan`), which the pane must still be in; `absent` lists the ones the pane must not have. `unless`
+takes `pending`, which refuses while the pane has a compaction, a clear, a line or the prompt after
+one queued, and `holding`, which refuses while the member in the pane holds a message unread.
+`give_up_after_ms` is how long the daemon tries, 10 minutes when it is 0. The daemon that runs the
+pane checks `expect` when it takes the work up and again before each line it types, and `unless`
+when it takes the work up. A guard that fails is answered REFUSED with the reason `guard <word>`,
+the word being the field or the condition that failed.
 
 ### Operations on verbs
 
@@ -396,7 +391,7 @@ compaction or a clear, `then`.
 ### pane.type
 
 Since 0.8. Types a line into a pane's agent once it is idle at an empty prompt, as a plugin's
-`pane:type` does, and presses Return. `turn_by` says whom the turn it starts is for: `message`,
+`pane:type_line` does, and presses Return. `turn_by` says whom the turn it starts is for: `message`,
 the default, or `chore`, a line nobody waits on. Takes `guards` as `pane.compact` does.
 
 ### msg.ring
@@ -426,9 +421,8 @@ ending the reason `exists`. A change whose answer was lost on its way back is `U
 group before making it again under another operation.
 
 Showing a group's conversation in a window is a change to the workspace: `workspace.change` takes
-`msg_open` and `msg_close` since 0.15, from a daemon whose `features.options` holds
-`workspace.change.msg_open` and `workspace.change.msg_close`. Opening is answered with the pane in
-`Answer.made`, and `ALREADY_SO` when it was open with the keyboard in it.
+`msg_open` and `msg_close` since 0.15. Opening is answered with the pane in `Answer.made`, and
+`ALREADY_SO` when it was open with the keyboard in it.
 
 ### forward.add, forward.list, forward.remove, forward.open
 
@@ -573,15 +567,14 @@ did not load, with the script's URL as `source`.
 
 Since 0.14. Returns a PNG of a canvas's page with its `width_px` and `height_px`, taken by the Zeno
 window that draws it: the part in view, at the display's pixel scale. Since 0.17, `full_page` asks
-for the whole page, and Welcome lists `pane.screenshot_canvas.full_page` in `features.options`. A page
-too large for one picture is refused with its size, and a window older than daemon protocol 1.30
-gives NEEDS_WINDOW rather than a picture of the part in view. The window needs no Screen
-Recording permission. The daemon asks the app attached to the canvas's daemon and waits up to 10
-seconds for the picture. It refuses a missing pane as NOT_FOUND, a terminal as INVALID, no attached
-app as NEEDS_WINDOW, and a window that cannot be reached or does not answer in time as
-UNAVAILABLE. A window that cannot take the picture, because the canvas is hidden or still loading,
-is refused with its reason. A request naming a pane on another machine is carried to the daemon
-running it. Welcome advertises `pane.screenshot_canvas`.
+for the whole page. A page too large for one picture is refused with its size, and a window older
+than daemon protocol 1.30 gives NEEDS_WINDOW rather than a picture of the part in view. The window
+needs no Screen Recording permission. The daemon asks the app attached to the canvas's daemon and
+waits up to 10 seconds for the picture. It refuses a missing pane as NOT_FOUND, a terminal as
+INVALID, no attached app as NEEDS_WINDOW, and a window that cannot be reached or does not answer in
+time as UNAVAILABLE. A window that cannot take the picture, because the canvas is hidden or still
+loading, is refused with its reason. A request naming a pane on another machine is carried to the
+daemon running it. Welcome advertises `pane.screenshot_canvas`.
 
 ### pane.scroll_canvas
 
@@ -649,16 +642,21 @@ and whether it is hidden or quiet. An event when a pane appears, when anything a
 it changes, and its id when it closes. A client replaces what it holds of a pane with each event's.
 The feed carries pane records. A title change arrives with the next pane update.
 
-Since 0.8, `Pane.kind` selects one of `terminal`, `canvas`, and `conversation`. A reader
-lists a pane whose kind is absent and refuses terminal commands for it.
+Since 0.18, `Pane.type` names the pane's type: `terminal`, `canvas` or `conversation`, which Zeno
+ships, or a plugin's name and the type's, such as `files.browser`. `type_source` says where the type
+came from. `content` says what the pane holds: a shell, rows its type draws, a web page or document,
+or a conversation. A type can be built on any content, so read `content` to learn what a pane takes,
+and `type` to find the panes of one type. The oneof `body` holds the detail of a canvas or a
+conversation. A reader lists a pane whose content it does not know and refuses terminal commands for
+it. These replaced the oneof `kind`, and a client from before 0.18 is refused.
 
-Since 0.8, a pane includes `state_source` alongside its agent state (`pane.program_status` in
-`features.fields`). To draw a pane, use `display_state` and `display_state_source`. When OSC 7501
-supplies the display, look up `display_program_status_id` in `program_status`. An empty id selects
-the root record. Records carry the pane's program-reported state, message, title, app, progress and
-provenance. An OSC error record has state `STATE_ERROR`. If the pane displays that record,
-`display_state` is `DISPLAY_STATE_ERROR`. Use `state` to follow agent detection and `state_since_ms`
-to time that state. A program record carries its own `since_ms`.
+Since 0.8, a pane includes `state_source` alongside its agent state. To draw a pane, use
+`display_state` and `display_state_source`. When OSC 7501 supplies the display, look up
+`display_program_status_id` in `program_status`. An empty id selects the root record. Records carry
+the pane's program-reported state, message, title, app, progress and provenance. An OSC error record
+has state `STATE_ERROR`. If the pane displays that record, `display_state` is `DISPLAY_STATE_ERROR`.
+Use `state` to follow agent detection and `state_since_ms` to time that state. A program record
+carries its own `since_ms`.
 
 Since 0.9, a pane with no agent holds the command its shell is running as one more record, with id
 `@command`. Its `source` is `STATE_SOURCE_OSC133` when shell integration reported it and
@@ -694,19 +692,17 @@ agent's `session` changes, in the same event or one just before or after it; a c
 its own.
 
 Since 0.8, `context_generation` numbers the agent's context. The daemon raises it whenever the
-context starts
-over: an agent arriving or leaving, the agent's session replaced by another, a clear or a
-compaction its harness reported, and once when the pane comes back after a restart or a reopen. It
-never falls, and a handoff keeps it. Unlike `session`, which a clear can keep, it tells two
-contexts apart, so a client that acts on what it read can ask the daemon to act only if `context_generation`
-has not moved since. When it rises, the context's `context_used` and `context_tokens` are absent
-until the agent reports them again, unless the report that began the context gave them. Welcome
-lists `pane.context_generation` in `features.fields`. `context_used` is a percent from 0 to 100.
+context starts over: an agent arriving or leaving, the agent's session replaced by another, a clear
+or a compaction its harness reported, and once when the pane comes back after a restart or a reopen.
+It never falls, and a handoff keeps it. Unlike `session`, which a clear can keep, it tells two
+contexts apart, so a client that acts on what it read can ask the daemon to act only if
+`context_generation` has not moved since. When it rises, the context's `context_used` and
+`context_tokens` are absent until the agent reports them again, unless the report that began the
+context gave them. `context_used` is a percent from 0 to 100.
 
-Since 0.7, `Pane.session_transcript` can carry the session ID, an absolute transcript path on
-the pane's machine, and a normalized working directory. It comes from the pane's foreground
-harness, with the matching session ID and directory. `features.fields` advertises it as
-`pane.session_transcript`. The field stays absent until a matching report arrives.
+Since 0.7, `Pane.session_transcript` can carry the session ID, an absolute transcript path on the
+pane's machine, and a normalized working directory. It comes from the pane's foreground harness,
+with the matching session ID and directory. The field stays absent until a matching report arrives.
 
 Live handoff carries the value with the pane. A cold restart, reopen, agent replacement,
 directory change, or session change can leave it absent until a fresh report. The API returns
@@ -714,14 +710,12 @@ the reported path. A client that opens it on the pane's machine must verify the 
 directory, and containment of the opened file in the harness's transcript directory.
 
 Since 0.8, `Facts.context_tokens` carries raw context token count where the harness's adapter
-reports one (`pane.facts.context_tokens` in `features.fields`). `Pane.idle_since_ms` dates when the
-pane entered shown state `IDLE` after the `waiting` and `done` overlays (`pane.idle_since_ms`), and
-is absent while the pane is not `IDLE` or when the daemon did not see it become idle.
-`Pane.last_input_at_ms` (`pane.last_input_at_ms` in `features.fields`) dates when the pane last
-accepted interactive or programmatic input, including a doorbell wake. It is absent until input is
-accepted. A snapshot or the next pane change carries the latest timestamp. Input alone does not
-publish a pane change. Both timestamps are milliseconds since the Unix epoch on the pane's daemon
-clock and survive live handoff.
+reports one. `Pane.idle_since_ms` dates when the pane entered shown state `IDLE` after the `waiting`
+and `done` overlays, and is absent while the pane is not `IDLE` or when the daemon did not see it
+become idle. `Pane.last_input_at_ms` dates when the pane last accepted interactive or programmatic
+input, including a doorbell wake. It is absent until input is accepted. A snapshot or the next pane
+change carries the latest timestamp. Input alone does not publish a pane change. Both timestamps are
+milliseconds since the Unix epoch on the pane's daemon clock and survive live handoff.
 
 Since 0.9, `Facts.context_window_tokens` carries the size of the model's whole context window in
 tokens, where the harness's adapter reports one (`pane.facts.context_window_tokens`). It is kept
@@ -765,14 +759,14 @@ is paused, the number of its latest entry and the human's place in it. An event 
 made, changes or is deleted, and one for every entry logged, a post with its body. A post can be
 up to 1 MiB, so `msg.history` is how a client catches up on a long backlog.
 
-Since 0.14 (`msg.participants` in `features.fields`), each name a group gives a participant comes
-with a `Participant` beside it: a group's `participants` beside its `members`, a post's
-`author_participant` and `to_participants` beside `author` and `to`, and a waiting post's
-`author_participant`. Each gives the participant's pane id, when it is an agent in a pane, and the
-identity of the daemon it runs on, as `Source.daemon` names it, so a client need not take
-`name@machine` apart to find either. A pane on another machine is given when that machine's daemon
-said it; the daemon is empty for a machine that is not linked. They say where the participant is
-now, not where it was when it posted. Address a participant by its name, as before.
+Since 0.14, each name a group gives a participant comes with a `Participant` beside it: a group's
+`participants` beside its `members`, a post's `author_participant` and `to_participants` beside
+`author` and `to`, and a waiting post's `author_participant`. Each gives the participant's pane id,
+when it is an agent in a pane, and the identity of the daemon it runs on, as `Source.daemon` names
+it, so a client need not take `name@machine` apart to find either. A pane on another machine is
+given when that machine's daemon said it; the daemon is empty for a machine that is not linked. They
+say where the participant is now, not where it was when it posted. Address a participant by its
+name, as before.
 
 ### Attention
 
@@ -841,11 +835,10 @@ floating/tiling options and `PaneSetRect`) with the same guards and operation ID
 `WorkspaceSnapshot.Window.focused_float` records which window-scoped float holds the keyboard. A
 linked daemon forwards workspace requests to the workstation. The workstation keeps membership,
 order, focus, window floats and frames, and asks the daemon that owns the pane or tab to change its
-layout. Since 0.15, `PaneResize` moves a tiled pane's divider or evens out its tab, row or column
-(`workspace.change.pane_resize` in `Features.options`), and `PaneMove` takes `onto`, `new_tab` and
-`name` (`workspace.change.pane_move.<field>`). A disconnected or older link refuses a request it
-cannot carry. See
-[Workspace verbs](../contracts.md#47-workspace-verbs) for the supported changes and their results.
+layout. Since 0.15, `PaneResize` moves a tiled pane's divider or evens out its tab, row or column,
+and `PaneMove` takes `onto`, `new_tab` and `name`. A disconnected or older link refuses a request it
+cannot carry. See [Workspace verbs](../contracts.md#47-workspace-verbs) for the supported changes
+and their results.
 
 Two changes came in 0.15. `tab_hide` takes a tab out of its window on every machine holding part of
 it, with its panes still running, and is ALREADY_SO for a hidden tab. `pane_set_font_size` sets how
@@ -887,9 +880,9 @@ makes a pane twice. A request that machine's daemon does not list in its own fea
 UNSUPPORTED here, and nothing is sent.
 
 A daemon answers for its direct links. A client on the laptop sees the laptop and every linked
-devenv. A client on a devenv sees that devenv and the laptop. A machine whose Zeno is older
-than 0.31 keeps its link for messages and appears in the API after it is updated. The daemon's log
-says so as `daemon.api.link_too_old`.
+devenv. A client on a devenv sees that devenv and the laptop. A machine whose daemon speaks a
+protocol older than 1.32 keeps its link for messages and appears in the API after it is updated. The
+daemon's log says so as `daemon.api.link_too_old`.
 
 Since 0.8, the local daemon keeps the app's last SSH configuration and maintains the links
 after the app closes. A Welcome with `machines.ssh_links` advertises link status in
@@ -974,11 +967,10 @@ and prints one JSON object per line (NDJSON), flushed per line, until stopped:
 - When the daemon ends the stream cleanly, the last line is `{"type":"ended","reason":...,
   "epoch":...,"reached":...,"detail":...,"resubscribe":true|false}` and the command exits 3.
 
-JSON shows each protobuf oneof's name and the arm it holds. For example, a canvas pane has
-`"kind": "canvas"` and a `canvas` object. An unset oneof has a `null` value and no arm.
-The subscription's `epoch` can be any nonzero unsigned 64-bit integer. It prints with every
-digit. Use an integer-preserving JSON parser to compare epochs since a double can lose digits
-above 2^53.
+JSON shows each protobuf oneof's name and the arm it holds. For example, a canvas pane has `"body":
+"canvas"` and a `canvas` object. An unset oneof has a `null` value and no arm. The subscription's
+`epoch` can be any nonzero unsigned 64-bit integer. It prints with every digit. Use an
+integer-preserving JSON parser to compare epochs since a double can lose digits above 2^53.
 
 Delivery of `ended` is best-effort: a consumer that falls behind the daemon's queue budget receives
 `ended` with `"reason": "fell_behind"` and `"resubscribe": true` if it reads within five seconds,

@@ -273,7 +273,7 @@ const API_TO_LUA: &[(&str, &[&str])] = &[
     ("pane.set_hidden", &["zeno.pane.hide", "zeno.pane.show"]),
     ("pane.set_quiet", &["zeno.pane.quiet"]),
     ("pane.set_seen", &["zeno.pane.mark_seen", "zeno.pane.mark_unread"]),
-    ("pane.type", &["pane:type"]),
+    ("pane.type", &["pane:type_line"]),
     ("pane.write_canvas", &["zeno.canvas.write"]),
     ("ui.put_overlay", &["ui.overlay"]),
     ("ui.remove_overlay", &["ui.remove_overlay"]),

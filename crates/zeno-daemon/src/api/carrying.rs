@@ -40,7 +40,7 @@ pub(super) fn carried(shared: &Shared, caller: &Caller, request: &api::Request) 
             name,
             "api.read_pane" | "pane.send" | "pane.compact" | "pane.clear" | "pane.restart"
         )
-        && shared.api.linked.pane(pane).is_some_and(|(pane, _)| pane.kind.is_none())
+        && shared.api.linked.pane(pane).is_some_and(|(pane, _)| pane.body.is_none())
     {
         refused(
             request.correlation.clone(),
@@ -180,13 +180,6 @@ pub(super) fn carry_as(
         );
         return refused(correlation, api::Refusal::Unsupported, reason);
     }
-    if asks_for_a_full_page(&request) && !reaching.takes(FULL_PAGE) {
-        let reason = format!(
-            "the daemon on {machine}, Zeno {}, cannot picture a whole page; nothing was sent there",
-            reaching.machine.version
-        );
-        return refused(correlation, api::Refusal::Unsupported, reason);
-    }
     if let Err(reason) = scope_operation(&mut request, client) {
         return refused(correlation, api::Refusal::Invalid, reason);
     }
@@ -222,19 +215,6 @@ pub(super) fn carry_as(
             format!("whether {machine} did this is unknown: {why}"),
         ),
     }
-}
-
-const FULL_PAGE: &str = "pane.screenshot_canvas.full_page";
-
-/// Asked before carrying, since a daemon that does not know the option would ignore it and send a
-/// picture of the part in view as though it were the page.
-fn asks_for_a_full_page(request: &api::Request) -> bool {
-    matches!(
-        &request.request,
-        Some(api::request::Request::Pane(api::PaneRequest {
-            request: Some(api::pane_request::Request::ScreenshotCanvas(asked)),
-        })) if asked.full_page
-    )
 }
 
 fn lost(correlation: String, outcome: api::Outcome, reason: String) -> api::Answer {
@@ -345,35 +325,6 @@ mod tests {
         );
         assert!(answer.reason.contains("devenv (dfar)"), "{}", answer.reason);
         assert!(carrier.unwrap().sent.lock().unwrap().is_empty());
-    }
-
-    #[test]
-    fn a_whole_page_is_not_asked_of_a_daemon_that_would_picture_the_part_in_view() {
-        let done = api::Answer { outcome: api::Outcome::Done.into(), ..api::Answer::default() };
-        let name = "pane.screenshot_canvas";
-        let asked = |full_page| api::Request {
-            correlation: "c1".to_string(),
-            request: Some(api::request::Request::Pane(api::PaneRequest {
-                request: Some(api::pane_request::Request::ScreenshotCanvas(
-                    api::ScreenshotCanvas { pane: "p1".to_string(), full_page },
-                )),
-            })),
-        };
-        let (mut reaching, carrier) = reaching(&[name], Some(Ok(done)));
-        let carrier = carrier.unwrap();
-        let answer = carry(1, "lookout", asked(true), name, &reaching);
-        assert_eq!(
-            (answer.outcome(), answer.refusal()),
-            (api::Outcome::Refused, api::Refusal::Unsupported)
-        );
-        assert!(carrier.sent.lock().unwrap().is_empty());
-        assert_eq!(
-            carry(1, "lookout", asked(false), name, &reaching).outcome(),
-            api::Outcome::Done
-        );
-        reaching.machine.features.as_mut().unwrap().options.push(FULL_PAGE.to_string());
-        assert_eq!(carry(1, "lookout", asked(true), name, &reaching).outcome(), api::Outcome::Done);
-        assert_eq!(carrier.sent.lock().unwrap().len(), 2);
     }
 
     #[test]

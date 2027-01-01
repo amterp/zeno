@@ -188,7 +188,7 @@ fn a_local_facts_listener_keeps_current_scope_and_reopen_identity() {
     assert_eq!(bench.printed(), ["70"]);
 
     let mut reopened = pane;
-    reopened.kind_fields.insert("reopened_after".into(), 1.into());
+    reopened.body_fields.insert("reopened_after".into(), 1.into());
     assert_eq!(reopened.project().unwrap().record.reopened_after, Some(1));
     bench.host.recorded().world.panes[0] = reopened;
     bench.runtime.deliver_batch(changed);

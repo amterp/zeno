@@ -21,6 +21,7 @@ use zeno_daemon_proto::{self as proto, pane_request, request::Service, session_r
 
 use crate::attribution;
 use crate::clock;
+use crate::copies::Copies;
 use crate::ready_line;
 use crate::restart::Restarting;
 use crate::session::{Handled, Reply, Session, Shared, Starting, Stop};
@@ -528,6 +529,19 @@ pub(crate) fn serve(
             Some(Service::Session(proto::SessionRequest {
                 request: Some(session_request::Request::ListMachineLinks(_)),
             })) => Handled::Reply(shared.machine_links.list()),
+            Some(Service::Session(proto::SessionRequest {
+                request: Some(session_request::Request::RunCopy(asked)),
+            })) => {
+                let answered = Answered::after(request.id, name, received, lock);
+                let work = move |shared: &Shared, gone: &(dyn Fn() -> bool + Sync)| {
+                    Copies::answer(shared, asked, &|| !gone())
+                };
+                run_later(shared, &outbox, "copy", work, &reader_ended, answered);
+                continue;
+            }
+            Some(Service::Session(proto::SessionRequest {
+                request: Some(session_request::Request::CancelCopy(asked)),
+            })) => Handled::Reply(shared.copies.cancel(&asked.id)),
             // Outside the session's lock, as every post is: messages have their own.
             Some(Service::Session(proto::SessionRequest {
                 request: Some(session_request::Request::PostFromCanvas(asked)),
@@ -665,7 +679,10 @@ pub(crate) fn serve(
                     messages::Handled::Reply(reply) => Handled::Reply(reply),
                     messages::Handled::Carrying(carrying) => {
                         let answered = Answered::after(request.id, name, received, lock);
-                        carry_later(shared, &outbox, *carrying, &reader_ended, answered);
+                        let work = move |shared: &Shared, gone: &(dyn Fn() -> bool + Sync)| {
+                            carrying.run(shared, gone)
+                        };
+                        run_later(shared, &outbox, "carry", work, &reader_ended, answered);
                         continue;
                     }
                 }
@@ -763,12 +780,11 @@ pub(crate) fn serve(
                 let started = starting.start();
                 locked().started(*starting, started)
             }
-            Handled::ReopenCanvas(starting) => {
+            Handled::Reopen(starting) => {
                 let _operation = shared.canvases.operation();
-                let document = shared.canvases.read(starting.name());
-                locked().reopen_canvas(*starting, document)
+                let document = starting.read(&shared.canvases);
+                locked().reopen_programless(*starting, document)
             }
-            Handled::ReopenConversation(starting) => locked().reopen_conversation(*starting),
             Handled::Read(reading) => reading.read(),
             Handled::Find(finding) => finding.find(),
             Handled::Capture(capturing) => capturing.capture(),
@@ -1358,21 +1374,24 @@ fn start_later(shared: &Arc<Shared>, outbox: &Outbox, starting: Box<Starting>, a
     }
 }
 
-fn carry_later(
+/// Runs a request that can take long on a thread of its own, and answers it once it is done.
+/// `work` is given a way to ask whether the asker has gone.
+fn run_later(
     shared: &Arc<Shared>,
     outbox: &Outbox,
-    carrying: messages::Carrying,
+    kind: &str,
+    work: impl FnOnce(&Shared, &(dyn Fn() -> bool + Sync)) -> Reply + Send + 'static,
     reader_ended: &Arc<AtomicBool>,
     answered: Answered,
 ) {
     let (shared, outbox) = (Arc::clone(shared), outbox.clone());
     let reader_ended = Arc::clone(reader_ended);
-    let started = std::thread::Builder::new().name(format!("carry {}", answered.id)).spawn({
+    let started = std::thread::Builder::new().name(format!("{kind} {}", answered.id)).spawn({
         let shared = Arc::clone(&shared);
         let outbox = outbox.clone();
         move || {
             let gone = || reader_ended.load(Ordering::Acquire) || hung_up(&outbox.stream);
-            let reply = carrying.run(&shared, &gone);
+            let reply = work(&shared, &gone);
             let waiting = clock::machine_now();
             let session = shared.lock();
             let answered = Answered { lock: answered.lock + waiting.elapsed(), ..answered };
@@ -1381,8 +1400,7 @@ fn carry_later(
     });
     if let Err(error) = started {
         let reply = Reply::refused(format!(
-            "the daemon could not start a thread to carry this request ({error}); it was not \
-             sent to the other machine"
+            "the daemon could not start a thread for this request ({error}), so nothing was done"
         ));
         let waiting = clock::machine_now();
         let session = shared.lock();

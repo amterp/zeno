@@ -128,6 +128,14 @@ public protocol PaneSurface: AnyObject {
   /// What is selected in this pane, or nil when nothing is.
   var selectedText: String? { get }
 
+  /// The cells on screen from the first selected to the last, counted in reading order from the
+  /// top left, or nil when none is. Those of a block selection take in the cells beside it.
+  var selectedCells: ClosedRange<Int>? { get }
+
+  /// What selecting these cells on screen, counted as `selectedCells` counts them, would make
+  /// `selectedText`. A block goes from the first one's column to the last one's.
+  func text(ofCells cells: ClosedRange<Int>, asBlock: Bool) -> String?
+
   /// How big one cell is, in backing pixels, or nil before the surface has been sized.
   ///
   /// Only a live surface knows: it is the font's own measurement and it moves with the text
@@ -156,6 +164,8 @@ public protocol PaneSurface: AnyObject {
 }
 
 extension PaneSurface {
+  public var selectedCells: ClosedRange<Int>? { nil }
+  public func text(ofCells cells: ClosedRange<Int>, asBlock: Bool) -> String? { nil }
   public var onCopyModeScrollbar: (@MainActor () -> Void)? {
     get { nil }
     set {}

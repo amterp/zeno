@@ -64,6 +64,11 @@ which is what makes the next line possible, and what to tell another agent or th
 it. `--json` adds its id, `{"pane": "p1w3r0ab2n", "callsign": "otter"}`, which a script that
 holds on to the pane after it closes should keep:
 
+Pass `--type NAME` to make a pane of another type than a shell, followed by the arguments the type
+declares, each as `NAME=VALUE`. The daemon refuses a type or an argument it does not know, and says
+which there are. A type that draws rows runs no program, so it takes no `--run`, `--cwd` or
+`--helper`.
+
 Pass `--no-sidebar` to leave the pane out of the sidebar and its Hidden section. Commands can
 still address it by callsign.
 

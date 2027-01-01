@@ -230,17 +230,6 @@ fn a_pane_without_the_one_port_asked_for_is_refused_on_either_machine() {
     assert_eq!(listed(&mut control).len(), 1, "only the far pane's named port was forwarded");
 }
 
-#[test]
-fn a_linked_daemon_too_old_to_say_a_panes_ports_gets_no_forward() {
-    let (ssh, mut control) = linked(&[("ZENO_DAEMON_PEERS_SPEAK", "1.27")]);
-    a_server(&ssh.far, "server", 1);
-    until_seen(&ssh.near, "server");
-
-    let refused = open(&mut control, "server", "");
-    assert_eq!(how(&refused), ("refused", "peer_too_old"), "{refused}");
-    assert!(listed(&mut control).is_empty());
-}
-
 /// Otherwise a plugin or a program on an SSH machine could open a port on the workstation.
 #[test]
 fn a_daemon_that_holds_no_ssh_links_refuses_every_forward() {

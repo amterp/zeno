@@ -4,9 +4,10 @@
 use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde::{Deserialize, Serialize};
+use zeno_core::diagnostics::poison;
 
 use crate::host::{Json, JsonMap, PluginId, PluginIdentity, PluginStore, Refused};
 use crate::operations::Operations;
@@ -153,12 +154,43 @@ pub struct Kept {
     stored: Stored,
     bytes: usize,
     dirty: bool,
+    /// When the runtime first saw what is not yet saved, on its monotonic clock.
+    pub(crate) dirty_since: Option<std::time::Duration>,
+}
+
+/// What a plugin keeps, as all its states reach it.
+#[derive(Debug)]
+pub(crate) struct SharedStore {
+    kept: Mutex<Kept>,
+    /// Held for as long as one state changes the plugin's own keys, so that nobody writes between
+    /// what `store:update` reads and what it writes. Readers do not wait for it.
+    writing: Mutex<()>,
+    /// Held while the store is written to disk, so that an older copy never lands on a newer one.
+    saving: Mutex<()>,
+}
+
+impl SharedStore {
+    pub(crate) fn new(kept: Kept) -> SharedStore {
+        SharedStore { kept: Mutex::new(kept), writing: Mutex::new(()), saving: Mutex::new(()) }
+    }
+
+    pub(crate) fn kept(&self) -> MutexGuard<'_, Kept> {
+        poison::lock(&self.kept, "plugin.store")
+    }
+
+    pub(crate) fn writing(&self) -> MutexGuard<'_, ()> {
+        poison::lock(&self.writing, "plugin.store.writing")
+    }
+
+    pub(crate) fn saving(&self) -> MutexGuard<'_, ()> {
+        poison::lock(&self.saving, "plugin.store.saving")
+    }
 }
 
 impl Kept {
     pub fn new(mut stored: Stored) -> Kept {
         let bytes = bytes_of_the_plugins_own(&mut stored);
-        Kept { stored, bytes, dirty: false }
+        Kept { stored, bytes, dirty: false, dirty_since: None }
     }
 
     pub fn operations(&self) -> &Operations {
@@ -185,6 +217,7 @@ impl Kept {
 
     pub fn saved(&mut self) {
         self.dirty = false;
+        self.dirty_since = None;
     }
 
     pub fn mark_dirty(&mut self) {
@@ -490,8 +523,8 @@ impl MemoryStore {
         self.files().extend(states);
     }
 
-    fn files(&self) -> std::sync::MutexGuard<'_, BTreeMap<PluginIdentity, Vec<u8>>> {
-        zeno_core::diagnostics::poison::lock(&self.inner.files, "plugin.store")
+    fn files(&self) -> MutexGuard<'_, BTreeMap<PluginIdentity, Vec<u8>>> {
+        poison::lock(&self.inner.files, "plugin.store")
     }
 }
 

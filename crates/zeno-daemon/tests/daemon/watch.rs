@@ -3,6 +3,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
+use crate::persistence::until_restored;
 use crate::support::*;
 
 fn watch(client: &mut Api, cwd: &Path, args: &[&str]) -> api::PluginActionOutcome {
@@ -96,4 +97,47 @@ fn file_appearance_and_modification_run_the_action_once_with_its_argv() {
         format!("{}\n{id}\nmatched\n{argument}\n", directory.display()),
     );
     assert!(!fs::read_to_string(daemon.root().join("daemon.log")).unwrap().contains(argument));
+}
+
+/// A daemon that stops closes every pane and brings them all back, which is not a close to a
+/// watch on one, even a watch that fails when its pane closes.
+#[test]
+fn a_watch_on_a_pane_outlasts_the_daemon_restarting() {
+    let hold = std::env::temp_dir().join(format!("zeno-watch-stop-{}", std::process::id()));
+    fs::write(&hold, "").unwrap();
+    let mut daemon = Daemon::start_held_with(&[("ZENO_DAEMON_STOP_HOLD", hold.to_str().unwrap())]);
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    let mut client = daemon.api();
+    let on_pane =
+        ["add", "--pane", "p1", "--until", "working", "--detached", "--forever", "--notify"];
+    let root = daemon.root().to_path_buf();
+    let id = |added: api::PluginActionOutcome| {
+        added.stdout.split_whitespace().next().expect("the watch's id").to_string()
+    };
+    let lasting = id(watch(&mut client, &root, &on_pane));
+    let closing = id(watch(&mut client, &root, &[&on_pane[..], &["--fail-on-close"]].concat()));
+    let state = |client: &mut Api, id: &str| {
+        let shown = watch(client, &root, &["show", id]).json.expect("the watch as JSON");
+        let shown: serde_json::Value = serde_json::from_str(&shown).expect("the watch is JSON");
+        shown["state"].as_str().expect("a watch has a state").to_string()
+    };
+
+    // Held with its panes closed until its plugins have heard all they are going to.
+    let stop = session(proto::session_request::Request::Stop(proto::session_request::Stop {}));
+    expect(&mut control, stop, proto::Outcome::Done);
+    daemon.settle();
+    fs::remove_file(&hold).unwrap();
+    daemon.wait_for_exit();
+    daemon.restart();
+    until_restored(&mut daemon.connect(), 1);
+
+    let mut client = daemon.api();
+    assert_eq!(state(&mut client, &lasting), "armed");
+    assert_eq!(state(&mut client, &closing), "armed");
+
+    expect(&mut daemon.connect(), close_request("p1"), proto::Outcome::Done);
+    daemon.settle();
+    assert_eq!(state(&mut client, &closing), "failed");
+    assert_eq!(state(&mut client, &lasting), "armed", "its pane can still be reopened");
 }

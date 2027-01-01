@@ -1580,10 +1580,13 @@ fn directory_path(path: &str) -> &str {
 }
 
 pub const MAX_SPAWNS_KEY: &str = "max_spawns";
+/// How many plugins each daemon runs at once, in the config file and in what is pushed.
+pub const PLUGIN_THREADS_KEY: &str = "threads";
+pub const PLUGIN_THREADS: std::ops::RangeInclusive<usize> = 1..=64;
 /// Where the pushed plugin settings carry `[plugin_ui]`.
 pub const PLUGIN_UI_KEY: &str = "plugin_ui";
 
-/// The plugin settings and spawn cap as [`Panes::plugin_settings`] holds them.
+/// The plugin settings, spawn cap and threads as [`Panes::plugin_settings`] holds them.
 fn read_plugin_settings(root: &toml::Table) -> Result<String, String> {
     let mut placed = serde_json::Map::new();
     if let Some(lua) = read_lua(root)? {
@@ -1611,6 +1614,27 @@ fn read_plugin_settings(root: &toml::Table) -> Result<String, String> {
             )
         })?;
         placed.insert(MAX_SPAWNS_KEY.to_string(), serde_json::Value::from(cap));
+    }
+    if let Some(value) = root
+        .get("plugins")
+        .and_then(Value::as_table)
+        .and_then(|plugins| plugins.get(PLUGIN_THREADS_KEY))
+        .filter(|value| !value.is_table())
+    {
+        let threads = value
+            .as_integer()
+            .and_then(|value| usize::try_from(value).ok())
+            .filter(|threads| PLUGIN_THREADS.contains(threads))
+            .ok_or_else(|| {
+                format!(
+                    "`plugins.threads` is {}, and has to be an integer from {} to {}. None of the \
+                     file was applied.",
+                    described(value),
+                    PLUGIN_THREADS.start(),
+                    PLUGIN_THREADS.end(),
+                )
+            })?;
+        placed.insert(PLUGIN_THREADS_KEY.to_string(), serde_json::Value::from(threads));
     }
     if let Some(tables) = plugin_tables(root, "the config file", true)? {
         placed.insert("plugins".to_string(), tables);
@@ -1803,7 +1827,8 @@ fn plugin_tables(
     let Value::Table(tables) = value else { return Err(not_tables()) };
     let mut plugins = serde_json::Map::new();
     for (name, table) in tables {
-        if root && name == MAX_SPAWNS_KEY && !table.is_table() {
+        let is_global = [MAX_SPAWNS_KEY, PLUGIN_THREADS_KEY].contains(&name.as_str());
+        if root && is_global && !table.is_table() {
             continue;
         }
         if !is_plugin_name(name) {

@@ -10,7 +10,7 @@ while [ $# -gt 0 ]; do
     -G) mode="config"; shift ;;
     -F) config="$2"; shift 2 ;;
     -o|-p) shift 2 ;;
-    -N) shift ;;
+    -N|-T) shift ;;
     *) break ;;
   esac
 done
@@ -24,7 +24,18 @@ echo "$mode $op" >> "$state/log"
 case "$mode" in
   master)
     # Keep the master's PID so the supervisor can check and end it.
-    echo $$ > "$state/master"; : > "$ctl"; : > "$near"
+    echo $$ > "$state/master"; : > "$ctl"
+    if [ -z "$near" ]; then
+      # A connection that forwards nothing runs a command of its own.
+      beside=$(dirname "$ctl")
+      if [ -e "$beside/refuse_traffic" ]; then
+        echo "Permission denied (publickey)." >&2; exit 255
+      fi
+      if [ -e "$beside/mute_traffic" ]; then : > "$beside/muted"; exec sleep 600; fi
+      printf 'last login: today '
+      shift; exec sh -c "$*"
+    fi
+    : > "$near"
     exec sleep 600 ;;
   control)
     case "$op" in

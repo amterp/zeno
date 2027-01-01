@@ -23,3 +23,55 @@ choice.'''
   date = 2026-12-05
   quote = "agreed on 1 and 2"
   note = "Question 2 of two numbered questions put to him separately: a daemon built before the new daemon-to-daemon feed would show as too_old and share no panes or groups with a newer one until a takeover replaces it, where the alternative is keeping a second read path for old daemons. He was told the recommendation is to accept too_old."
+
+[[revisions]]
+id = "kz1mfcfz"
+base = "25rkeqnj"
+date = 2026-12-31
+recorded_by = "other"
+level = "owner-nodded"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+No. A linked daemon built before the feed, or before pane types, is shown as `too_old`: none of its
+panes or groups cross the link in either direction, and no verb is sent to it, until a newer app takes
+its panes over, which replaces it.'''
+why = '''
+A second read path would be code kept for one upgrade, and Zeno keeps no compatibility paths before
+version one. A takeover is what an upgrade does anyway, so the state lasts only until the newer app
+replaces the older daemon. A feed from before pane types says `kind` where a newer one says `type` and
+`content`.'''
+change = "Raise the oldest linked daemon that is accepted to the first one with pane types."
+review = "The owner approved the design as a whole. Its text lists this change to an owner-level answer, but the change was not put to him as a question of its own."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-30
+  quote = "this all seems pretty reasonable. I approve it."
+  note = "Asked to approve the pane types design, which lists this among the recorded decisions it changes."
+
+[[revisions]]
+id = "0ryfl69q"
+base = "kz1mfcfz"
+date = 2026-12-31
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+No. A linked daemon built before the feed, or before pane types, is shown as `too_old`: none of its
+panes or groups cross the link in either direction, and no verb is sent to it, until a newer app takes
+its panes over, which replaces it.'''
+why = '''
+A second read path would be code kept for one upgrade, and Zeno keeps no compatibility paths before
+version one. A takeover is what an upgrade does anyway, so the state lasts only until the newer app
+replaces the older daemon. A feed from before pane types says `kind` where a newer one says `type` and
+`content`.'''
+change = "The owner agrees to raising the oldest linked daemon that is accepted to the first one with pane types."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-30
+  quote = "2. yes"
+  note = "Question 2 of two put separately: after the upgrade, may an SSH machine still running an older Zeno show as too old until Zeno upgrades its daemon? The recommendation was yes."
+  consents_to = "0ryfl69q"

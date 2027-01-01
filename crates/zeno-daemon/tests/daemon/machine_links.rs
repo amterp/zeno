@@ -389,28 +389,44 @@ fn a_reverse_unix_forward_rebinds_when_its_linked_daemon_is_replaced() {
     assert_eq!(heard_to_the_end(&mut server), "it still works");
 }
 
-fn link_devenv(control: &mut Control, remote_home: &str) -> proto::MachineLinkInfo {
+/// The devenv as a machine named `name`, reached through `port` when one is given.
+pub(crate) fn devenv_machine(
+    name: &str,
+    remote_home: &str,
+    port: Option<u16>,
+) -> proto::SshMachine {
     let mut options: Vec<_> = std::env::var("ZENO_DEVENV_SSH_OPTIONS")
         .expect("run the real SSH test through ./dev --ssh")
         .split_whitespace()
         .map(str::to_string)
         .collect();
+    if let Some(port) = port {
+        let flag = options.iter().position(|option| option == "-p").expect("a port to replace");
+        options[flag + 1] = port.to_string();
+    }
     options.extend(["-o".into(), format!("SetEnv=ZENO_HOME={remote_home}")]);
-    let machine = proto::SshMachine {
-        name: "devenv".into(),
+    proto::SshMachine {
+        name: name.into(),
         host: std::env::var("ZENO_DEVENV_HOST").expect("the SSH tier names the test host"),
         options,
         socket: None,
-    };
+    }
+}
+
+pub(crate) fn devenv_assets() -> proto::SshAssets {
+    proto::SshAssets {
+        linux: Some(zeno_harness::built_linux_daemons().display().to_string()),
+        data: Some(zeno_harness::daemon_data().into()),
+        ..proto::SshAssets::default()
+    }
+}
+
+fn link_devenv(control: &mut Control, remote_home: &str) -> proto::MachineLinkInfo {
     expect(
         control,
         session(proto::session_request::Request::SetMachineLinks(proto::SetMachineLinks {
-            machines: vec![machine],
-            assets: Some(proto::SshAssets {
-                linux: Some(zeno_harness::built_linux_daemons().display().to_string()),
-                data: Some(zeno_harness::daemon_data().into()),
-                ..proto::SshAssets::default()
-            }),
+            machines: vec![devenv_machine("devenv", remote_home, None)],
+            assets: Some(devenv_assets()),
             retry_refused: false,
         })),
         proto::Outcome::Done,
@@ -834,11 +850,11 @@ fn two_apps_share_the_link_and_a_successor_restores_it_without_either_app() {
     assert!(!Path::new(&first.control_socket).exists());
 }
 
-/// A linked daemon built before the feed between daemons is shown as too old, and none of its
-/// panes cross the link, until a newer app replaces it (`docs/contracts.md`, section 6.5).
+/// A linked daemon built before pane types is shown as too old, and none of its panes cross the
+/// link, until a newer app replaces it (`docs/contracts.md`, section 6.5).
 #[test]
-fn a_linked_daemon_older_than_the_feed_is_shown_too_old_and_shares_no_panes() {
-    let ssh = Ssh::start_with(&[("ZENO_DAEMON_PEERS_SPEAK", "1.19")]);
+fn a_linked_daemon_older_than_pane_types_is_shown_too_old_and_shares_no_panes() {
+    let ssh = Ssh::start_with(&[("ZENO_DAEMON_PEERS_SPEAK", "1.31")]);
     make(&mut ssh.far.connect(), create("remote-pane", in_new_tab("remote-tab")));
     set(&mut ssh.near.connect(), vec![ssh.machine("devenv")], false);
 
@@ -846,7 +862,7 @@ fn a_linked_daemon_older_than_the_feed_is_shown_too_old_and_shares_no_panes() {
     let too_old = || link().is_some_and(|link| link.state() == api::MachineLinkState::TooOld);
     until("the link to read too old", too_old, || format!("{:?}", ssh.statuses()));
     let detail = link().unwrap().detail;
-    assert!(detail.contains("speaks protocol 1.19, before 1.20"), "{detail}");
+    assert!(detail.contains("speaks protocol 1.31, before 1.32"), "{detail}");
     // Proving a negative: a daemon of this build shows a linked pane within milliseconds.
     std::thread::sleep(Duration::from_secs(1));
     let seen = ssh.statuses();

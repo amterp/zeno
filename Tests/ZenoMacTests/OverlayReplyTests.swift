@@ -300,6 +300,20 @@ struct OverlayReplyTests {
     #expect(fixture.window.firstResponder === fixture.typing)
   }
 
+  @Test("a submit from the card holding the keyboard gives it back while it is on its way")
+  func sendingGivesTheKeyboardBack() throws {
+    let fixture = OverlayTestWindow()
+    let draft = try shown(fixture, aQuestionCard())
+    #expect(fixture.host.enterCard("7.3@local"))
+    #expect(fixture.host.focusedCard == "7.3@local")
+    draft.text = "the disk is full"
+
+    fixture.host.sendFocused()
+    #expect(fixture.submits.count == 1)
+    #expect(draft.isLocked)
+    #expect(fixture.window.firstResponder === fixture.typing)
+  }
+
   @Test("a refused submit keeps the draft and retries under its id only when asked")
   func refusedKeepsDraft() throws {
     let fixture = OverlayTestWindow()
@@ -904,6 +918,50 @@ struct MessageCardTests {
     // What AppKit does with Escape once the field being typed in has no use for it.
     card.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
     #expect(left == 1)
+  }
+
+  @Test("a reply sent from a banner gives the keyboard back at once, however long the send takes")
+  func sendingGivesTheKeyboardBack() async throws {
+    let banner = aBanner("a", seq: 1)
+    let (fixture, banners, recorder) = messageWindow(banner)
+    recorder.holdReplies = true
+    banners.onLeave = { fixture.window.makeFirstResponder(fixture.typing) }
+    let id = BannerHost.id(of: banner)
+    #expect(fixture.host.enterMessage(id))
+    #expect(banners.holdsKeyboard)
+    banners.board.setReply("on my way", for: banner)
+    await until("the menu to know which banner is being answered") {
+      banners.board.focused != nil
+    }
+
+    banners.sendFocused()
+    #expect(recorder.sent.last == "reply local/a#1: on my way")
+    #expect(banners.board.pending(banner))
+    #expect(
+      fixture.window.firstResponder === fixture.typing,
+      "what is typed while the reply is on its way goes nowhere")
+
+    // The field is drawn disabled, then the banner goes with its reply still on the way.
+    banners.changed()
+    fixture.host.layoutNow()
+    banners.board.apply(Zeno_BannersChanged())
+    banners.changed()
+    #expect(fixture.host.chrome(for: id) == nil)
+    #expect(fixture.window.firstResponder === fixture.typing)
+  }
+
+  @Test("a reply sent with the button leaves a keyboard that is elsewhere where it is")
+  func sendingFromElsewhereMovesNothing() throws {
+    let banner = aBanner("a", seq: 1)
+    let (fixture, banners, recorder) = messageWindow(banner)
+    recorder.holdReplies = true
+    var left = 0
+    banners.onLeave = { left += 1 }
+    banners.board.setReply("on my way", for: banner)
+    banners.send(banner)
+    #expect(banners.board.pending(banner))
+    #expect(left == 0)
+    #expect(fixture.window.firstResponder === fixture.typing)
   }
 
   @Test("the folded line's Show draws every banner in full")

@@ -1,0 +1,18 @@
+id = "exec-waits-its-turn"
+question = "What does zeno.exec do when a plugin already runs as many programs as it may?"
+tags = ["plugins", "lua"]
+paths = ["crates/zeno-daemon/src/plugins/exec.rs"]
+
+[[revisions]]
+id = "atavga69"
+date = 2026-12-31
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+It waits its turn. A daemon runs 8 programs at a time for all its plugins, and `exec_concurrency` can set fewer for one plugin. A call past either limit starts when its turn comes, in the order the plugin asked. Two of the 8 places are kept for plugins that run nothing. A plugin can have 256 programs waiting, and the call after that fails with `exec_limit`. A program's timeout counts from its start.
+'''
+why = '''
+The limit for all plugins meant that a plugin whose programs hang made every other plugin's calls fail, and no plugin could know when to ask again. Keeping two places means a plugin can start its first program while two others are stuck. A call can still be refused, because a plugin that asks without end would otherwise fill the daemon's memory.
+'''

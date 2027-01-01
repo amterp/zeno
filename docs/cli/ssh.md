@@ -68,15 +68,19 @@ Name exactly one remote file with `DAEMON:/absolute/path`. If a local filename
 contains a colon, use its absolute path or prefix it with `./`. Each command copies one
 file. Quote arguments containing spaces for your shell.
 
-Zeno stages the copy beside the destination and renames it into place when the transfer
-finishes. An existing file at that path is replaced. For remote replacement, the SSH server
-must support OpenSSH's atomic SFTP rename. If a disconnect prevents Zeno from confirming
-the final rename, check the destination before retrying. Zeno reports a staging directory
-that it could not remove.
+Zeno copies into a private directory beside the destination, compares the size with the
+original's, and then renames the copy into place. An existing file at that path is replaced. A copy
+that fails or is canceled leaves the existing file as it was. Ctrl+C cancels. The command exits 4
+if the connection ended before the last step was confirmed: check the destination before copying
+again.
 
-File copy uses the existing master and the SSH machine's SFTP subsystem, so a copy in flight
-fails if that connection is reopened. Run it on the
-coordinating machine.
+Run it on the coordinating machine, whose daemon does the copying. The SSH machine needs `tar`, and
+does not need SFTP.
+
+Copies have an SSH connection of their own, so typing in that machine's panes does not wait behind
+them. It opens with the first copy and closes a minute after the last. Where a second login fails
+or takes over 10 seconds, as on a machine that wants a security key touched each time, copies use
+the panes' connection, and typing there is slower until they end.
 
 ## Open a pane's port
 
@@ -130,10 +134,33 @@ Dropping files or folders from the Finder on a pane types their paths into it, s
 spaces and escaped as Ghostty escapes them. An SSH pane gets the copied paths. Each dropped item
 keeps its name inside a new private directory under `daemon.drops/`, beside `daemon.sock`.
 
-An SSH drop copies at most 1 GiB of file contents across all items. Folders may contain regular
-files and subfolders, including empty ones. A symlink or special file inside a folder refuses
-the whole drop. What you type during the copy arrives after the paths. Escape or Ctrl+C cancels
-the copy. The remote daemon deletes drops older than seven days.
+An SSH drop copies at most 1 GiB of file contents across all items, over the connection that
+`zeno cp` uses. A folder keeps its symlinks as links. A socket, pipe or device inside a folder
+refuses the whole drop. What you type during the copy arrives after the paths. Escape or Ctrl+C
+cancels the copy. The remote daemon deletes drops older than seven days.
+
+Every copy between machines that lasts over a second shows at the foot of the agent list, or in the
+window's bottom left corner while the list is hidden. The row has the file's name, the machine, how
+far the copy is, and a button that cancels it. It says `stalled` when nothing has moved for a while.
+Quitting Zeno asks first when it would end a copy.
+
+## Drag files out of a pane
+
+Hold Cmd and drag a `file://` hyperlink (OSC 8), such as `ls --hyperlink` prints, to take its file
+out of the pane. Dropped on another pane, it is treated as a file from the Finder is: its path is
+typed, after a copy to that pane's machine if it is on another one. Dropped on a Finder window or
+the desktop, it is copied there from any machine, and a name that is taken gets a number. A drag
+copies and never moves. Without Cmd a drag still selects text, and Cmd-click still opens the link.
+
+Pressing on a link that is part of the selection drags every file whose link is selected and on
+screen. A press on a link outside the selection drags that file alone.
+
+A link names the host it was printed on. Zeno compares that with what each attached machine calls
+itself, and refuses a link to any other host by its name. It also refuses a name that fits two of
+them equally well, unless one is the pane's own machine and has exactly that name, and a name that
+fits only in part while another machine does not answer. A link with no host, or `localhost`, is on
+the pane's own machine. Beside the pointer is the file's real name and its machine, since a program
+can show one name and link to another file.
 
 ## Trust boundary
 

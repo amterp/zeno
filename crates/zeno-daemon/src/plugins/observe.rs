@@ -109,6 +109,9 @@ fn pane_observations(
 #[derive(Debug, Default)]
 struct GroupSeen {
     latest: u64,
+    /// How far a member here had read when the group's entries were not all here. The link brings
+    /// them again, and those up to this one are not new.
+    read_before: u64,
     places: BTreeMap<String, u64>,
 }
 
@@ -149,15 +152,17 @@ impl MessageObserver {
 
     /// Takes the service as it stands as what the plugins know.
     pub(crate) fn seed<S: Store>(&mut self, service: &Messaging<S>) {
-        if !self.listening() {
+        // Once seeded, `observe` keeps up with the service.
+        if !self.listening() || self.seeded {
             return;
         }
         self.groups = service
             .groups()
             .into_iter()
             .map(|summary| {
-                let places = service.places(&summary.name);
-                (summary.name, GroupSeen { latest: summary.latest, places })
+                let places = service.read_through(&summary.name);
+                let read_before = places.values().copied().max().unwrap_or_default();
+                (summary.name, GroupSeen { latest: summary.latest, read_before, places })
             })
             .collect();
         self.seeded = true;
@@ -183,9 +188,10 @@ impl MessageObserver {
             let before = self.groups.remove(&summary.name).unwrap_or_default();
             let subject = Subject::Group(summary.name.clone());
             let owned = summary.home.is_none();
-            if summary.latest > before.latest {
+            let told = before.latest.max(before.read_before);
+            if summary.latest > told {
                 let entries = service.entries(&summary.name).unwrap_or_default();
-                let new = entries.partition_point(|entry| entry.seq <= before.latest);
+                let new = entries.partition_point(|entry| entry.seq <= told);
                 for entry in &entries[new..] {
                     let What::Message { .. } = &entry.what else {
                         continue;
@@ -201,7 +207,7 @@ impl MessageObserver {
                     self.feed.push(observation);
                 }
             }
-            let places = service.places(&summary.name);
+            let places = service.read_through(&summary.name);
             for (member, through) in &places {
                 if before.places.get(member) != Some(through) {
                     let mut observation = Observation::new(Kind::MsgRead, subject.clone(), now_ms)
@@ -211,7 +217,11 @@ impl MessageObserver {
                     self.feed.push(observation);
                 }
             }
-            groups.insert(summary.name, GroupSeen { latest: summary.latest, places });
+            // A group deleted and made again starts over once its entries are here.
+            let read_before =
+                if summary.latest < before.read_before { before.read_before } else { 0 };
+            let latest = summary.latest;
+            groups.insert(summary.name, GroupSeen { latest, read_before, places });
         }
         self.groups = groups;
     }
@@ -404,6 +414,7 @@ fn every_public_event_kind_has_a_producer() {
         include_str!("../messages/helper_facts.rs"),
         include_str!("../messages/holding.rs"),
         include_str!("../../../zeno-lua/src/host.rs"),
+        include_str!("../../../zeno-lua/src/instance.rs"),
         include_str!("../../../zeno-lua/src/pane_events.rs"),
         include_str!("../../../zeno-lua/src/runtime.rs"),
     ];

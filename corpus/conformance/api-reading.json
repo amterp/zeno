@@ -329,7 +329,7 @@
                         "contextGeneration": "?",
                         "adapter": "*",
                         "displayState": "DISPLAY_STATE_DONE",
-                        "terminal": {},
+                        "type": "terminal", "typeSource": "builtin", "content": "PANE_CONTENT_SHELL", "terminal": {},
                         "stateSource": "?",
                         "displayStateSource": "?"
                       }
@@ -427,7 +427,7 @@
                         "contextGeneration": "?",
                         "adapter": "*",
                         "displayState": "DISPLAY_STATE_DONE",
-                        "terminal": {},
+                        "type": "terminal", "typeSource": "builtin", "content": "PANE_CONTENT_SHELL", "terminal": {},
                         "stateSource": "?",
                         "displayStateSource": "?"
                       }

@@ -235,7 +235,7 @@ impl Session {
             conversation: None,
             link_socket_path: self
                 .channel(daemon, pane)
-                .filter(|_| record.is_none_or(zeno_core::mirror::backend::Pane::has_terminal))
+                .filter(|_| record.is_none_or(zeno_core::mirror::backend::Pane::is_drawn_on_a_grid))
                 .map(|held| held.link_path().to_string()),
             font_size_offset: offset,
             bridge_restarts: self.bridge_restarts(window, &key),

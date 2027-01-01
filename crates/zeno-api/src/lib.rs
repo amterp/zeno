@@ -19,19 +19,19 @@ include!(concat!(env!("OUT_DIR"), "/zeno.api.rs"));
 
 impl Pane {
     pub fn is_terminal(&self) -> bool {
-        matches!(self.kind, Some(pane::Kind::Terminal(_)))
+        matches!(self.body, Some(pane::Body::Terminal(_)))
     }
 
     pub fn canvas(&self) -> Option<&Canvas> {
-        match &self.kind {
-            Some(pane::Kind::Canvas(canvas)) => Some(canvas),
+        match &self.body {
+            Some(pane::Body::Canvas(canvas)) => Some(canvas),
             _ => None,
         }
     }
 
     pub fn conversation(&self) -> Option<&ConversationTarget> {
-        match &self.kind {
-            Some(pane::Kind::Conversation(conversation)) => Some(conversation),
+        match &self.body {
+            Some(pane::Body::Conversation(conversation)) => Some(conversation),
             _ => None,
         }
     }

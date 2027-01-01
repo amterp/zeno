@@ -38,7 +38,8 @@ fn check_refuses_an_invalid_action_menu_spec() {
         (r#"run_on = "remote""#, "`run_on` must be"),
         (r#"when = { direction = "east" }"#, "`direction` is not a filter"),
         (r#"when = { quiet = "yes" }"#, "the filter `quiet` must be true or false"),
-        (r#"when = { kind = "shell" }"#, "`shell` is not a kind of pane"),
+        (r#"when = { kind = "terminal" }"#, "`kind` is no longer a filter"),
+        (r#"when = { content = "canvas" }"#, "`canvas` is not something a pane holds"),
         (r#"when = { state = { "idle", "waitingish" } }"#, "`waitingish` is not a state"),
         (r#"when = { harness = { "codex", 1 } }"#, "the filter `harness` must be"),
     ] {

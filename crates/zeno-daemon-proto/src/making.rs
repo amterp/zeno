@@ -26,6 +26,9 @@ pub struct NewPane {
     pub env: HashMap<String, String>,
     /// A first prompt for the agent `run` starts (`Create.prompt`).
     pub prompt: Option<String>,
+    /// Its type, and what that is made with (`Create.type`, `Create.args_json`).
+    pub pane_type: Option<String>,
+    pub args_json: String,
 }
 
 /// What the asker knows of a pane its daemon holds.
@@ -95,6 +98,8 @@ pub fn create<E>(
         env: new.env,
         command: new.run,
         prompt: new.prompt,
+        r#type: new.pane_type,
+        args_json: new.args_json,
         name: new.name,
         quiet: new.quiet,
         show_in_sidebar: new.show_in_sidebar,

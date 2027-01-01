@@ -37,10 +37,12 @@ pub(super) fn record(pane: &api::Pane, event: PaneEvent, end: End) -> Option<Tel
     Some(TelemetryEvent::PaneLifecycle {
         event,
         pane_id: MintedPaneId::new(&pane.pane)?,
-        pane_kind: match pane.kind.as_ref()? {
-            api::pane::Kind::Terminal(_) => PaneKind::Terminal,
-            api::pane::Kind::Canvas(_) => PaneKind::Canvas,
-            api::pane::Kind::Conversation(_) => PaneKind::Conversation,
+        pane_kind: match pane.content() {
+            api::PaneContent::Unspecified => return None,
+            api::PaneContent::Shell => PaneKind::Terminal,
+            api::PaneContent::Rows => PaneKind::Rows,
+            api::PaneContent::Web => PaneKind::Canvas,
+            api::PaneContent::Conversation => PaneKind::Conversation,
         },
         harness: harness.and_then(HarnessName::new),
         duration_ms: None,
@@ -113,7 +115,7 @@ mod tests {
     fn pane() -> api::Pane {
         api::Pane {
             pane: "p1w3r07bsd".to_string(),
-            kind: Some(api::pane::Kind::Terminal(api::Terminal {})),
+            content: api::PaneContent::Shell.into(),
             ..api::Pane::default()
         }
     }

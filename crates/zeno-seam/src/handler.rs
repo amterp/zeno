@@ -24,7 +24,8 @@ use zeno_core::input::{
     check_sent_keys, composition_outcome,
 };
 use zeno_core::intent::{
-    BackendIntent, Branch, Directory, NewPane, NewPaneBody, Outcome, PanePlacement, Parent, Side,
+    BackendIntent, Branch, Directory, NewPane, NewPaneBody, NewPaneType, Outcome, PanePlacement,
+    Parent, Side,
 };
 use zeno_core::intent::{CANCEL_TOO_LATE, CompactionGuards, ExpectedSession, nothing_to_cancel};
 use zeno_core::intent::{PluginActionStep, Refusal};
@@ -260,9 +261,17 @@ fn refused_from_the_socket(payload: &request::Payload, from_pane: &str) -> Optio
     // A drop copies a file of this Mac's, and a click opens a browser without the checks a
     // program's `zeno open` meets: both are the person's own gestures, and every SSH pane can
     // reach this socket.
-    if matches!(payload, request::Payload::DropFiles(_) | request::Payload::OpenPaneLink(_)) {
+    if matches!(
+        payload,
+        request::Payload::DropFiles(_)
+            | request::Payload::OpenPaneLink(_)
+            | request::Payload::CancelCopy(_)
+            | request::Payload::ResolvePaneFiles(_)
+            | request::Payload::FetchPaneFile(_)
+    ) {
         return Some(Response::failure(
-            "dropping files and clicking links are the person's to do, in the window itself",
+            "dragging and dropping files, clicking links and canceling a copy are the person's \
+             to do, in the window itself",
         ));
     }
     if matches!(payload, request::Payload::ActionUsed(_)) {
@@ -654,6 +663,9 @@ fn route(
         request::Payload::OpenPanePort(open) => open_pane_port(window, &open, from_pane),
         request::Payload::OpenPaneLink(open) => open_pane_link(window, open),
         request::Payload::DropFiles(drop) => crate::file_drop::drop_files(window, &drop),
+        request::Payload::CancelCopy(asked) => crate::copies::cancel(asked),
+        request::Payload::ResolvePaneFiles(asked) => crate::pane_file::resolve(window, asked),
+        request::Payload::FetchPaneFile(asked) => crate::pane_file::fetch(window, asked),
         request::Payload::SendToPane(send) => send_to_pane(window, &send),
         request::Payload::ReadDaemons(_) => read_daemons(),
         request::Payload::WatchPanes(_) => watch_without_a_socket(),
@@ -2621,6 +2633,7 @@ fn new_terminal(cwd: &str, run: &str, name: &str, quiet: bool, parent: Option<Pa
             run: (!run.is_empty()).then(|| run.to_string()),
             parent,
             prompt: None,
+            typed: None,
         },
     }
 }
@@ -4232,8 +4245,11 @@ fn split_pane(
     };
     let mut new = new_terminal(&split.cwd, &split.run, &split.name, split.quiet, parent);
     new.show_in_sidebar = split.show_in_sidebar;
-    if let NewPaneBody::Terminal { prompt, .. } = &mut new.body {
+    if let NewPaneBody::Terminal { prompt, typed, .. } = &mut new.body {
         *prompt = (!split.prompt.is_empty()).then(|| split.prompt.clone());
+        *typed = (!split.r#type.is_empty()).then(|| {
+            Box::new(NewPaneType { name: split.r#type.clone(), args_json: split.args_json.clone() })
+        });
     }
     if split.new_tab {
         let (daemon, pane) = if split.new_pane_daemon_id.is_empty() {
@@ -4993,7 +5009,7 @@ fn copy_mode(window: WindowId, asked: &proto::CopyMode) -> Response {
     let Some(pane) = found.pane else {
         return Response::failure("no pane has this window's keyboard");
     };
-    if let Err(refusal) = session::require_terminal(&found.daemon, &pane) {
+    if let Err(refusal) = session::require_grid(&found.daemon, &pane) {
         return Response::failure(refusal);
     }
     crate::ffi::emit(&proto::Event::new(event::Payload::CopyModeRequested(

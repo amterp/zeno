@@ -1,6 +1,7 @@
 //! A pane as the API describes it (`TOPIC_PANES`), from the daemon's record of it.
 
 use zeno_api as api;
+use zeno_core::pane_type::Content;
 use zeno_daemon_proto as proto;
 
 /// `record` as a client reads it, `hidden` being whether its tab is.
@@ -10,6 +11,7 @@ pub(crate) fn pane(record: &proto::Pane, hidden: bool, source: &api::Source) -> 
     let state = state(record.shown_state());
     let display = record.display_program_status();
     let state_source = state_source(record.state_source());
+    let made_with = record.r#type.clone().unwrap_or_default();
     api::Pane {
         pane: record.pane.clone(),
         source: Some(source.clone()),
@@ -61,7 +63,10 @@ pub(crate) fn pane(record: &proto::Pane, hidden: bool, source: &api::Source) -> 
         context_generation: record.context_generation,
         name_from_session: record.name_from_session,
         last_state: api::PaneState::Unspecified.into(),
-        kind: kind(record),
+        r#type: made_with.name,
+        type_source: made_with.source,
+        content: content(record).into(),
+        body: body(record),
         tags: record
             .tags
             .iter()
@@ -146,11 +151,22 @@ fn episode(episode: &proto::PaneEpisode) -> api::PaneEpisode {
     api::PaneEpisode { number: episode.number, since_ms: episode.since_ms }
 }
 
-fn kind(record: &proto::Pane) -> Option<api::pane::Kind> {
-    use api::pane::Kind;
+fn content(record: &proto::Pane) -> api::PaneContent {
+    match record.content() {
+        None => api::PaneContent::Unspecified,
+        Some(Content::Shell) => api::PaneContent::Shell,
+        Some(Content::Rows) => api::PaneContent::Rows,
+        Some(Content::Web) => api::PaneContent::Web,
+        Some(Content::Conversation) => api::PaneContent::Conversation,
+    }
+}
+
+fn body(record: &proto::Pane) -> Option<api::pane::Body> {
+    use api::pane::Body;
     Some(match record.kind.as_ref()? {
-        proto::pane::Kind::Terminal(_) => Kind::Terminal(api::Terminal {}),
-        proto::pane::Kind::Canvas(canvas) => Kind::Canvas(api::Canvas {
+        proto::pane::Kind::Terminal(_) => Body::Terminal(api::Terminal {}),
+        proto::pane::Kind::Rows(_) => Body::Rows(api::Rows {}),
+        proto::pane::Kind::Canvas(canvas) => Body::Canvas(api::Canvas {
             revision: canvas.revision,
             kind: super::pane::canvas::public_kind(canvas.kind()).into(),
             title: canvas.title.clone(),
@@ -158,7 +174,7 @@ fn kind(record: &proto::Pane) -> Option<api::pane::Kind> {
             opened_by: canvas.opened_by.clone(),
         }),
         proto::pane::Kind::Conversation(conversation) => {
-            Kind::Conversation(api::ConversationTarget {
+            Body::Conversation(api::ConversationTarget {
                 daemon: conversation.daemon.clone(),
                 group: conversation.group.clone(),
             })

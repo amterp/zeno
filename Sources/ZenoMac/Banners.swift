@@ -120,11 +120,13 @@ final class BannerBoard: ObservableObject {
     core.pick(banner.daemonID, banner.group, banner.seq, nil)
   }
 
-  func send(_ banner: Zeno_Banner) {
+  /// Says whether there was a reply to send.
+  @discardableResult
+  func send(_ banner: Zeno_Banner) -> Bool {
     let body = reply(for: banner)
     guard !pending(banner), banner.replyable, Self.canSend(text: body, picked: banner.hasPicked)
     else {
-      return
+      return false
     }
     Core.info(
       "banner.send", ["daemon": banner.daemonID, "group": banner.group, "seq": "\(banner.seq)"])
@@ -133,6 +135,7 @@ final class BannerBoard: ObservableObject {
     core.reply(banner.daemonID, banner.group, banner.seq, body) { [weak self] in
       self?.queuedReplies.remove(identity)
     }
+    return true
   }
 
   /// Whether a banner has to stay in full: its reply is being written or the keyboard is in it, or
@@ -718,6 +721,7 @@ struct BannerCard: View {
   var author: BannerAuthor?
   /// The agent's name when this banner is in a conversation with that one agent.
   var conversation: String?
+  let onSend: () -> Void
   let onLeave: () -> Void
   let endComposition: () -> Bool
   /// How tall the card may be before its message scrolls, so that every banner in the stack fits
@@ -780,7 +784,7 @@ struct BannerCard: View {
         }
         .onKeyPress(phases: .down) { press in
           guard board.sends(press) else { return .ignored }
-          board.send(banner)
+          onSend()
           return .handled
         }
         .onExitCommand { onLeave() }
@@ -793,7 +797,7 @@ struct BannerCard: View {
       }
       if banner.replyable || banner.sent.state == .refused || banner.sent.state == .unknown {
         BannerReplyField(
-          banner: banner, board: board, focus: $focus, onLeave: onLeave,
+          banner: banner, board: board, focus: $focus, onSend: onSend, onLeave: onLeave,
           endComposition: endComposition)
       }
       outcome
@@ -886,6 +890,7 @@ struct BannerReplyField: View {
   let banner: Zeno_Banner
   @ObservedObject var board: BannerBoard
   var focus: FocusState<BannerFocus?>.Binding
+  let onSend: () -> Void
   let onLeave: () -> Void
   let endComposition: () -> Bool
 
@@ -949,7 +954,7 @@ struct BannerReplyField: View {
             return .handled
           }
           guard board.sends(press) else { return .ignored }
-          board.send(banner)
+          onSend()
           return .handled
         }
         // Only an Esc with nothing being composed reaches this: the key press above took the
@@ -960,7 +965,7 @@ struct BannerReplyField: View {
       let sendable = BannerBoard.canSend(text: text.wrappedValue, picked: picked != nil)
       // The chord that sends, on a cap, is the send button: it says what to press and can be
       // clicked.
-      Button(action: { board.send(banner) }) {
+      Button(action: onSend) {
         ChordCap(text: BannerReplyField.chord(board.sendChord))
           .opacity(sendable ? 1 : 0.5)
       }
@@ -1101,6 +1106,7 @@ public final class BannerHost: MessageCards {
           BannerCard(
             banner: banner, board: board, author: identify(banner.author),
             conversation: conversationName(banner.daemonID, banner.group),
+            onSend: { [weak self] in self?.send(banner) },
             onLeave: { [weak self] in self?.onLeave?() },
             endComposition: { [weak self] in self?.endComposition() ?? false },
             limitPt: limitPt, widthPt: widthPt
@@ -1167,6 +1173,13 @@ public final class BannerHost: MessageCards {
         BannerBoard.key(daemon: $0.daemonID, group: $0.group) == board.focused
       })
     else { return }
-    board.send(banner)
+    send(banner)
+  }
+
+  /// Sends the reply in `banner`. A field is disabled while its reply is on its way, which leaves
+  /// the keyboard with nothing, so one that held it gives it back to the pane here.
+  func send(_ banner: Zeno_Banner) {
+    let heldKeyboard = isShown && overlays?.focusedCard == Self.id(of: banner)
+    if board.send(banner), heldKeyboard { onLeave?() }
   }
 }

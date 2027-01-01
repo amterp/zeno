@@ -23,3 +23,27 @@ having to interpret a document kind as an agent state.'''
   date = 2026-12-04
   quote = "Number three seems reasonable to me"
   note = "Responding to the proposal for an explicit pane body in both protocols and a separate kind in window JSON."
+
+[[revisions]]
+id = "thcgbq3n"
+base = "28pgo8t2"
+date = 2026-12-31
+recorded_by = "other"
+level = "owner-nodded"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+The daemon protocol and public API describe a pane with one protobuf body: terminal, canvas,
+conversation or rows. The pane's record also names its type. Window JSON, Lua and the API say `type`
+and `content` in place of `kind`, and use state for the pane's condition.'''
+why = '''
+Exclusive variants prevent conflicting body data. With types, `kind` would have to mean either the
+type's name or what the pane holds, so each gets a field of its own.'''
+change = "Add rows as a fourth body, name the pane's type in its record, and replace `kind` with `type` and `content`."
+review = "The owner approved the design as a whole. Its text lists this change to an owner-level answer, but the change was not put to him as a question of its own."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-30
+  quote = "this all seems pretty reasonable. I approve it."
+  note = "Asked to approve the pane types design, which lists this among the recorded decisions it changes."

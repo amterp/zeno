@@ -877,7 +877,8 @@ message PluginActionStrings {
 }
 
 message PluginActionWhen {
-  optional string kind = 1;
+  reserved 1;
+  reserved "kind";
   PluginActionStrings harness = 2;
   PluginActionStrings state = 3;
   optional bool floating = 4;
@@ -900,6 +901,10 @@ message PluginActionWhen {
   optional string tag = 14;
   // Since 0.17. Whether text is selected in the pane.
   optional bool selection = 15;
+  // Since 0.18. The names of the types it may have.
+  PluginActionStrings type = 16;
+  // Since 0.18. What it holds: `shell`, `rows`, `web` or `conversation`.
+  optional string content = 17;
 }
 
 message PluginActionArgument {
@@ -1096,6 +1101,12 @@ message NewPane {
   // Since 0.15. The share of the split the existing pane keeps, above 0 and below 1. Unset is
   // half. Needs `split`.
   optional float ratio = 19;
+  // Since 0.18. The pane's type, by name. Unset is `terminal`, a shell. A type that draws rows
+  // runs no program, so it takes no `run`, `directory`, `env` or `helper_of`.
+  optional string type = 20;
+  // Since 0.18. What the type is made with: a JSON object keyed by argument name, held to the
+  // arguments the type declares before anything is made. Empty means none.
+  string args_json = 21;
 }
 
 // Makes a canvas in a visible tab of its own or beside a pane on this daemon.
@@ -1433,7 +1444,7 @@ message ClearAgent {
 }
 
 // Typing a line into a pane once its agent is idle at an empty prompt, as a plugin's
-// `pane:type` does. It ends `done` once the agent takes the line, and `gave_up` when its guards'
+// `pane:type_line` does. It ends `done` once the agent takes the line, and `gave_up` when its guards'
 // `give_up_after_ms` passes first.
 message TypeText {
   // The pane's id.
@@ -2100,14 +2111,26 @@ message Pane {
   // session, a clear or a compaction, and once when the pane comes back after a restart or a
   // reopen. Never falls. CompactAgent and ClearAgent take it as `guards.expect.context_generation`.
   uint64 context_generation = 29;
-  // Unset when this reader does not know what the pane holds.
-  oneof kind {
+  // Since 0.18. The name of the type it was made with: `terminal`, `canvas` or `conversation`,
+  // which Zeno ships, or a plugin's name and the type's (`files.browser`). A type may be built on
+  // any content, so read `content` to learn what can be done with the pane.
+  string type = 49;
+  // Since 0.18. Where that type came from, which tells apart two of one name: `builtin`, `local`,
+  // `user`, or `package:` and the package's repository.
+  string type_source = 50;
+  // Since 0.18. What it holds.
+  PaneContent content = 51;
+  // What is known of what it holds. Unset when this reader does not know what the pane holds.
+  // Called `kind` before 0.18.
+  oneof body {
     // Since 0.8.
     Terminal terminal = 30;
     // Since 0.6. The canvas document's metadata.
     Canvas canvas = 19;
     // Since 0.8. The conversation's target.
     ConversationTarget conversation = 31;
+    // Since 0.18.
+    Rows rows = 48;
   }
   // Since 0.8. Native decorations set by Lua plugins.
   repeated PaneDecoration decorations = 32;
@@ -2143,6 +2166,19 @@ message Pane {
   optional bool show_in_sidebar = 46;
   // Since 0.17. What plugins marked it with, for a filter to match. Never drawn.
   repeated PaneTag tags = 47;
+}
+
+// Since 0.18.
+enum PaneContent {
+  PANE_CONTENT_UNSPECIFIED = 0;
+  // A program on the terminal grid.
+  PANE_CONTENT_SHELL = 1;
+  // Rows its type draws on the terminal grid. No program runs in it, so it takes no text.
+  PANE_CONTENT_ROWS = 2;
+  // A document or a page.
+  PANE_CONTENT_WEB = 3;
+  // A group's conversation.
+  PANE_CONTENT_CONVERSATION = 4;
 }
 
 message PaneTag {
@@ -2275,6 +2311,9 @@ message PaneDecoration {
 }
 
 message Terminal {}
+
+// Since 0.18.
+message Rows {}
 
 message ConversationTarget {
   // The identity of the daemon keeping the message log, as in Home.daemon.

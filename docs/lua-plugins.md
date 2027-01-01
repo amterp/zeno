@@ -262,7 +262,7 @@ a plugin's timers and the daemon's are read off one.
 ```rust
 // crates/zeno-lua/src/runtime.rs
 
-pub struct Runtime { /* one Lua state per loaded plugin, the timer queue, the breakers */ }
+pub struct Runtime { /* the loaded plugins, what each registered, the timers, the breakers */ }
 
 impl Runtime {
     pub fn new(
@@ -277,7 +277,7 @@ impl Runtime {
     pub fn load(&mut self, sources: &[PluginSource], settings: &Settings) -> Vec<LoadReport>;
     pub fn reload(&mut self, plugin: &PluginId) -> LoadReport;
 
-    /// Runs every listener the observation is for, in layering order then registration order.
+    /// Gives the observation to every plugin that listens for it (section 4.3).
     pub fn deliver(&mut self, observation: Observation);
     /// Runs timers that are due. Returns how long until the next one.
     pub fn run_timers(&mut self) -> Option<Duration>;
@@ -299,69 +299,58 @@ impl Runtime {
 }
 ```
 
-### 4.3 One state per plugin, one thread for all of them
+### 4.3 One state per plugin, a pool of threads for all of them
 
-Each plugin gets its own Lua state, and every state runs on one thread named `plugins`, one per
-daemon.
+Each plugin gets its own Lua state. A state has a queue and runs one piece of its work at a time, and a
+pool of threads runs the states.
 
 A state per plugin is what makes the memory cap, the instruction budget and the circuit breaker
 (section 7) belong to one plugin. With a shared state a leak in one plugin exhausts the cap for all
 of them, and a plugin can read or replace another's globals. The cost is that plugins cannot call
 each other's functions. They talk through events and actions, which the daemon can log and limit.
 
-One thread makes the order of handlers deterministic: for one observation, plugins run in layering
-order (section 5.2) and a plugin's listeners in the order it registered them. The offline tests
-depend on that order. A thread per plugin would run a slow plugin beside a fast one, and we give
-that up: a handler that reaches its budget delays the others by at most the budget.
+The pool is what keeps a stuck plugin to itself. A plugin that waits on a dead network disk holds one
+thread and no place in the pool, so the others go on hearing events, running their timers and
+answering actions. A handoff, a reload and a `disable` do not wait for it either (section 8.2).
 
-The daemon has no async runtime, and this adds none. The worker is a loop over a channel:
+- **Within one plugin the order stays.** Its listeners run in the order it registered them, and it
+  hears events in the order they happened.
+- **Two plugins may hear one event in either order.** A plugin that needs another to go first waits for
+  an event that one emits.
+- **An event sent with `zeno.emit` is queued like any other.** The plugin that sent it has finished its
+  handler, and its watches have run, before anybody hears it.
+- **A plugin that loads again begins nothing more in its old state.** The events still queued for that
+  state go to the new one.
+- **Input goes first.** The keyboard's actions, a prompt's answers and a prompt's previews are taken
+  before anything else a state has queued, and one thread takes nothing but input.
 
-```rust
-// crates/zeno-daemon/src/plugins/worker.rs
+The pool has half as many threads as the machine has cores, at least 2 and at most 4, and the one for
+input. `[plugins] threads` sets the first number, from 1 to 64, and a change to it applies at once
+without loading a plugin again. With 50 states, 2, 4 and 8 threads gave the same median wait.
 
-enum ToWorker {
-    Observed(Observation),
-    Completed(Completion), // intent.ended, a prompt's answer: never dropped
-    Quiesce { reply: Sender<Vec<(PluginId, Vec<u8>)>> }, // flush, stop, answer with the states
-    Resume,
-    Load { sources: Vec<PluginSource>, settings: Settings, reply: Sender<Vec<LoadReport>> },
-    RunAction { action: ActionId, call: Call, reply: Sender<Outcome> },
-    RunCommand { argv: Vec<String>, call: Call, reply: Sender<Outcome> },
-    Ask { what: Asked, reply: Sender<Answered> }, // status, actions, commands
-    Flush { reply: Sender<()> },
-    Stop,
-}
+**One thread decides and the pool runs.** The daemon has no async runtime, and this adds none. The
+thread named `plugins`, which this document calls the worker, owns the `Runtime`, which knows the
+loaded plugins, what each registered and which timers are due. It takes a message from its channel,
+works out which plugins it concerns, and gives each one's `Instance` some `Work` through the `Crew`
+trait. An `Instance` is one Lua state and everything that belongs to it alone, and `Work` is what one
+state does without stopping, such as one event through all of its listeners. A piece of work leaves
+what it wants done outside its state in an outbox, which the worker carries out.
 
-fn run(receiver: Receiver<ToWorker>, mut runtime: Runtime) {
-    let mut sleep = None;
-    loop {
-        let next = match sleep {
-            Some(until) => receiver.recv_timeout(until),
-            None => receiver.recv().map_err(|_| RecvTimeoutError::Disconnected),
-        };
-        match next {
-            Ok(ToWorker::Stop) | Err(RecvTimeoutError::Disconnected) => {
-                runtime.flush();
-                return;
-            }
-            Ok(message) => handle(&mut runtime, message),
-            Err(RecvTimeoutError::Timeout) => {}
-        }
-        sleep = runtime.run_timers();
-    }
-}
-```
+`Crew` has two implementations. `Inline`, in `zeno-lua`, runs each piece where it is given, which is
+what `zeno plugin test` uses, so a plugin's own tests always see one order. `Pool`, in
+`crates/zeno-daemon/src/plugins/pool.rs`, is the daemon's. Which state runs next is decided in
+`schedule.rs` beside it, which holds no threads and is tested without any.
 
-`Shared` gains `plugins: Plugins`, a handle holding the senders and the `Wanted` set as an atomic
-bitmask. There are two senders into the one loop. `Observed` travels on a bounded channel that may
-drop (section 4.4). Everything else travels on an unbounded one, and the loop takes from that one
+`Shared` holds `plugins: Plugins`, a handle with the senders and the `Wanted` set as an atomic bitmask.
+There are two senders into the `plugins` thread. An observation travels on a bounded channel that may
+drop (section 4.4). Everything else travels on an unbounded one, and the thread takes from that one
 first.
 
 Two rules keep this from deadlocking, and both are checkable in review:
 
-- **The worker holds no lock while Lua runs.** `Host::world` takes the session lock, copies, and
-  releases. `Host::call` only pushes onto a queue.
-- **No thread waits on the worker while holding the session or messages lock.** A request that
+- **No lock is held while Lua runs.** `Host::world` takes the session lock, copies, and releases.
+  `Host::call` only pushes onto a queue.
+- **No thread waits on a plugin while holding the session or messages lock.** A request that
   needs an answer from Lua (`RunAction`, `RunCommand`, `Ask`) returns a new `Handled::Plugin`
   variant from `Session::handle`, the way `Handled::Read` already lets go of the lock part way,
   and waits on the reply channel after the lock is released, for at most 30 s. After 30 s the
@@ -395,7 +384,9 @@ session and can guard an intent.
 `pane.closed` carries the last published pane record under `last`. The event gives `reason`
 as `exited` or `requested`, and `by` when the closer is known. A linked daemon speaking API
 0.14 or later sends those fields and includes its most recent 256 closes when the link catches
-up. The fields are absent when the owner supplied no close record.
+up. The fields are absent when the owner supplied no close record. A daemon that stops sends no
+`pane.closed` for the panes it runs, since its next run brings them back. Until it has gone,
+`zeno.pane.lifecycle(id)` answers `closed` for them.
 
 `pane.forgotten` means the pane cannot be reopened. Listen with `scope = "all"` to include
 linked panes. The feed also delivers this event if a refreshed snapshot shows that the owner
@@ -716,10 +707,9 @@ if not opened then zeno.log.warn("report_not_opened", { reason = reason }) end
 ```
 
 All four return `true` once the window has been told, without waiting for the page to load, or
-`nil, reason`. Each waits up to 10 seconds for the window, or 12 for a canvas on a linked machine. A
-daemon runs its plugins one at a time, so while a call waits, none of their handlers or timers run.
-An action that makes several such calls to a silent window can outlast the 30 seconds its caller
-waits.
+`nil, reason`. Each waits up to 10 seconds for the window, or 12 for a canvas on a linked machine.
+While a call waits, none of the plugin's other handlers or timers run; other plugins go on. An action
+that makes several such calls to a silent window can outlast the 30 seconds its caller waits.
 
 | Reason | From a canvas step | From `zeno.open_url` |
 |---|---|---|
@@ -815,11 +805,14 @@ Use an absolute path or a daemon-relative path for `cwd`. The following options 
 An action or command that omits `on_exit` suspends its handler until the result arrives. Its
 wait shares the limit of eight suspended handlers with prompts and awaited verbs. A listener,
 timer or other handler that cannot suspend must pass `on_exit`. A callback call returns
-`{ ok = true }` when admitted. Either form returns `{ ok = false, reason = "exec_limit" }`
-when its allotment is full. The daemon owns eight exec workers. Set `exec_concurrency` (1 to 8)
-or `exec_timeout_ms` (1 to 300,000) in `[plugins.<name>]` when the plugin declares those
-integer settings in its manifest. They tune admission and the default timeout for that plugin.
-Each worker stays reserved until its result reaches the plugin runtime.
+`{ ok = true }` when admitted.
+
+A daemon runs eight of its plugins' programs at once, and two of those places are kept for plugins that
+have none running. A program past either limit waits its turn, oldest first, and the wait does not count
+toward its timeout or its `duration_ms`. Up to 256 of one plugin may wait, and past that either form
+returns `{ ok = false, reason = "exec_limit" }`. Set `exec_concurrency` (1 to 8) or `exec_timeout_ms`
+(1 to 300,000) in `[plugins.<name>]` when the plugin declares those integer settings in its manifest.
+They set how many of that plugin's programs run at once and their default timeout.
 
 A process result contains `ok`, `matched`, `exit_code`, `signal`, `stdout`, `stderr`,
 `stdout_truncated`, `stderr_truncated`, `timed_out` and `duration_ms`. `ok` means the exit
@@ -935,7 +928,7 @@ byte limit return `reason = "too_large"`. Invalid arguments raise an error.
 | Memory per plugin | 16 MiB | The allocation fails, the handler raises, and the plugin is stopped: a state that ran out of memory mid-update cannot be trusted. |
 | Instructions per handler | 10 million | The handler is interrupted with an error. The state is intact and the plugin keeps running. |
 | Instructions for `init.lua` | 50 million | The load fails. |
-| CPU time per handler | 250 ms | The CPU time of the worker thread, so time spent waiting on the machine is not charged. Measured, not enforced. The same hook reads the thread's CPU clock, and a handler found past the limit is interrupted like one past the instruction limit. A handler that returns past it is counted as a failure after the fact. |
+| CPU time per handler | 250 ms | The CPU time of the thread that runs the handler, so time spent waiting on the machine is not charged. Measured, not enforced. The same hook reads the thread's CPU clock, and a handler found past the limit is interrupted like one past the instruction limit. A handler that returns past it is counted as a failure after the fact. |
 | CPU time for one call of an action or a command | 1 s | Summed over the handler's start and each resume after a prompt, an awaited verb or `zeno.exec`. Each of those steps also has the handler's 250 ms. A handler past the sum when it next suspends is ended as failed. |
 | CPU time for `init.lua` | 2 s | Measured the same way. The load fails. |
 | Registrations per plugin | 256 listeners, 1024 in-memory timers, 64 actions, 32 commands | The call that would pass the limit raises. |
@@ -951,7 +944,8 @@ examines, a byte at a time, to the handler's instruction budget, checking the CP
 goes; `gsub`'s result counts against the memory cap as it grows. The rest of the standard
 library's native code does work in proportion to what it is given, which the memory cap bounds.
 
-All plugins on a daemon share one worker thread. A daemon notes on disk which plugin it is
+Plugins load one at a time, on the `plugins` thread, so an `init.lua` that reads a file on a disk that
+does not answer holds up the other plugins until it does. A daemon notes on disk which plugin it is
 loading, and one that finds a plugin noted at start, because the daemon before it stopped during
 that load, starts the plugin turned off until `zeno plugin enable` or the start after. A `zeno plugin disable`
 the worker does not answer within 30 s is kept on disk too, and the next daemon to start starts
@@ -1033,11 +1027,24 @@ Each plugin has one store with two scopes: its own, and one per pane.
 ```lua
 zeno.store:get(key)            -- any JSON value, or nil
 zeno.store:set(key, value)     -- value: nil, boolean, number, string, array, or string-keyed table
+zeno.store:update(key, fn)     -- stores what fn(value) returns
 zeno.store:delete(key)
 zeno.store:keys()
 
-local s = pane:store()           -- the same four methods, scoped to this pane
+local s = pane:store()           -- the same five methods, scoped to this pane
 ```
+
+`update`, since Lua API 0.14, reads a value and stores the one `fn` makes of it, with nothing
+written in between. A plugin whose code runs in several states at once, its own and one for each of
+its open panes, uses it wherever a new value depends on the old one:
+
+```lua
+zeno.store:update("opened", function(count) return (count or 0) + 1 end)
+```
+
+`fn` gets the value, or `nil` when there is none, and returns the one to store, or `nil` to delete
+the key. `fn` may not call Zeno: any call in it raises, a read of the store included. When `fn` raises,
+the error passes through `update` and nothing is stored. `update` returns what `set` does.
 
 A write changes memory at once and marks the store dirty. The worker saves a dirty store one
 second after the first write since the last save, the way `Persister` delays the state file, and
@@ -1091,15 +1098,23 @@ sends `Ready`, and serves only after `Commit`. Plugins join it like this:
    Requests a `plugin-carry` thread has already sent are abandoned: a late answer is discarded.
    Only once frozen does it refuse messages, so it refuses no plugin's post as a handoff's. When
    the readers have settled it sends the worker `Quiesce`.
-   The worker finishes the handler it is in, delivers every completion that has already arrived,
-   so that a plugin's store records what is known to have run, and stops: no listener and no
-   timer runs until `Resume`. What arrives after that is kept. The worker answers with every
+   Each plugin finishes the handler it is in, the worker delivers every completion that has already
+   arrived, so that a plugin's store records what is known to have run, and the pool stops: no
+   listener and no timer runs until `Resume`. What arrives after that is kept. The worker answers with every
    plugin's state serialized from memory, which is the truth even when a save has failed, and
    then tries to save. While the handoff waits, due timers wait too, between one handler and the
    next, so a burst of them does not hold the worker past the deadline; a `zeno.after` timer is
-   in memory, and one the handoff leaves unrun is not carried. If no answer comes in 5 s the
-   handoff fails as it does when a pane cannot be captured, saying which plugin's handler was
-   running or that plugins were loading, and the old daemon carries on.
+   in memory, and one the handoff leaves unrun is not carried.
+
+   A plugin whose handler is still running after 5 s, as one is that reads from a disk that hangs, is
+   left behind: its store is sent as it stood, `plugin.stuck` is logged, and whatever its handler
+   calls next waits. If the handoff fails, the handler goes on from there. If plugins are still
+   loading after 10 s the handoff fails as it does when a pane cannot be captured, saying so, and the
+   old daemon carries on.
+
+   A reload, a push or a `disable` does not wait for a stuck handler either. The plugin's new code
+   loads beside it, with the store as it stood, and `plugin.left_behind` is logged. When the old
+   handler's call returns, its next call to Zeno raises, so it changes nothing more.
 2. **Send.** `Session` says how many plugin states follow (`plugin_states`). Each travels as a
    handoff message of its own, `PluginState` (section 17.1). A message of its own keeps each under
    the 16 MiB a frame may hold whatever the panes add to `Session`: one plugin's state is at most
@@ -1216,7 +1231,7 @@ zeno.on("pane.state", { scope = "all" }, fn)
   from their home daemon. It also hears the local daemon's `person.reach` events.
 - **`all`** also hears events about mirrored panes and groups, and hears `machine.changed` for
   linked machines. A plugin can check `owned` on a pane or group record when deciding which copy
-  should act. A newly encountered peer below protocol 1.20 announces `state = "too_old"` with
+  should act. A newly encountered peer below protocol 1.32 announces `state = "too_old"` with
   `daemon` absent when the link has yet to learn its identity.
 
 A mirrored pane uses the observer daemon's root, harness and directory settings. The pane's
@@ -1384,8 +1399,11 @@ The pane and group records come from the API projection. A linked pane uses the 
 by its own daemon, including its facts, pending commands, episodes and capabilities. Agent keys
 outside the named facts live in `facts.other`. The pane adds `owned` and its methods.
 
-`zeno.panes` takes the pane filter of `contracts.md`, section 5.3. `zeno.pane` also takes a participant name. Every read in one handler uses the
-same snapshot, including `zeno.holding{ group, member, pane }` and `zeno.machines()`.
+`zeno.panes` takes the pane filter of `contracts.md`, section 5.3. `zeno.pane` also takes a
+participant name. Every read in one handler uses the same snapshot, including
+`zeno.holding{ group, member, pane }` and `zeno.machines()`. The daemon keeps that snapshot in three
+parts, for its own panes and windows, its messages and the linked machines, and makes each again only
+after something in it may have changed. Every plugin reads the same one.
 
 `zeno.holding{ pane, own = true }` also counts unread posts that Zeno made for the calling
 plugin and addressed to the pane. Its daemon supplies the view, including when the pane is linked.
@@ -1525,6 +1543,7 @@ handler_instructions = 10000000
 
 [plugins]
 max_spawns = 32
+threads = 4
 
 [plugins.compaction]
 compact_at = 85

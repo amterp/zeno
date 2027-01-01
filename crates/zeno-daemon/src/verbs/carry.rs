@@ -52,6 +52,8 @@ pub(super) fn acting_daemon(shared: &Shared, intent: &Intent) -> Result<String, 
             .linked
             .named(machine)
             .map(|reaching| reaching.peer.name)
+            // A daemon too old to be read is known only by its link, and is refused as too old.
+            .or_else(|| far::reaches(shared, machine).then(|| machine.to_string()))
             .ok_or("no link to the machine it is about is known here")
     };
     // Statements of their own, so each lock is let go before the next is taken.
@@ -390,7 +392,16 @@ fn set(shared: &Shared, intent: &Intent) -> Ending {
 /// reserved that runs on a thread of its own.
 fn make(verbs: &Arc<Verbs>, shared: &Arc<Shared>, use_id: &UseId, intent: &Intent) -> Carried {
     let Intent::New {
-        run, directory, env, name, helper_of, hidden, quiet, show_in_sidebar, ..
+        run,
+        directory,
+        env,
+        name,
+        helper_of,
+        hidden,
+        quiet,
+        show_in_sidebar,
+        typed,
+        ..
     } = intent
     else {
         return Carried::Ended(Ending::refused(Reason::Invalid));
@@ -418,6 +429,8 @@ fn make(verbs: &Arc<Verbs>, shared: &Arc<Shared>, use_id: &UseId, intent: &Inten
         name: name.clone(),
         parent: helper_of.clone(),
         env: env.clone().into_iter().collect(),
+        pane_type: typed.name.clone(),
+        args_json: typed.args_json(),
         ..making::NewPane::default()
     };
     let mut drawn = Minter::new(Mint::Drawn);

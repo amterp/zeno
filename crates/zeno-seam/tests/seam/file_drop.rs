@@ -1,12 +1,18 @@
 //! Files dropped from the Finder on a pane on this machine, and cmd-clicked links in one: the
 //! window types the escaped paths into the pane they landed on, and leaves a link to this
 //! machine's own loopback for the shell to open as it is. Copying to an SSH machine and
-//! forwarding its ports need a real one, and are `./dev --ssh`'s.
+//! forwarding its ports need a real one, and are `./dev --ssh`'s. Files dragged out of a pane are
+//! found here when they are on this machine.
+
+use std::sync::Mutex;
 
 use prost::Message;
-use zeno::proto::{DropFiles, FocusPane, OpenPaneLink, Request, Response, request, response};
+use zeno::proto::{
+    CancelCopy, DropFiles, Event, FetchPaneFile, FocusPane, OpenPaneLink, PaneFilesResolved,
+    Request, ResolvePaneFiles, Response, event, request, response,
+};
 use zeno::testing::assert_ok;
-use zeno_harness::{Daemon, until};
+use zeno_harness::{Daemon, until, until_some};
 
 use super::image_paste::capture;
 use super::surface_input::{answer, open_on};
@@ -16,6 +22,7 @@ fn drop_on(pane: &str, paths: &[&str]) -> Response {
         daemon_id: "local".into(),
         pane_id: pane.into(),
         paths: paths.iter().map(|path| (*path).to_string()).collect(),
+        ..DropFiles::default()
     }))
 }
 
@@ -110,7 +117,7 @@ fn a_link_in_a_canvas_on_this_machine_is_left_for_the_shell_to_open() {
 }
 
 #[test]
-fn a_drop_or_a_link_click_sent_over_the_socket_is_refused() {
+fn what_only_a_person_may_do_with_files_and_links_is_refused_over_the_socket() {
     let _turn = zeno::testing::fresh_session();
     let daemon = Daemon::start_built();
     let landed = capture(&daemon, "p1");
@@ -125,7 +132,11 @@ fn a_drop_or_a_link_click_sent_over_the_socket_is_refused() {
             daemon_id: "local".into(),
             pane_id: "p1".into(),
             paths: vec!["/tmp/plain.txt".into()],
+            ..DropFiles::default()
         }),
+        request::Payload::ResolvePaneFiles(ResolvePaneFiles::default()),
+        request::Payload::FetchPaneFile(FetchPaneFile::default()),
+        request::Payload::CancelCopy(CancelCopy::default()),
         request::Payload::OpenPaneLink(OpenPaneLink {
             daemon_id: "local".into(),
             pane_id: "p1".into(),
@@ -140,4 +151,80 @@ fn a_drop_or_a_link_click_sent_over_the_socket_is_refused() {
         );
     }
     assert_eq!(std::fs::read(&landed).unwrap(), b"", "nothing was typed into the pane");
+}
+
+static FOUND: Mutex<Vec<PaneFilesResolved>> = Mutex::new(Vec::new());
+
+extern "C" fn note(bytes: *const u8, len: usize) {
+    // SAFETY: the core guarantees `len` readable bytes for the duration of this call, which
+    // is the contract in include/zeno.h.
+    let bytes = unsafe { std::slice::from_raw_parts(bytes, len) };
+    let event = Event::decode(bytes).expect("the core emits events this build can decode");
+    if let Some(event::Payload::PaneFilesResolved(found)) = event.payload {
+        FOUND.lock().unwrap().push(found);
+    }
+}
+
+fn files_of(request_id: u64, urls: &[String]) -> PaneFilesResolved {
+    assert_ok(&answer(request::Payload::ResolvePaneFiles(ResolvePaneFiles {
+        request_id,
+        daemon_id: "local".into(),
+        urls: urls.to_vec(),
+    })));
+    until_some("the links to be answered", || {
+        FOUND.lock().unwrap().iter().find(|found| found.request_id == request_id).cloned()
+    })
+}
+
+#[test]
+fn a_file_link_is_found_on_the_machine_it_names_and_dropped_as_its_path() {
+    let _turn = zeno::testing::fresh_session();
+    let daemon = Daemon::start_built();
+    let landed = capture(&daemon, "p1");
+    open_on(&daemon, "");
+    zeno::ffi::zeno_set_event_callback(Some(note));
+
+    let here = landed.with_file_name("to drag");
+    std::fs::create_dir_all(&here).unwrap();
+    let here = here.to_str().unwrap();
+    std::fs::write(format!("{here}/a b.txt"), b"x").unwrap();
+    let linked = here.replace(' ', "%20");
+    let uname = std::process::Command::new("uname").arg("-n").output().unwrap().stdout;
+    let host = String::from_utf8(uname).unwrap().trim().to_string();
+
+    let found = files_of(
+        1,
+        &[
+            format!("file://{host}{linked}/a%20b.txt"),
+            format!("file://{linked}"),
+            format!("file://localhost{linked}"),
+        ],
+    );
+    assert_eq!(found.error, "");
+    let named: Vec<(&str, &str, bool)> = found
+        .files
+        .iter()
+        .map(|file| (file.machine.as_str(), file.path.as_str(), file.folder))
+        .collect();
+    let file = format!("{here}/a b.txt");
+    assert_eq!(named, [("", file.as_str(), false), ("", here, true), ("", here, true)]);
+
+    let elsewhere = files_of(2, &[format!("file://no-such-machine{linked}")]);
+    assert!(elsewhere.error.contains("no-such-machine"), "{elsewhere:?}");
+    assert!(elsewhere.files.is_empty());
+    let missing = files_of(3, &[format!("file://{linked}/gone")]);
+    assert!(missing.error.contains("/gone"), "{missing:?}");
+
+    assert_ok(&answer(request::Payload::DropFiles(DropFiles {
+        daemon_id: "local".into(),
+        pane_id: "p1".into(),
+        files: found.files[..1].to_vec(),
+        ..DropFiles::default()
+    })));
+    until(
+        "the dragged file's path to be typed",
+        || std::fs::read(&landed).is_ok_and(|bytes| bytes.ends_with(br"/a\ b.txt")),
+        || format!("{:?}", std::fs::read(&landed)),
+    );
+    zeno::ffi::zeno_set_event_callback(None);
 }

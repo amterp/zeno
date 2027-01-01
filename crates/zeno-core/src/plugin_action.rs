@@ -1,7 +1,8 @@
 use crate::AgentState;
 use crate::composition::{DaemonId, WindowName};
-use crate::mirror::backend::{Pane, PaneId, PaneKind, PluginAction, PluginPaneUse, Tab, TabId};
+use crate::mirror::backend::{Pane, PaneId, PluginAction, PluginPaneUse, Tab, TabId};
 use crate::pane_filter::{FilterSubject, PaneFilter};
+use crate::pane_type::Content;
 
 /// What follows the refusal of arguments that a key, a menu or the omni bar ran `action` with.
 pub fn run_with_arguments(action: &str) -> String {
@@ -66,29 +67,6 @@ impl ActionRunOn {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ActionPaneKind {
-    Terminal,
-    Canvas,
-    Conversation,
-}
-
-impl ActionPaneKind {
-    pub fn parse(name: &str) -> Option<Self> {
-        [Self::Terminal, Self::Canvas, Self::Conversation]
-            .into_iter()
-            .find(|item| item.as_str() == name)
-    }
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Terminal => "terminal",
-            Self::Canvas => "canvas",
-            Self::Conversation => "conversation",
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug)]
 pub struct ActionMenuContext<'a> {
     pub daemon: &'a DaemonId,
@@ -129,8 +107,12 @@ impl PluginAction {
 }
 
 impl FilterSubject for ActionMenuContext<'_> {
-    fn kind(&self) -> Option<ActionPaneKind> {
-        self.pane.and_then(|pane| ActionPaneKind::of(&pane.kind))
+    fn pane_type(&self) -> Option<&str> {
+        Some(&self.pane?.pane_type.as_ref()?.name)
+    }
+
+    fn content(&self) -> Option<Content> {
+        self.pane?.kind.content()
     }
 
     fn harness(&self) -> Option<&str> {
@@ -187,16 +169,5 @@ impl FilterSubject for ActionMenuContext<'_> {
 
     fn has_tag(&self, name: &str) -> bool {
         self.pane.is_some_and(|pane| pane.tags.iter().any(|held| held == name))
-    }
-}
-
-impl ActionPaneKind {
-    fn of<C>(kind: &PaneKind<C>) -> Option<Self> {
-        match kind {
-            PaneKind::Terminal => Some(Self::Terminal),
-            PaneKind::Canvas(_) => Some(Self::Canvas),
-            PaneKind::Conversation(_) => Some(Self::Conversation),
-            PaneKind::Unknown => None,
-        }
     }
 }

@@ -367,7 +367,7 @@ mod tests {
         host.expect_exec(delay, result.clone());
         host.exec(&plugin, 1, request.clone()).unwrap();
         host.exec(&plugin, 2, request.clone()).unwrap();
-        host.cancel_exec(1);
+        host.cancel_execs(&[1]);
         assert_eq!(host.take_exec(), None);
         clock.advance(delay);
         assert_eq!(clock.monotonic(), delay);

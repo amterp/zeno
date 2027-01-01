@@ -35,7 +35,9 @@
 //!   Version 4 also holds the targets of live and remembered conversation panes.
 //!   Version 5 holds floating panes and the saved placements they can return to.
 //!   Version 6 can point to a committed prefix of a pane's work history, kept beside the state file.
-//!   Version 7 can zoom a tab on more than one tile.
+//!   Version 7 can zoom a tab on more than one tile. Version 8 holds the quick terminal, version 9
+//!   a pane that floats over a window, and version 10 a pane kept out of the sidebar. Version 11
+//!   holds a pane that holds rows, or whose type is not one Zeno ships.
 //! - A fixture is frozen once written. A new version gets a fixture of its own, and so does a
 //!   setting added since the last fixture: the tests' `FIXTURES` says which fixture holds which
 //!   setting, and fails until every setting is held by one.
@@ -52,10 +54,12 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
+use zeno_core::pane_type::Content;
 use zeno_daemon_proto as proto;
 
 use crate::clock::{self, Moment};
 use crate::operations::Record;
+use crate::pane_types::TypeIdentity;
 use crate::pty::Grid;
 use crate::session::{Shared, valid_name, valid_ratio};
 #[cfg(debug_assertions)]
@@ -73,7 +77,8 @@ const MULTI_PANE_ZOOM_VERSION: u32 = 7;
 const QUICK_TERMINAL_VERSION: u32 = 8;
 const WINDOW_FLOAT_VERSION: u32 = 9;
 const PANE_SIDEBAR_VERSION: u32 = 10;
-pub(crate) const VERSION: u32 = PANE_SIDEBAR_VERSION;
+const PANE_TYPE_VERSION: u32 = 11;
+pub(crate) const VERSION: u32 = PANE_TYPE_VERSION;
 
 /// How long after a change the state is written. Later changes do not push it back, so a pane
 /// retitling itself every second cannot put the write off forever.
@@ -130,12 +135,9 @@ pub(crate) struct State {
 
 impl State {
     pub(crate) fn version_for_contents(&self) -> u32 {
-        if self
-            .panes
-            .iter()
-            .chain(self.closed_panes.iter().map(|closed| &closed.pane))
-            .any(|pane| pane.show_in_sidebar == Some(false))
-        {
+        if self.recorded_panes().any(Pane::needs_types) {
+            PANE_TYPE_VERSION
+        } else if self.recorded_panes().any(|pane| pane.show_in_sidebar == Some(false)) {
             PANE_SIDEBAR_VERSION
         } else if self.panes.iter().any(|pane| pane.window_float.is_some()) {
             WINDOW_FLOAT_VERSION
@@ -158,6 +160,11 @@ impl State {
         }
     }
 
+    /// The panes that are open, then those a reopen can bring back.
+    pub(crate) fn recorded_panes(&self) -> impl Iterator<Item = &Pane> {
+        self.panes.iter().chain(self.closed_panes.iter().map(|closed| &closed.pane))
+    }
+
     fn recorded_panes_mut(&mut self) -> impl Iterator<Item = &mut Pane> {
         self.panes.iter_mut().chain(self.closed_panes.iter_mut().map(|closed| &mut closed.pane))
     }
@@ -167,10 +174,7 @@ impl State {
     }
 
     fn post_log_ids(&self) -> impl Iterator<Item = &str> {
-        self.panes
-            .iter()
-            .chain(self.closed_panes.iter().map(|closed| &closed.pane))
-            .filter_map(|pane| pane.episodes.post_log_id())
+        self.recorded_panes().filter_map(|pane| pane.episodes.post_log_id())
     }
 
     fn read_work_history(&mut self, path: &Path) {
@@ -447,6 +451,11 @@ pub(crate) struct Pane {
     pub(crate) canvas: Option<Canvas>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) conversation: Option<proto::ConversationTarget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) rows: Option<Rows>,
+    /// Its type, when that is not the one Zeno ships for what the pane holds.
+    #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
+    pub(crate) typed: Option<PaneType>,
     /// What starts its agent's session again, when its agent reported one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) resume: Option<Resume>,
@@ -499,6 +508,56 @@ pub(crate) struct Pane {
     pub(crate) context_generation: u64,
     #[serde(default, skip_serializing_if = "crate::episodes::Saved::is_empty")]
     pub(crate) episodes: crate::episodes::Saved,
+}
+
+impl Pane {
+    /// What the pane holds. None in a file this daemon did not write.
+    pub(crate) fn content(&self) -> Option<Content> {
+        if self.canvas.is_some() {
+            Some(Content::Web)
+        } else if self.conversation.is_some() {
+            Some(Content::Conversation)
+        } else if self.rows.is_some() {
+            Some(Content::Rows)
+        } else {
+            self.grid.map(|_| Content::Shell)
+        }
+    }
+
+    /// Whether only a daemon that knows pane types can hold it.
+    pub(crate) fn needs_types(&self) -> bool {
+        self.rows.is_some() || self.typed.is_some()
+    }
+
+    /// The type its record names.
+    pub(crate) fn type_record(&self) -> Option<proto::PaneType> {
+        match &self.typed {
+            Some(saved) => Some(saved.identity.record()),
+            None => self.content().and_then(proto::PaneType::builtin),
+        }
+    }
+}
+
+/// A pane that holds rows. The rows are not kept: its type gives them again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Rows {
+    /// The size they were last drawn at.
+    pub(crate) grid: Grid,
+}
+
+/// A pane's type, and what the type's code starts from again.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct PaneType {
+    #[serde(flatten)]
+    pub(crate) identity: TypeIdentity,
+    /// What the pane was made with.
+    #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub(crate) args: serde_json::Map<String, serde_json::Value>,
+    #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub(crate) fields: serde_json::Map<String, serde_json::Value>,
+    /// The piece that has the keys.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) focus: Option<String>,
 }
 
 /// The window a pane floats over. Its rev is the pane's `window_float_rev`.
@@ -844,6 +903,7 @@ fn validate_quick_terminal(state: &State) -> Result<(), String> {
     }
     if pane.canvas.is_some()
         || pane.conversation.is_some()
+        || pane.rows.is_some()
         || pane.parent.is_some()
         || !state.tabs.iter().any(|tab| {
             tab.hidden
@@ -892,46 +952,73 @@ fn validate_pane(pane: &Pane, version: u32) -> Result<(), String> {
             pane.name
         ));
     }
-    if let Some(conversation) = &pane.conversation {
-        if version < CONVERSATION_VERSION {
-            return Err(format!(
-                "conversation {} requires state format {CONVERSATION_VERSION}",
-                pane.name
-            ));
-        }
-        valid_name("pane", &pane.name)?;
-        validate_conversation(conversation)?;
-        if pane.canvas.is_some()
-            || pane.grid.is_some()
-            || !pane.cwd.as_os_str().is_empty()
-            || pane.resume.is_some()
-            || pane.program_resume.is_some()
-            || pane.parent.is_some()
-        {
-            return Err(format!("conversation {} carries another pane body's state", pane.name));
-        }
-        return Ok(());
+    if pane.needs_types() && version < PANE_TYPE_VERSION {
+        return Err(format!(
+            "the type of pane {} requires state format {PANE_TYPE_VERSION}",
+            pane.name
+        ));
     }
-    if let Some(canvas) = &pane.canvas {
-        if version < CANVAS_VERSION {
-            return Err(format!("canvas {} requires state format {CANVAS_VERSION}", pane.name));
+    if pane.typed.as_ref().is_some_and(|saved| saved.identity.name.is_empty()) {
+        return Err(format!("pane {} has a type with no name", pane.name));
+    }
+    match pane.content() {
+        Some(Content::Conversation) => {
+            let conversation = pane.conversation.as_ref().expect("it holds a conversation");
+            if version < CONVERSATION_VERSION {
+                return Err(format!(
+                    "conversation {} requires state format {CONVERSATION_VERSION}",
+                    pane.name
+                ));
+            }
+            valid_name("pane", &pane.name)?;
+            validate_conversation(conversation)?;
+            holds_no_shell(pane)
         }
-        valid_name("pane", &pane.name)?;
-        if let Some(opened_by) = &canvas.opened_by {
-            valid_name("opening pane", opened_by)?;
+        Some(Content::Web) => {
+            let canvas = pane.canvas.as_ref().expect("it holds a canvas");
+            if version < CANVAS_VERSION {
+                return Err(format!("canvas {} requires state format {CANVAS_VERSION}", pane.name));
+            }
+            valid_name("pane", &pane.name)?;
+            if let Some(opened_by) = &canvas.opened_by {
+                valid_name("opening pane", opened_by)?;
+            }
+            holds_no_shell(pane)
         }
-        if pane.grid.is_some()
-            || !pane.cwd.as_os_str().is_empty()
-            || pane.resume.is_some()
-            || pane.program_resume.is_some()
-            || pane.parent.is_some()
-        {
-            return Err(format!("canvas {} carries terminal state", pane.name));
+        Some(Content::Rows) => {
+            let grid = pane.rows.as_ref().expect("it holds rows").grid;
+            valid_name("pane", &pane.name)?;
+            if pane.typed.is_none() {
+                return Err(format!("pane {} holds rows and has no type to draw them", pane.name));
+            }
+            if grid.cols == 0 || grid.rows == 0 {
+                return Err(format!("pane {} has no cells", pane.name));
+            }
+            holds_no_shell(pane)
         }
-    } else if pane.grid.is_none_or(|grid| grid.cols == 0 || grid.rows == 0) {
-        return Err(format!("pane {} has no cells", pane.name));
-    } else if pane.program_resume.as_ref().is_some_and(|resume| !resume.valid()) {
-        return Err(format!("pane {} has an invalid program resume record", pane.name));
+        Some(Content::Shell) | None => {
+            if pane.grid.is_none_or(|grid| grid.cols == 0 || grid.rows == 0) {
+                Err(format!("pane {} has no cells", pane.name))
+            } else if pane.program_resume.as_ref().is_some_and(|resume| !resume.valid()) {
+                Err(format!("pane {} has an invalid program resume record", pane.name))
+            } else {
+                Ok(())
+            }
+        }
+    }
+}
+
+/// Holds a pane that is not a shell to one content, and to nothing only a shell has.
+fn holds_no_shell(pane: &Pane) -> Result<(), String> {
+    let held = [pane.canvas.is_some(), pane.conversation.is_some(), pane.rows.is_some()];
+    if held.into_iter().filter(|held| *held).count() > 1
+        || pane.grid.is_some()
+        || !pane.cwd.as_os_str().is_empty()
+        || pane.resume.is_some()
+        || pane.program_resume.is_some()
+        || pane.parent.is_some()
+    {
+        return Err(format!("pane {} carries the state of more than one content", pane.name));
     }
     Ok(())
 }
@@ -1684,6 +1771,8 @@ mod tests {
             grid: Some(Grid { cols: 80, rows: 24, width_px: 800, height_px: 480 }),
             canvas: None,
             conversation: None,
+            rows: None,
+            typed: None,
             resume: None,
             program_resume: None,
             crash_resume: None,
@@ -1906,7 +1995,7 @@ mod tests {
 
     /// Every fixture, and the settings it holds at something other than their defaults. Each
     /// setting is held by exactly one, the first written after it was added.
-    const FIXTURES: [(&str, &[&str]); 25] = [
+    const FIXTURES: [(&str, &[&str]); 26] = [
         ("state-v1.json", &["shell", "scrollback_bytes", "palette", "clipboard_write", "cursor"]),
         ("state-v1-scroll-multiplier.json", &["scroll_multiplier"]),
         ("state-v1-name-sessions.json", &["name_sessions"]),
@@ -1944,7 +2033,43 @@ mod tests {
         ("state-v9-window-float.json", &[]),
         ("state-v9-open-urls.json", &["open_urls"]),
         ("state-v9-callsign-pool.json", &["callsign_pool"]),
+        ("state-v11-rows.json", &[]),
     ];
+
+    #[test]
+    fn a_type_uses_version_eleven_only_while_a_pane_needs_one_to_come_back() {
+        let Loaded::State(mut state) = load(&fixture("state-v11-rows.json")) else {
+            panic!("the version 11 fixture does not load");
+        };
+        let saved = state.panes[0].typed.clone().unwrap();
+        assert_eq!(saved.identity.name, "files.browser");
+        assert_eq!(
+            (&saved.args["path"], &saved.fields["at"]),
+            (&"/tmp".into(), &"/tmp/notes".into())
+        );
+        assert_eq!(saved.focus.as_deref(), Some("list"));
+        assert_eq!(state.version_for_contents(), 11);
+        assert!(validate(&state).is_ok());
+
+        state.version = 10;
+        assert!(validate(&state).is_err());
+        state.version = 11;
+        state.panes[0].typed = None;
+        assert!(validate(&state).is_err(), "rows with nothing to draw them were accepted");
+        state.panes[0].typed = Some(saved.clone());
+        state.panes[0].grid = state.panes[0].rows.as_ref().map(|rows| rows.grid);
+        assert!(validate(&state).is_err(), "rows with a shell's grid were accepted");
+
+        // A shell of a plugin's type needs the format as much as rows do.
+        state.panes[0].rows = None;
+        state.panes[0].cwd = PathBuf::from("/tmp");
+        assert!(validate(&state).is_ok());
+        assert_eq!(state.version_for_contents(), 11);
+        state.panes[0].typed = None;
+        assert_eq!(state.version_for_contents(), 1);
+        let encoded = serde_json::to_value(&state.panes[0]).unwrap();
+        assert!(encoded.get("type").is_none() && encoded.get("rows").is_none());
+    }
 
     #[test]
     fn multi_pane_zoom_uses_version_seven_only_while_it_needs_it() {

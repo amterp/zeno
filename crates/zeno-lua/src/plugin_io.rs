@@ -66,11 +66,13 @@ pub(crate) fn register_exec(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> mlu
             let accepted = lua.create_table_with_capacity(0, 1)?;
             accepted.raw_set("ok", true)?;
             let id = LAST_EXEC.fetch_add(1, Ordering::Relaxed) + 1;
+            // Before the program starts: it can end before the call that starts it returns.
+            shared.state().execs.insert(id, callback);
             if let Err(failure) = shared.env.host().exec(shared.identity(), id, exec) {
+                shared.state().execs.remove(&id);
                 return Ok((exec_refusal(lua, &failure)?, false));
             }
             let mut state = shared.state();
-            state.execs.insert(id, callback);
             state.counters.exec_total += 1;
             if let Some(suspending) = state.suspending.as_mut().filter(|_| waits) {
                 suspending.exec = Some(id);

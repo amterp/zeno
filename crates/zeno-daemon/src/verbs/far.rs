@@ -325,7 +325,7 @@ pub(super) fn too_old(shared: &Shared, machine: &str, by: &By, intent: &Intent) 
     let frame = Naming::with(shared, &link.peer, |naming| {
         try_frame(&link.peer, speaks, naming, &unsent, by, intent, u64::MAX)
     });
-    speaks < minor_needed(&frame)
+    speaks < minor_needed(&frame).max(proto::version::OLDEST_LINKED)
 }
 
 pub(super) fn send_try(
@@ -350,7 +350,7 @@ pub(super) fn send_try(
         try_frame(&link.peer, speaks, naming, arrival, by, intent, left_ms)
     });
     // Bound while no link said what the machine speaks, and the link that came up is too old.
-    let needed = minor_needed(&frame);
+    let needed = minor_needed(&frame).max(proto::version::OLDEST_LINKED);
     if link.speaks.minor < needed {
         log::warn(
             "verb.far.peer_too_old",
@@ -539,7 +539,8 @@ pub(super) fn check_guards(
         return Checked::Unreachable;
     };
     let expect = Some(expect_out(&link.peer, link.speaks.minor, expect));
-    let needed = minor_needed(&proto::VerbTry { expect: expect.clone(), ..Default::default() });
+    let asked = proto::VerbTry { expect: expect.clone(), ..Default::default() };
+    let needed = minor_needed(&asked).max(proto::version::OLDEST_LINKED);
     if link.speaks.minor < needed {
         return Checked::TooOld;
     }
@@ -876,6 +877,7 @@ fn verb_of(peer: &Peer, naming: &Naming<'_>, intent: &Intent) -> verb_try::Verb 
             hidden,
             quiet,
             show_in_sidebar,
+            typed,
             placement,
             ..
         } => {
@@ -899,6 +901,8 @@ fn verb_of(peer: &Peer, naming: &Naming<'_>, intent: &Intent) -> verb_try::Verb 
                 machine: p.and_then(|_| machine.clone()),
                 beside: p.and_then(|p| p.beside.clone()),
                 ratio_percent: p.and_then(|p| p.ratio_percent).map(u32::from),
+                r#type: typed.name.clone(),
+                args_json: typed.args_json(),
             })
         }
         Intent::Reopen { pane, machine, focus, .. } => verb_try::Verb::Reopen(verb_try::Reopen {
@@ -1056,7 +1060,7 @@ fn intent_in(tried: proto::VerbTry) -> Option<Intent> {
         }
         // The daemon that hears an unplaced try is the machine it was asked of; a placed try
         // crosses to the workstation and carries its target machine with it.
-        verb_try::Verb::New(new) => new_intent_in(new, guards),
+        verb_try::Verb::New(new) => new_intent_in(new, guards)?,
         verb_try::Verb::Reopen(reopen) => Intent::Reopen {
             pane: reopen.pane,
             machine: reopen.machine,
@@ -1127,7 +1131,8 @@ fn group_intent(asked: Asked, guards: Guards) -> Option<Intent> {
     Some(Intent::Group { group, change, program: None, guards })
 }
 
-fn new_intent_in(new: verb_try::New, guards: Guards) -> Intent {
+fn new_intent_in(new: verb_try::New, guards: Guards) -> Option<Intent> {
+    let typed = zeno_lua::host::NewPaneType::read(new.r#type, &new.args_json).ok()?;
     let placement = zeno_lua::host::NewPlacement {
         tab: new.tab,
         window: new.window,
@@ -1141,7 +1146,7 @@ fn new_intent_in(new: verb_try::New, guards: Guards) -> Intent {
         ratio_percent: new.ratio_percent.map(|ratio| u8::try_from(ratio).unwrap_or(0)),
     };
     let placed = !placement.is_empty();
-    Intent::New {
+    Some(Intent::New {
         machine: placed.then_some(new.machine).flatten(),
         run: new.run,
         directory: new.directory,
@@ -1151,9 +1156,10 @@ fn new_intent_in(new: verb_try::New, guards: Guards) -> Intent {
         hidden: new.hidden,
         quiet: new.quiet,
         show_in_sidebar: new.show_in_sidebar,
+        typed,
         placement: placed.then_some(placement),
         guards,
-    }
+    })
 }
 
 const SESSION: &str = "session";
@@ -1308,7 +1314,7 @@ fn expect_in(said: proto::Expect) -> Option<Expect> {
 
 #[cfg(test)]
 mod tests {
-    use zeno_lua::host::{PluginId, PluginIdentity};
+    use zeno_lua::host::{NewPaneType, PluginId, PluginIdentity};
     use zeno_verbs::asked;
 
     use crate::verbs::{State, now_ms};
@@ -1427,6 +1433,7 @@ mod tests {
 
         // The machine is who the try is sent to, and is not said again inside it.
         let new = |machine: Option<&str>| Intent::New {
+            typed: NewPaneType::read(Some("files.browser".into()), r#"{"root":"/"}"#).unwrap(),
             show_in_sidebar: None,
             machine: machine.map(str::to_string),
             run: Some("echo 'a b'".into()),
@@ -1607,7 +1614,7 @@ mod tests {
             needed
         };
         let png = CanvasDocumentKind::Image(CanvasImageType::Png);
-        assert_eq!(needed(CanvasDocumentKind::Html, b"<p>"), proto::version::WORKSPACE_VERBS);
+        assert_eq!(needed(CanvasDocumentKind::Html, b"<p>"), 23);
         assert_eq!(
             needed(CanvasDocumentKind::Url, b"https://example.com/"),
             proto::version::CANVAS_VERB_KINDS

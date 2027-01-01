@@ -80,6 +80,9 @@ fixed preview, or `null` when there is no preview.
 A named stop without `--daemon` asks all attached daemons. If one stops the plugin, daemons
 that did not have it are omitted from the output.
 
+A plugin that is still working through events when its status is asked for has up to 2 seconds to catch
+up, and its row then says how it stood when it last finished one.
+
 Use `zeno plugin status --sort cpu` to see the busiest plugin first on each daemon. Sort keys
 are `cpu` for total CPU time, `errors` for total handler errors, and `memory` for peak Lua memory.
 Each sorts largest first and applies to text and JSON.
@@ -439,7 +442,7 @@ conversation:
 |---|---|---|
 | `pane:compact{...}` | Types the harness's compact line once the agent is ready. | `focus`, `then_prompt` |
 | `pane:clear{...}` | The same for its clear line. | `then_prompt` |
-| `pane:type(text, {...})` | Types a line at the agent's ready prompt. | `turn_by`: `"message"`, the default, or `"chore"`, a line nobody waits on an answer to |
+| `pane:type_line(text, {...})` | Types a line at the agent's ready prompt. | `turn_by`: `"message"`, the default, or `"chore"`, a line nobody waits on an answer to |
 | `pane:close{...}` | Closes the pane. | `with_parent` |
 | `zeno.post{...}` | Posts a message as `@zeno`. | `to`, `group`, `between`, `about`, `body`, `delivery`, `options` |
 | `zeno.ring{...}` | Repeats a member's wake for what it holds unread. | `group`, `member` |
@@ -454,7 +457,7 @@ pane as a record, an id or a callsign:
 
 | Call | Does | Its own options |
 |---|---|---|
-| `zeno.pane.new{...}` | Makes a pane, as `zeno pane new` does with no window. | `run` or `command`, `directory`, `env`, `name`, `helper_of`, `hidden`, `quiet`, `show_in_sidebar`, `machine`, `tab`, `window`, `split`, `beside`, `ratio`, `floating`, `scope`, `rect`, `minimized` |
+| `zeno.pane.new{...}` | Makes a pane, as `zeno pane new` does with no window. | `run` or `command`, `directory`, `env`, `name`, `helper_of`, `hidden`, `quiet`, `show_in_sidebar`, `machine`, `tab`, `window`, `split`, `beside`, `ratio`, `floating`, `scope`, `rect`, `minimized`, `type`, `args` |
 | `zeno.pane.move(pane, {...})` | Moves a pane across tabs or windows, onto another pane, or into a tab of its own, floats it over a tab or window, minimizes or restores it, or tiles it back. | `tab`, `window`, `split`, `onto`, `new_tab`, `name`, `floating`, `scope`, `rect`, `minimized` |
 | `zeno.pane.resize(pane, {...})` | Moves a tiled pane's divider, or evens out its tab, row or column, as `zeno pane resize` does. | `direction`, `by`, `equalize` |
 | `zeno.pane.set_rect(pane, rect, {...})` | Moves and resizes a floating pane in fractional `{ x, y, w, h }` coordinates. | |
@@ -506,7 +509,7 @@ in your browser, as `zeno open` does. These four go through the attached Zeno wi
 operation and no guards. Each returns true once the window is told, or nil and a reason. The Lua API
 reference lists the reasons under each function.
 
-Use `pane:type` to give an agent a line. It waits until the agent is idle at an empty prompt, so it
+Use `pane:type_line` to give an agent a line. It waits until the agent is idle at an empty prompt, so it
 never types over a draft or into a dialog. Use `zeno.pane.send` for everything else: a command in a
 plain shell, an answer to a dialog, or a key such as `esc`. It types at once, whatever the pane is
 doing:

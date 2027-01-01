@@ -2157,6 +2157,7 @@ fn with_pane(
     pane: &zeno_proto::RosterPane,
     agent: Option<&zeno_proto::PaneStateChanged>,
 ) -> Value {
+    use zeno_core::pane_type::Content;
     use zeno_proto::roster_pane::Kind;
 
     let mut row = with_agent(row, agent);
@@ -2182,22 +2183,23 @@ fn with_pane(
         });
     }
     row["color"] = json!((!pane.color.is_empty()).then_some(&pane.color));
-    row["kind"] = match &pane.kind {
-        Some(Kind::Terminal(_)) => {
-            row["terminal"] = json!({});
-            "terminal".into()
-        }
+    let said = |text: &str| (!text.is_empty()).then(|| text.to_string());
+    row["type"] = json!(said(&pane.r#type));
+    row["type_source"] = json!(said(&pane.type_source));
+    row["content"] = match &pane.kind {
+        Some(Kind::Terminal(_)) => Content::Shell.as_str().into(),
+        Some(Kind::Rows(_)) => Content::Rows.as_str().into(),
         Some(Kind::Canvas(canvas)) => {
             row["canvas"] = json!({
                 "kind": canvas_kind(canvas.kind()),
                 "title": canvas.title,
                 "revision": canvas.revision,
             });
-            "canvas".into()
+            Content::Web.as_str().into()
         }
         Some(Kind::Conversation(group)) => {
             row["conversation"] = conversation_json(group);
-            "conversation".into()
+            Content::Conversation.as_str().into()
         }
         None => Value::Null,
     };
@@ -2958,14 +2960,14 @@ mod tests {
     }
 
     #[test]
-    fn window_lists_an_unknown_pane_kind_without_a_terminal_arm() {
+    fn window_lists_a_pane_that_holds_something_unknown() {
         use serde_json::{Value, json};
 
         let pane = zeno_proto::RosterPane { pane_id: "p1".into(), ..Default::default() };
         let row = with_pane(json!({"pane": "p1"}), &pane, None);
         assert_eq!(row["pane"], "p1");
-        assert_eq!(row.get("kind"), Some(&Value::Null));
-        assert!(row.get("terminal").is_none());
+        assert_eq!(row.get("content"), Some(&Value::Null));
+        assert_eq!(row.get("type"), Some(&Value::Null));
         assert_eq!(pane_state(Some(&pane), None), "unknown");
     }
 

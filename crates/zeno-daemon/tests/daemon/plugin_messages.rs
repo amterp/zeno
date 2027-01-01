@@ -176,20 +176,6 @@ fn a_plugin_reads_the_history_of_a_group_kept_on_the_linked_machine() {
     assert_eq!(read(&near, "g@far", &json!({})), json!({ "refused": "unreachable" }));
 }
 
-#[test]
-fn reading_history_from_a_linked_daemon_that_predates_it_returns_peer_too_old() {
-    let (near, far) = (clerk(&[("ZENO_DAEMON_PEERS_SPEAK", "1.27")]), daemon());
-    group_with_posts(&mut far.connect(), 1);
-    let mut near_log = following(&near);
-    let _holding = link(&near, &far, &mut near_log, 1);
-    until_some("the far group to be known here", || {
-        let read = read(&near, "g@far", &json!({}));
-        (read != json!({ "refused": "no_group" })).then(|| {
-            assert_eq!(read, json!({ "refused": "peer_too_old" }));
-        })
-    });
-}
-
 /// Runs a `zeno.msg` verb to its end, as `outcome`, `reason` and `already`.
 fn change(daemon: &Daemon, args: &serde_json::Value) -> (String, String, bool) {
     let mut args = args.clone();
@@ -393,24 +379,6 @@ fn a_linked_machines_pane_is_removed_by_the_callsign_that_added_it() {
     assert_eq!(group_once(&near, "g", |_| true).members.len(), 2);
     assert_eq!(members("group_remove"), done());
     assert_eq!(group_once(&near, "g", |_| true).members, ["a"]);
-}
-
-#[test]
-fn a_linked_daemon_that_would_reset_a_policy_is_sent_no_change() {
-    let (near, far) = (clerk(&[("ZENO_DAEMON_PEERS_SPEAK", "1.27")]), daemon());
-    group_with_posts(&mut far.connect(), 0);
-    let mut near_log = following(&near);
-    let _holding = link(&near, &far, &mut near_log, 1);
-    group_once(&near, "g@far", |_| true);
-    let before = group_once(&far, "g", |_| true);
-
-    let set = json!({
-        "verb": "group_set", "group": "g@far", "opts": { "policy": { "delivery": "when_idle" } },
-    });
-    assert_eq!(change(&near, &set), refused("peer_too_old"));
-    let delete = json!({ "verb": "group_delete", "group": "g@far" });
-    assert_eq!(change(&near, &delete), refused("peer_too_old"));
-    assert_eq!(group_once(&far, "g", |_| true), before);
 }
 
 fn ask(daemon: &Daemon, asked: api::msg_request::Request) -> api::Answer {

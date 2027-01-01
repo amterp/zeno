@@ -190,6 +190,7 @@ pub struct RosterPane {
     pub color: Option<String>,
     pub key: PaneKey,
     pub kind: PaneKind<crate::canvas::CanvasInfo>,
+    pub pane_type: Option<crate::pane_type::PaneType>,
     pub floating: Option<crate::floating::Placement>,
 
     /// Where this pane sits among the window's top-level pane rows, counting from one.
@@ -290,6 +291,7 @@ fn roster_kind(pane: &Pane) -> PaneKind<crate::canvas::CanvasInfo> {
     match &pane.kind {
         PaneKind::Unknown => PaneKind::Unknown,
         PaneKind::Terminal => PaneKind::Terminal,
+        PaneKind::Rows => PaneKind::Rows,
         PaneKind::Canvas(canvas) => PaneKind::Canvas(canvas.info.clone()),
         PaneKind::Conversation(target) => PaneKind::Conversation(target.clone()),
     }
@@ -928,6 +930,7 @@ fn pane_row(daemon: &DaemonId, pane: &Pane, place_in_tab: usize, on_screen: bool
     RosterPane {
         show_in_sidebar: pane.show_in_sidebar,
         kind: roster_kind(pane),
+        pane_type: pane.pane_type.clone(),
         floating: None,
         key: PaneKey::new(daemon, &pane.id),
         place: 0,
@@ -1248,7 +1251,8 @@ fn label_with_callsign(pane: &Pane, beside: &str) -> Option<String> {
 }
 
 /// What a row draws beside the callsign. An unnamed pane uses its canvas title, conversation
-/// group, or terminal directory and harness, according to its kind.
+/// group, the title its type gives its rows, or its terminal's directory and harness, according to
+/// its kind.
 ///
 /// The label is built from this, so the two cannot come to disagree about anything but the
 /// callsign.
@@ -1261,6 +1265,9 @@ pub fn pane_beside_callsign(pane: &Pane) -> String {
     }
     if let Some(group) = pane.kind.conversation() {
         return group.group.clone();
+    }
+    if pane.kind == PaneKind::Rows {
+        return pane.title.as_deref().unwrap_or_default().trim().to_string();
     }
     let harness = pane.agent.as_deref().filter(|agent| !agent.is_empty());
     // With no directory, a callsign is enough to point at the pane by, where the id it would fall

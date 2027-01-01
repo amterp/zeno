@@ -13,7 +13,7 @@ use zeno_core::typeable::Ask;
 use crate::proto::{Event, PaneTypeable, event};
 use crate::{ffi, watchdog};
 
-use super::{LOCAL, SESSION, Session, WindowId, publish, require_terminal};
+use super::{LOCAL, SESSION, Session, WindowId, publish, require_grid};
 
 impl Session {
     /// How many times `window` has replaced this pane's bridge (`Window::bridge_baselines`).
@@ -99,7 +99,7 @@ pub(crate) fn bridge_exited(daemon: &str, pane: &str, process_alive: bool) {
         // never arrives is the same dark pane, which is the case `bridge_link` names as the
         // reason its accept loop runs more than once. Not an ask: this notice can arrive after
         // the new surface's start was reported, and must not take that start back.
-        if require_terminal(&daemon, &key.pane).is_ok() {
+        if require_grid(&daemon, &key.pane).is_ok() {
             watchdog::restarted(key);
         }
         return;
@@ -165,7 +165,7 @@ pub(super) static DARK: Mutex<BTreeSet<PaneKey>> = Mutex::new(BTreeSet::new());
 /// runs on 0.4.1 show never coming (kan a_2IRcMjFs0); this one needs no cooperation from
 /// libghostty or from the dying process, because what ended is a connection this window owns.
 pub(crate) fn bridge_ended(pane: &PaneKey, ended: &Ended) {
-    if require_terminal(&pane.daemon, &pane.pane).is_err() {
+    if require_grid(&pane.daemon, &pane.pane).is_err() {
         return;
     }
     // One death, however many things noticed it. Both watches can fire for one bridge, and

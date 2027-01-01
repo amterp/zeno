@@ -1,0 +1,24 @@
+id = "type-keys-may-use-command-chords"
+question = "May a pane type bind chords that use the command key?"
+tags = ["panes", "plugins", "keymap"]
+paths = ["docs/pane-types.md"]
+
+[[revisions]]
+id = "22omcexm"
+date = 2026-12-31
+recorded_by = "other"
+level = "owner-nodded"
+proposed_by = "owner"
+reversibility = "two-way"
+answer = '''
+Yes. Zeno's keymap and the person's own bindings go first, so a chord either of them binds never
+reaches the type.'''
+why = '''
+Refusing the chords would protect only bindings Zeno might add later, and putting the keymap first
+settles that already.'''
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-30
+  quote = "I don't see why we would want to do that. Why not allow it?"
+  note = "Responding to a proposal to refuse command chords in pane types."

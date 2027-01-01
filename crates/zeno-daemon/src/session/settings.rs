@@ -6,6 +6,7 @@ use zeno_daemon_proto as proto;
 use zeno_detect::Manifests;
 
 use crate::detect::{Detecting, Loaded};
+use crate::pane::Pane;
 use crate::screen::{self, Appearance, Settled};
 
 use super::{Deferred, Handled, REOPEN_CLOSED_MINUTES, Reply, Session, Shared, silence};
@@ -120,9 +121,8 @@ impl Session {
             scroll_multiplier: self.settings.scroll_multiplier.unwrap_or(1.0),
             commands: crate::command_status::CommandSettings::of(&self.settings),
         });
-        for terminal in self.panes.iter().filter_map(|pane| pane.body.terminal()) {
-            self.deferred
-                .push(Deferred::Settle(Arc::clone(&terminal.io), Arc::clone(&self.settled)));
+        for pane in self.panes.iter().filter_map(Pane::on_grid) {
+            self.deferred.push(Deferred::Settle(pane, Arc::clone(&self.settled)));
         }
     }
 

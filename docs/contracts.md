@@ -135,7 +135,8 @@ uses the name, and a dash means it lacks the fact.
 | parent, absent when none | `parent` | | `""` when none | | |
 | in a hidden tab | `hidden` | | | on the tab | listed under `hidden[]` |
 | raises nothing for the person | `quiet` | | | | |
-| what it holds | `kind`: `terminal`, `canvas` or `conversation`, with the detail under that key | - | the oneof `body` | the oneof `body` | `kind` |
+| what it holds | `content`: `shell`, `rows`, `web` or `conversation`, with the detail under `canvas` or `conversation` | - | the enum `content` and the oneof `body` | the oneof `kind` | `content` |
+| its type | `type` and `type_source` | - | | the message `type` | |
 | state | `state` | | | computed, not a field | |
 | what the state was read from | `state_source`: `hook`, `screen`, `process`, `osc7501`, `link` | | no `link`; unreachable is unspecified | no `link` | no `osc7501`; key removed when unreachable |
 | when the state began | `state_since_ms` | `since_ms`, 0 for unknown | `since_ms` | | `since`, float seconds |
@@ -182,12 +183,13 @@ handoff, number included.
 
 Notes on single rows:
 
-- **`kind`.** The schema keeps one oneof for what a pane holds, as `pane-body` decided, and the
-  oneof is renamed from `body` to `kind`, which changes nothing on the wire. Reflection prints a
-  oneof as a key with the oneof's name whose value is the arm set, beside the arm itself:
-  `"kind": "canvas", "canvas": {...}`. A pane whose oneof is unset prints `"kind": null`, is `nil`
-  in Lua, and a reader treats it as unknown, never as a terminal. A daemon of this version always
-  sets one arm. `ConversationTarget.daemon_id` becomes `daemon`.
+- **`type` and `content`.** `kind` had to mean either the name of a pane's type or what the pane
+  holds, so each got a field. The schema keeps one oneof for the detail, as `pane-body` decided,
+  named `body`. Reflection prints a oneof as a key with the oneof's name whose value is the arm set,
+  beside the arm itself: `"body": "canvas", "canvas": {...}`. A pane that holds something this
+  reader does not know has the content `unspecified` and prints `"body": null`, and a reader treats
+  it as unknown, never as a terminal. In Lua, reading `kind` of a pane is an error that names the two
+  fields. `ConversationTarget.daemon_id` becomes `daemon`.
 - **`state_source`.** `link` joins the API's enum. The app's own enum gains `osc7501` and `link`
   so `window --json` can print both.
 - **`state` and OSC 7501.** What a program's status report changes is
@@ -393,7 +395,7 @@ reader that parses JSON numbers as doubles loses the low digits of one past 2^53
 |---|---|---|---|---|
 | compact | `pane:compact{...}` | `pane.compact` | `zeno pane compact` | the harness's compact line was typed and taken, and the `then_prompt` after it |
 | clear | `pane:clear{...}` | `pane.clear` | `zeno pane clear` | the same for its clear line |
-| type | `pane:type(text, {...})` | `pane.type` | `zeno pane send --when-ready` | the line was typed at a ready prompt and taken |
+| type | `pane:type_line(text, {...})` | `pane.type` | `zeno pane send --when-ready` | the line was typed at a ready prompt and taken |
 | send | `zeno.pane.send(pane, {...})` | `pane.send` | `zeno pane send` | the input was handed to the pane's terminal, or with `confirm` the pane shows it |
 | close | `pane:close{...}` | `pane.close` | `zeno pane close` | the pane closed, or the daemon queued `after_turn` |
 | post | `zeno.post{...}` | `msg.post` | `zeno msg post` | the post is kept at its group's home |
@@ -1031,8 +1033,8 @@ and replaced only when a newer app takes over its panes. So:
   the daemon that was asked refuses `peer_too_old` when the request sets one, nested in `expect`
   included, that is newer than the peer's minor.
 - An older daemon's panes and groups are still shown, without the fields it does not send, from the
-  first build that has the feed of 6.5. A daemon older than that is shown as `too_old` until it is
-  replaced (Fencil: `linked-daemons-older-than-the-feed`).
+  first build that has pane types, protocol 1.32. A daemon older than that is shown as `too_old`
+  until it is replaced (Fencil: `linked-daemons-older-than-the-feed`).
 
 ### 4.7 Workspace verbs
 
@@ -1202,6 +1204,10 @@ a group has `group`. An event's own fields never reuse those four names. Nothing
 event: `owned`, `session`, `context` and `rev` are gone, and a handler reads the pane with
 `zeno.pane(ev.pane)`.
 
+A plugin hears events in the order they happened, and its listeners for one event run in the order it
+registered them. Two plugins that hear the same event may act on it in either order, since each runs
+on its own.
+
 | Kind | Sent when | Fields |
 |---|---|---|
 | `pane.opened` | a pane appears, or a closed one is reopened | |
@@ -1246,6 +1252,11 @@ every pane, `link.changed` is `machine.changed`, and `intent.done` is `intent.en
 carries the entry where it carried `seq`, `from`, `to` and `body` flat, and `msg.read` says
 `member` and `place` where it said `by` and `through`. A plugin event carries its payload under
 `value` where it was spread over the event's own fields, so a payload may use any key.
+
+A daemon that takes over from another fetches each group kept on a linked machine again. It tells
+`msg.posted` only for the posts past the furthest one a member on this machine had read, so a
+plugin does not hear a group's whole log again, and still hears what was posted meanwhile. It
+tells `msg.read` only for what a member reads from then on.
 
 `opts` narrows a listener: `pane` (an id or callsign), `harness`, `group`, and `scope`. `scope =
 "local"`, the default, hears events about panes this daemon runs and groups it keeps. `scope =
@@ -1297,7 +1308,8 @@ of them.
 | Field | Matches |
 |---|---|
 | `harness`, `state` | the pane's, given one or a list of them. An empty list matches nothing |
-| `kind` | `terminal`, `canvas` or `conversation` |
+| `type` | the name of the pane's type, given one or a list of them: `terminal`, `canvas`, `conversation`, or a plugin's, such as `files.browser` |
+| `content` | `shell`, `rows`, `web` or `conversation` |
 | `directory` | a pane in this directory or under it. `~/` is the home of the plugin's machine, wherever the pane is |
 | `parent`, `helper` | the pane this one is a helper of, and whether it is a helper at all |
 | `owned` | whether the plugin's own daemon runs the pane |
@@ -1307,11 +1319,15 @@ of them.
 | `tag` | a pane any plugin gave this tag |
 | `selection` | whether text is selected in the pane. Only in an action's `when`, since only a window knows |
 
-A field, a `state` or a `kind` that does not exist is an error, and names the ones that do.
+A field, a `state` or a `content` that does not exist is an error, and names the ones that do. `kind`,
+which `type` and `content` replaced, is one too.
 
-A record is read-only, and every read in one handler run sees the same moment. `zeno.busy` is
-gone: whether a post would reach a participant is its pane's `in_reach`. `zeno.holding` takes a
-filter table where today it takes a group's name.
+A record is read-only, and every read in one handler run sees the same moment. The daemon keeps one
+copy of the workspace for every plugin to read, and makes a part of it again only after something in
+that part may have changed. So a handler that reads the workspace costs little when nothing has
+changed, however many panes and groups there are. `zeno.busy` is gone: whether a post would reach a
+participant is its pane's `in_reach`. `zeno.holding` takes a filter table where today it takes a
+group's name.
 
 `zeno.windows()` lists saved windows, including closed ones. `zeno.window.focused()` reads the
 focused open window. `zeno.tabs(window_id)` lists a window's tabs in order and
@@ -1561,9 +1577,10 @@ is forgotten, as today.
 
 ### 5.7 Store and settings
 
-`zeno.store` and `pane:store()` are unchanged in their calls: `get`, `set`, `delete`, `keys`. A
-pane's store goes with the pane through a close and a reopen and is dropped when the pane is
-forgotten.
+`zeno.store` and `pane:store()` have the calls `get`, `set`, `update`, `delete` and `keys`. All of a
+plugin's code shares one store. `update(key, fn)`, since Lua API 0.14, stores what `fn` makes of the
+value and lets nothing else write between the read and the write; `fn` may not call Zeno. A pane's
+store goes with the pane through a close and a reopen and is dropped when the pane is forgotten.
 
 `zeno.config` is the plugin's root settings and `pane:config()` the settings that apply to that
 pane. A local pane's own settings come first, then the longest matching directory, its harness,
@@ -1828,9 +1845,9 @@ reference from that table, and four tests hold it:
 `zeno.exec(argv, opts?)` passes an argument vector to a program on the plugin's daemon.
 An action or command may await its result. A handler that cannot suspend supplies an `on_exit`
 callback. Prompts, awaited intents and execs share the limit of eight suspended handlers. The
-daemon limits the time, bytes and number of processes it accepts. Reload, disable, unload and
-handoff terminate active process groups and end their waiting calls. Exec results apply only to
-the plugin load that submitted them.
+daemon limits a process's time and output and how many run at once, and a program past that number
+waits its turn. Reload, disable, unload and handoff terminate active process groups and end their
+waiting calls. Exec results apply only to the plugin load that submitted them.
 
 The daemon reports each plugin's handler and CPU counts, sampled Lua memory peak, exec counts and
 duration, and intent calls and refusals through `zeno plugin status`. A slow step exceeds
@@ -2051,10 +2068,10 @@ Linked daemons can be different builds (4.6), so:
   field. Tag 20 is reserved, so a daemon protocol reader that only knows `pending_compaction`
   sees no queued compaction. `state_since_ms`, which dates another state than `since_ms` did, is
   a new field too. A field that only changes its name keeps its number.
-- A daemon built before this feed speaks only the API subscription, and no second feed is kept for
-  it, since Zeno is before version one. Its machine is shown as `too_old`: none of its panes or
-  groups cross the link in either direction, and no verb is sent to it, until a newer app takes its
-  panes over, which replaces it.
+- A daemon built before pane types, protocol 1.32, cannot say which of its panes are not terminals,
+  and no second way to read it is kept, since Zeno is before version one. Its machine is shown as
+  `too_old`: none of its panes or groups cross the link in either direction, and no verb is sent to
+  it, until a newer app takes its panes over, which replaces it. Messages still cross the link.
 - The tests for a change to any of this run an older and a newer daemon against each other in both
   directions, an adopted daemon included: panes and shared groups appear on both sides across a
   breaking API minor, and a guarded close that the older daemon cannot check is refused and closes
@@ -2551,8 +2568,8 @@ Each line is a change to the tree. The card that builds it cites the section.
     with `no_answer` or `interrupted`; `lost` and `zeno.retry` gone; the daemon resends a try
     across a lost link, to the daemon its use is bound to, under the try's number and deadline.
 12. Every verb is carried to the machine that runs its pane, with who called it, or refused
-    `peer_too_old`. A daemon built before the daemon-to-daemon feed is shown as `too_old` and
-    shares no panes or groups until it is replaced.
+    `peer_too_old`. A daemon built before pane types is shown as `too_old` and shares no panes or
+    groups until it is replaced.
 
 **Lua (section 5)**
 

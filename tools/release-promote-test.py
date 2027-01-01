@@ -15,7 +15,8 @@ from functools import partial
 from pathlib import Path
 
 release_test = __import__("release-test")
-CASK, TAP_CASK, OLD, NEW, ZIP = (getattr(release_test, name) for name in ("CASK", "TAP_CASK", "OLD", "NEW", "ZIP"))
+CASK, GUIDE, TAP_CASK, OLD, NEW, ZIP = (
+    getattr(release_test, name) for name in ("CASK", "GUIDE", "TAP_CASK", "OLD", "NEW", "ZIP"))
 Checkout, completed = release_test.Checkout, release_test.completed
 refused, scratch = release_test.refused, release_test.scratch
 NEWEST = "1.6.0"
@@ -72,6 +73,31 @@ def the_notes_cover_every_release_since_the_last_stable(checkout):
     assert re.search(rf"# Zeno {NEWEST}.*The newest notes.*# Zeno {NEW}.*What changed", body), body
     assert "Given up" not in body and f"# Zeno {OLD}" not in body
     refused(checkout.release("promote", NEW), f"{NEW} is older than {NEWEST}", "Impact:")
+
+
+@scratch
+def the_guide_is_linked_for_a_change_in_a_nightly_nobody_on_stable_had(checkout):
+    checkout.write(GUIDE, f"# Migrating\n\n## {NEW}\n\nSay the other word.\n")
+    completed(checkout.release())
+    checkout.write(f"packaging/release-notes/{NEWEST}.md", "The newest notes.\n")
+    ran = checkout.release()
+    assert ran.returncode == 0, ran.stdout
+    body = checkout.fakes / "github" / f"v{NEWEST}" / "state"
+    assert "zeno docs migrate" not in body.read_text(), "the newer nightly breaks nothing itself"
+    promoted(checkout.release("promote", NEWEST), NEWEST)
+    assert f"blob/v{NEWEST}/{GUIDE}" in body.read_text()
+
+
+@scratch
+def a_nightly_from_before_the_guide_is_promoted(checkout):
+    completed(checkout.release())
+    without = checkout.root / "without"
+    checkout.git("worktree", "add", "-q", "--detach", str(without), f"v{NEW}")
+    checkout.git("-C", str(without), "rm", "-q", GUIDE)
+    checkout.git("-C", str(without), "commit", "-q", "-m", "no guide")
+    checkout.git("tag", "-f", f"v{NEW}", checkout.git("-C", str(without), "rev-parse", "HEAD"))
+    checkout.git("push", "-q", "-f", "origin", f"v{NEW}")
+    promoted(checkout.release("promote", NEW))
 
 
 @scratch
@@ -150,6 +176,8 @@ def kills() -> list[tuple[int, str]]:
 CHECKS = [
     a_nightly_is_promoted_as_it_was_published,
     the_notes_cover_every_release_since_the_last_stable,
+    the_guide_is_linked_for_a_change_in_a_nightly_nobody_on_stable_had,
+    a_nightly_from_before_the_guide_is_promoted,
     what_cannot_be_promoted_changes_nothing,
     a_promotion_is_finished_after_a_step_that_failed,
     a_stable_branch_somebody_pushed_to_is_not_overwritten,

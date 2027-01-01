@@ -52,7 +52,8 @@ mod tests {
         let world = mirrored(&record, "remote");
         let printed = serde_json::to_value(world).unwrap();
         assert_eq!(printed["pane"], "p1");
-        assert_eq!(printed.get("kind"), Some(&Json::Null));
+        assert_eq!(printed.get("body"), Some(&Json::Null));
+        assert_eq!(printed["content"], "unspecified");
         assert!(printed.get("terminal").is_none());
     }
 

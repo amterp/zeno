@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 
 use crate::AgentState;
 use crate::attention::HumanNotice;
+use crate::pane_type::{Content, PaneType};
 
 /// The ids are separate types because they are all short strings, and passing one where
 /// another belongs is a lookup that quietly finds nothing. A pane that never appears is much
@@ -78,6 +79,9 @@ pub struct Pane {
     /// The daemon's count of the decisions about whether the pane floats over a window.
     pub window_float_rev: u64,
     pub kind: PaneKind<crate::canvas::CanvasMetadata>,
+    /// None for a pane that holds something this Zeno does not know, from a daemon that does not
+    /// say its type.
+    pub pane_type: Option<PaneType>,
     /// The tab whose tree holds this pane. The daemon's record does not carry it, so the
     /// mirror sets it from the tab trees it holds, and whatever a backend passes is replaced.
     pub tab: TabId,
@@ -171,11 +175,23 @@ pub struct Pane {
 pub enum PaneKind<C> {
     Unknown,
     Terminal,
+    /// Drawn on the terminal grid by its type, with no program in it.
+    Rows,
     Canvas(C),
     Conversation(crate::attention::ConversationTarget),
 }
 
 impl<C> PaneKind<C> {
+    pub fn content(&self) -> Option<Content> {
+        match self {
+            Self::Unknown => None,
+            Self::Terminal => Some(Content::Shell),
+            Self::Rows => Some(Content::Rows),
+            Self::Canvas(_) => Some(Content::Web),
+            Self::Conversation(_) => Some(Content::Conversation),
+        }
+    }
+
     pub fn canvas(&self) -> Option<&C> {
         match self {
             Self::Canvas(canvas) => Some(canvas),
@@ -449,10 +465,21 @@ impl Pane {
         matches!(self.kind, PaneKind::Terminal)
     }
 
+    /// Whether the window draws it with a terminal surface, which a pane of rows is, though no
+    /// program runs in it.
+    pub fn is_drawn_on_a_grid(&self) -> bool {
+        matches!(self.kind, PaneKind::Terminal | PaneKind::Rows)
+    }
+
+    pub fn require_grid(&self) -> Result<(), String> {
+        if self.is_drawn_on_a_grid() { Ok(()) } else { self.require_terminal() }
+    }
+
     pub fn require_terminal(&self) -> Result<(), String> {
         let name = || self.called().unwrap_or_else(|| self.id.to_string());
         match self.kind {
             PaneKind::Terminal => Ok(()),
+            PaneKind::Rows => Err(format!("pane {} holds rows, and no program runs in it", name())),
             PaneKind::Canvas(_) => Err(crate::canvas::terminal_refusal(&name())),
             PaneKind::Conversation(_) => {
                 Err(format!("pane {} is a conversation and has no terminal", name()))

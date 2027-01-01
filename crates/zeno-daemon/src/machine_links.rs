@@ -19,7 +19,9 @@ use zeno_core::{fields, reconnect};
 use zeno_daemon_client::directory_sync::{self, Synced};
 use zeno_daemon_client::{environment, install::Carried, launch::Reached, remote};
 use zeno_daemon_proto as proto;
-use zeno_ssh::{Failure, FailureKind, Forward, Remote, Report, State, Tunnel};
+use zeno_ssh::{
+    Failure, FailureKind, Forward, Lease, Remote, Report, State, TrafficConnection, Tunnel,
+};
 
 use crate::clock;
 use crate::forwards::{self, CurrentLink};
@@ -142,6 +144,47 @@ impl MachineLinks {
             let link = poison::lock(&worker.state, "machine link");
             matches!(link.status, api::MachineLinkState::Connected | api::MachineLinkState::TooOld)
         })
+    }
+
+    /// Whether `name`'s link is still the one whose near end is `local_socket`.
+    pub(crate) fn leads_to(&self, name: &str, local_socket: &str) -> bool {
+        let state = poison::lock(&self.state, "machine links");
+        state.workers.get(name).is_some_and(|worker| worker.matches_socket(local_socket))
+    }
+
+    /// The path `name`'s daemon listens at on its own machine, once its link has come up.
+    pub(crate) fn far_socket(&self, name: &str) -> Option<String> {
+        let state = poison::lock(&self.state, "machine links");
+        let link = poison::lock(&state.workers.get(name)?.state, "machine link");
+        link.ready.as_ref().map(|ready| ready.remote_socket.clone())
+    }
+
+    /// The way to run work on `name` that moves a lot of bytes, such as a copy or a command with
+    /// long output: run it through the lease's [`Remote`], and hold the lease until it is done.
+    /// It goes over a second SSH connection, shared by everyone who asks, so that typing in the
+    /// machine's panes does not wait behind it. The first to ask waits for a login.
+    ///
+    /// Fails when the machine is not configured or not connected. Work under way fails when the
+    /// machine's link ends, which a daemon handing over its panes does to every link.
+    pub(crate) fn lease(&self, name: &str) -> Result<Lease, String> {
+        let worker = poison::lock(&self.state, "machine links")
+            .workers
+            .get(name)
+            .cloned()
+            .ok_or_else(|| format!("no configured SSH link named {name}"))?;
+        let (panes, traffic) = {
+            let link = poison::lock(&worker.state, "machine link");
+            match (&link.tunnel, &link.traffic) {
+                (Some((tunnel, _)), Some(traffic)) => {
+                    (tunnel.remote().only_master(), Arc::clone(traffic))
+                }
+                _ => return Err(format!("{name} is not connected")),
+            }
+        };
+        if !panes.master_answers() {
+            return Err(format!("{name} is not connected"));
+        }
+        Ok(traffic.lease(&panes))
     }
 
     pub(crate) fn configure(shared: &Arc<Shared>, asked: proto::SetMachineLinks) -> Reply {
@@ -647,6 +690,8 @@ struct LinkState {
     /// The managed machine this link reached, and where its install is there: what a sync of
     /// the harness directories writes through. None for a link to a socket somebody named.
     far: Option<(Remote, remote::Installed)>,
+    /// The machine's second connection, for copies and command output.
+    traffic: Option<Arc<TrafficConnection>>,
     // The master must end before its claim is released.
     tunnel: Option<(Tunnel, File)>,
     resync_requested: Option<Sync>,
@@ -697,11 +742,14 @@ impl Worker {
     }
 
     fn stop(&self) {
-        let tunnel = {
+        let (traffic, tunnel) = {
             let mut state = poison::lock(&self.state, "machine link");
             self.stop.store(true, Ordering::Release);
-            state.tunnel.take()
+            (state.traffic.take(), state.tunnel.take())
         };
+        if let Some(traffic) = traffic {
+            traffic.close();
+        }
         drop(tunnel);
     }
 
@@ -745,19 +793,19 @@ impl Worker {
         self.stop.load(Ordering::Acquire) || self.is_refused()
     }
 
-    /// The link is up: connected, or too old when the daemon it reaches is from before the feed
-    /// between daemons, which shares none of its panes or groups (`docs/contracts.md`, section
+    /// The link is up: connected, or too old when the daemon it reaches is from before the oldest
+    /// this one links to, which shares none of its panes or groups (`docs/contracts.md`, section
     /// 6.5).
     fn report_linked(&self, shared: &Shared) {
         let speaks = shared.peers.minor_of(&self.machine.name);
-        match speaks.filter(|minor| *minor < proto::version::API_OVER_LINK) {
+        match speaks.filter(|minor| *minor < proto::version::OLDEST_LINKED) {
             Some(minor) => self.report(
                 shared,
                 api::MachineLinkState::TooOld,
                 format!(
                     "its zeno-daemon speaks protocol 1.{minor}, before 1.{}; a newer Zeno \
                      taking its panes over replaces it",
-                    proto::version::API_OVER_LINK
+                    proto::version::OLDEST_LINKED
                 ),
             ),
             None => self.report(shared, api::MachineLinkState::Connected, String::new()),
@@ -817,6 +865,23 @@ impl Worker {
         }
     }
 
+    /// Tells windows of trouble with the connection.
+    fn trouble_report(self: &Arc<Self>, shared: &Arc<Shared>) -> Report {
+        let reporting = Arc::clone(self);
+        let api = Arc::downgrade(shared);
+        Arc::new(move |status| {
+            if let Some(shared) = api.upgrade() {
+                match status {
+                    State::Refused(why) => reporting.failed(&shared, why),
+                    State::Unreachable { detail } => {
+                        reporting.report(&shared, api::MachineLinkState::Unreachable, detail);
+                    }
+                    State::Reachable => {}
+                }
+            }
+        })
+    }
+
     fn connect(self: &Arc<Self>, shared: &Arc<Shared>, paths: &Paths) -> Result<(), Failure> {
         let machine = &self.machine;
         let (far_socket, managed) = if let Some(socket) = &machine.socket {
@@ -843,20 +908,7 @@ impl Worker {
             remote_socket: far_socket.clone(),
             reverse: None,
         };
-        let reporting = Arc::clone(self);
-        let api = Arc::downgrade(shared);
-        let report: Report = Arc::new(move |status| {
-            if let Some(shared) = api.upgrade() {
-                match status {
-                    State::Refused(why) => reporting.failed(&shared, why),
-                    State::Unreachable { detail } => {
-                        reporting.report(&shared, api::MachineLinkState::Unreachable, detail);
-                    }
-                    State::Reachable => {}
-                }
-            }
-        });
-        let tunnel = Tunnel::open_until(forward, report, &self.stop)?;
+        let tunnel = Tunnel::open_until(forward, self.trouble_report(shared), &self.stop)?;
         let remote = tunnel.remote().only_master();
         if let Some(managed) = &managed {
             poison::lock(&self.state, "machine link").far =
@@ -881,6 +933,11 @@ impl Worker {
             if managed.is_none() {
                 state.ready = Some(ready.clone());
             }
+            state.traffic = Some(Arc::new(TrafficConnection::new(
+                machine.host.clone(),
+                machine.options.clone(),
+                paths.traffic.clone(),
+            )));
             state.tunnel = Some((tunnel, claim));
         }
         let start_if_needed = || {
@@ -1130,6 +1187,8 @@ fn unavailable(detail: impl Into<String>) -> Failure {
 struct Paths {
     local: String,
     control: String,
+    /// What the second connection's control sockets begin with.
+    traffic: String,
     lock: PathBuf,
 }
 
@@ -1145,6 +1204,7 @@ impl Paths {
         Ok(Paths {
             local: base.with_extension("sock").to_string_lossy().into_owned(),
             control: base.with_extension("ctl").to_string_lossy().into_owned(),
+            traffic: base.with_extension("t").to_string_lossy().into_owned(),
             lock: base.with_extension("lock"),
         })
     }

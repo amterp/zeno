@@ -276,8 +276,13 @@ One entry per pane every followed daemon holds, on screen or not, whichever wind
   helpers"). Absent for a pane nobody made as one. The parent may be on another machine, or
   closed. `.panes[] | select(.parent == env.ZENO_PANE)` is a pane's own helpers, wherever each
   is held.
-- `kind` - `terminal`, `canvas`, or `conversation`. A pane whose kind is unknown shows
-  `null` and refuses terminal commands.
+- `type` - the name of the pane's type: `terminal`, `canvas` or `conversation`, or a plugin's name
+  and the type's, such as `files.browser`. `type_source` says where the type came from: `builtin`,
+  `local`, `user`, or `package:` and the package's repository.
+- `content` - what the pane holds: `shell`, a program on the terminal grid; `rows`, drawn by the
+  pane's type; `web`, a document or a page; or `conversation`. It is `null` when Zeno does not know,
+  and such a pane refuses terminal commands. Read `content` to learn whether you can type into a
+  pane, and `type` to find the panes of one type.
 - `canvas` - a canvas pane's document metadata, with `kind`, `title`, and `revision`. Use
   `zeno canvas read` to get its document.
 - `subtitle` - what its agent is working on, empty when there is nothing worth a second line.

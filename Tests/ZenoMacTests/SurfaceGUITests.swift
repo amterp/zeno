@@ -1881,6 +1881,52 @@ extension SurfaceGUITests {
   }
 
   @MainActor
+  @Test("the cells of a real selection are known, a block's and one scrolled partly off too")
+  func selectedCellsAreKnownOnARealSurface() async throws {
+    let renderer = try sharedRenderer()
+    let view = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 160))
+    // Five columns each: a name with a mark in it, wide characters, and a symbol beside them.
+    let surface = try renderer.makeSurface(
+      in: view,
+      command:
+        "/bin/sh -c \"for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do printf 'cafe\\314\\201 \\346\\227\\245\\346\\234\\254 \\342\\206\\222 z\\n'; done; printf end; sleep 10\""
+    )
+    surface.setSize(width: 800, height: 320)
+    try await answered("the last row to arrive, with rows scrolled off above") {
+      guard let info = surface.copyGridInfo(), info.viewportTopRow > 2 else { return false }
+      let last = surface.readRowCells(historyRow: info.historyRow(info.totalRows - 1), maxCols: 3)
+      return last.codepoints == "end".unicodeScalars.map(\.value)
+    }
+    let info = try #require(surface.copyGridInfo())
+    let (columns, onScreen) = (Int(info.cols), Int(info.rows))
+    let top = info.historyRow(info.viewportTopRow)
+
+    /// Which of the first ten columns are known to be selected, by row on screen.
+    func selected(_ rows: ClosedRange<Int>, _ sides: ClosedRange<Int>, block: Bool) throws
+      -> [[Int]]?
+    {
+      try #require(
+        surface.setSelection(
+          startRow: UInt64(Int(top) + rows.lowerBound), startCol: UInt16(sides.lowerBound),
+          endRow: UInt64(Int(top) + rows.upperBound), endCol: UInt16(sides.upperBound),
+          rectangle: block))
+      let cells = try #require(surface.selectedCells)
+      let selection = FileDrag.Selection(
+        cells: cells, columns: columns, rowsOnScreen: onScreen,
+        text: try #require(surface.selectedText), textOf: surface.text(ofCells:asBlock:))
+      return selection.membership().map { isSelected in
+        (0...3).map { row in (0..<10).filter { isSelected(row * columns + $0) } }
+      }
+    }
+    let all = Array(0..<10)
+    #expect(try selected(1...2, 0...3, block: true) == [[], [0, 1, 2, 3], [0, 1, 2, 3], []])
+    #expect(try selected(1...2, 5...8, block: true) == [[], [5, 6, 7, 8], [5, 6, 7, 8], []])
+    #expect(try selected(1...2, 5...8, block: false) == [[], [5, 6, 7, 8, 9], Array(0...8), []])
+    #expect(try selected(-2...1, 5...8, block: false) == [all, Array(0...8), [], []])
+    #expect(try selected(-2...1, 5...8, block: true) == nil, "its sides are off screen")
+  }
+
+  @MainActor
   @Test("a canvas leaves shortcuts to AppKit and enables Copy for selected text", .ownsTheSeam)
   func aCanvasHandlesReadingKeys() async throws {
     let fixture = try await CanvasGUI(

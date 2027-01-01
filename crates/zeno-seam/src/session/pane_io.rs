@@ -50,6 +50,10 @@ pub(crate) fn require_terminal(daemon: &DaemonId, pane: &PaneId) -> Result<(), S
     poison::lock(&SESSION, "session").require_terminal(daemon, pane)
 }
 
+pub(crate) fn require_grid(daemon: &DaemonId, pane: &PaneId) -> Result<(), String> {
+    poison::lock(&SESSION, "session").require_grid(daemon, pane)
+}
+
 /// Refuses a pane that shows no links of its own to open: anything but a terminal or a canvas.
 pub(crate) fn require_links(daemon: &DaemonId, pane: &PaneId) -> Result<(), String> {
     let session = poison::lock(&SESSION, "session");
@@ -533,7 +537,8 @@ fn when_message(filter: &PaneFilter) -> crate::proto::PluginActionWhen {
     use crate::proto::{PluginActionStrings, PluginActionWhen};
 
     let mut tests = filter.tests().iter().cloned().map(|test| PluginActionWhen {
-        kind: test.kind.map(|kind| kind.as_str().to_owned()),
+        r#type: test.types.map(|values| PluginActionStrings { values }),
+        content: test.content.map(|content| content.as_str().to_owned()),
         harness: test.harness.map(|values| PluginActionStrings { values }),
         state: test.state.map(|states| PluginActionStrings {
             values: states.iter().map(|state| state.as_str().to_owned()).collect(),
@@ -1307,13 +1312,6 @@ fn answered_here(port: u16) -> bool {
 /// Whether `daemon` runs on an SSH machine.
 pub(crate) fn is_remote(daemon: &DaemonId) -> bool {
     poison::lock(&SESSION, "session").remote(daemon)
-}
-
-/// The SSH link to the machine `daemon` runs on: its master, and the daemon's socket there.
-pub(crate) fn machine_link(
-    daemon: &DaemonId,
-) -> Result<zeno_daemon_proto::MachineLinkInfo, String> {
-    machine_links::link_of(daemon)
 }
 
 /// Removes a forward this window made for a pane's port and could not use.

@@ -1364,6 +1364,18 @@ fn spawn_cap_applies_globally_and_travels_with_plugin_settings() {
     assert!(config::parse("[harness.claude.plugins]\nmax_spawns = 5\n").is_err());
 }
 
+#[test]
+fn plugin_threads_apply_globally_and_travel_with_plugin_settings() {
+    let parsed = config::parse("[plugins]\nthreads = 3\n").unwrap();
+    let pushed: Value = serde_json::from_str(&parsed.panes.plugin_settings).unwrap();
+    assert_eq!(pushed, json!({"threads": 3, "plugins": {}}));
+    for value in ["0", "65", "'3'"] {
+        let error = config::parse(&format!("[plugins]\nthreads = {value}\n")).unwrap_err();
+        assert!(error.contains("`plugins.threads`"), "{error}");
+    }
+    assert!(config::parse("[harness.claude.plugins]\nthreads = 3\n").is_err());
+}
+
 /// The app reads a `plugin.toml` as the daemon does. A plugin whose manifest the daemon will not
 /// load is kept as unreadable, with the daemon's words, and a setting for it does not refuse the
 /// rest of the file: the plugin is not loaded either way, and `zeno plugin list` says why.

@@ -375,7 +375,12 @@ impl DaemonBackend {
         let callsigns_elsewhere =
             self.elsewhere.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let request = match body {
-            NewPaneBody::Terminal { cwd, run, parent, prompt } => {
+            NewPaneBody::Terminal { cwd, run, parent, prompt, typed } => {
+                if typed.is_some() {
+                    self.speaks_since(proto::version::PANE_TYPES, "make a pane of a type")?;
+                }
+                let (pane_type, args_json) =
+                    typed.map(|typed| (typed.name, typed.args_json)).unzip();
                 if parent.is_some() {
                     self.speaks_since(proto::version::HELPERS, "make a helper")?;
                 }
@@ -399,6 +404,8 @@ impl DaemonBackend {
                     env: self.environment.clone().into_iter().collect(),
                     command: run,
                     prompt,
+                    r#type: pane_type,
+                    args_json: args_json.unwrap_or_default(),
                     name,
                     quiet,
                     show_in_sidebar,

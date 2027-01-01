@@ -259,6 +259,7 @@ fn a_new_pane_splits_the_pane_it_names_at_the_ratio_given() {
     let before = tab_shape(&mut control, "one");
     for (operation, wrong, saying) in [
         ("no-side", api::NewPane { split: None, ..beside.clone() }, "needs split"),
+        ("no-type", api::NewPane { r#type: Some("no.such".into()), ..beside.clone() }, "no.such"),
         ("whole", api::NewPane { ratio: Some(1.0), ..beside.clone() }, "above 0 and below 1"),
         ("two-places", api::NewPane { tab: Some("one".into()), ..beside.clone() }, "takes neither"),
         ("nobody", api::NewPane { beside: Some("missing".into()), ..beside }, "missing"),
@@ -576,7 +577,7 @@ fn a_resize_is_refused_over_a_link_to_an_older_workstation() {
     use api::workspace_request::{self as request, change::Request as Verb};
 
     let local = workstation();
-    let remote = daemon_with(&[("ZENO_DAEMON_PEERS_SPEAK", "1.27")]);
+    let remote = daemon_with(&[("ZENO_DAEMON_PEERS_SPEAK", "1.31")]);
     let (mut control, mut far) = (local.connect(), remote.connect());
     make(&mut far, create("away", in_new_tab("far-tab")));
     make(&mut far, create("beside-it", beside("away", Side::Right)));

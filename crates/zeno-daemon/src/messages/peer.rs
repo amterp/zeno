@@ -35,6 +35,7 @@ use super::presence::Panes;
 use super::{Holding, LOOK_UP, wire};
 use crate::api::over_link::{self, Channels};
 use crate::clock::{self, now_ms};
+use crate::counted::Counted;
 use crate::session::{Reply, Shared};
 use crate::settle;
 
@@ -79,7 +80,7 @@ fn callsigns<'a>(shared: &Shared, names: impl IntoIterator<Item = &'a str>) -> C
 #[derive(Debug)]
 pub(crate) struct Link {
     pub(crate) peer: Peer,
-    pub(super) number: u64,
+    pub(crate) number: u64,
     pub(crate) configured_stop: Option<Arc<AtomicBool>>,
     /// The protocol the other daemon said it speaks when the connection opened, which says
     /// which calls it knows.
@@ -101,7 +102,7 @@ pub(crate) struct Link {
     told_attended: AtomicBool,
     /// Connections of the API carried over this link, either way (`crate::api::over_link`).
     pub(crate) channels: Channels,
-    tabs: Mutex<BTreeMap<String, proto::TabPartMetadata>>,
+    tabs: Counted<BTreeMap<String, proto::TabPartMetadata>>,
 }
 
 /// A frame on its way to be written. Taken out as its write begins, or by a caller that has
@@ -205,7 +206,7 @@ impl Link {
             attended_there: AtomicBool::new(attended_there(speaks, attended.there)),
             told_attended: AtomicBool::new(attended.here),
             channels: Channels::default(),
-            tabs: Mutex::new(BTreeMap::new()),
+            tabs: Counted::new(BTreeMap::new()),
         }))
     }
 
@@ -264,18 +265,23 @@ impl Link {
     }
 
     pub(crate) fn tab_metadata(&self, tab: &str) -> Option<proto::TabPartMetadata> {
-        poison::lock(&self.tabs, "linked tab metadata").get(tab).cloned()
+        self.tabs.lock("linked tab metadata").get(tab).cloned()
     }
 
     pub(crate) fn all_tab_metadata(&self) -> Vec<proto::TabPartMetadata> {
-        poison::lock(&self.tabs, "linked tab metadata").values().cloned().collect()
+        self.tabs.lock("linked tab metadata").values().cloned().collect()
+    }
+
+    /// How often the other daemon's tabs may have changed ([`Counted::changes`]).
+    pub(crate) fn tab_changes(&self) -> u64 {
+        self.tabs.changes()
     }
 
     fn receive_tab(&self, tab: proto::TabPartMetadata) {
         if crate::session::valid_name("tab", &tab.tab).is_err() {
             return;
         }
-        let mut tabs = poison::lock(&self.tabs, "linked tab metadata");
+        let mut tabs = self.tabs.lock("linked tab metadata");
         if tab.closed {
             tabs.remove(&tab.tab);
         } else {
@@ -842,7 +848,7 @@ fn up(shared: &Arc<Shared>, link: &Arc<Link>, dialed: bool, home: Home) {
         Home::Here => super::declare_human_home(shared, None),
         Home::There => super::declare_human_home(shared, Some(&link.peer)),
     }
-    if link.speaks.minor >= proto::version::WORKSPACE_VERBS
+    if link.speaks.minor >= proto::version::OLDEST_LINKED
         && super::human_home_elsewhere(shared).as_deref() == Some(&link.peer.name)
     {
         shared.lock().follow_tabs(link);

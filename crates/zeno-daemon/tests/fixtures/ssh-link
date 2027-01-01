@@ -6,7 +6,7 @@ while [ "$#" -gt 0 ]; do
         -L|-R) near="${2%%:*}"; far="${2#*:}"; shift 2 ;;
         -O) operation="$2"; shift 2 ;;
         -M) master=yes; shift ;;
-        -N) shift ;;
+        -N|-T) shift ;;
         -o|-F) shift 2 ;;
         *) break ;;
     esac
@@ -43,9 +43,26 @@ if [ "$master" != yes ]; then
     fi
     if [ -n "$ZENO_TEST_FAR_HOME" ] && [ "$#" -gt 1 ]; then
         shift
+        # While a test keeps this file, what unpacks a copy reads none of it, as over a link
+        # that hangs.
+        case "$*" in *"tar -x"*)
+            while [ -e "$ZENO_TEST_SSH_LOG.stall" ]; do sleep 0.02; done ;;
+        esac
+        # As a login script may.
+        if [ -e "$ZENO_TEST_SSH_LOG.greeting" ]; then cat "$ZENO_TEST_SSH_LOG.greeting"; fi
         HOME="$ZENO_TEST_FAR_HOME" exec /bin/sh -c "$*"
     fi
     exit 0
+fi
+# The second connection, for copies, forwards nothing and runs a command of its own.
+if [ -z "$near" ]; then
+    printf 'traffic\n' >> "$ZENO_TEST_SSH_LOG"
+    if [ -e "$ZENO_TEST_SSH_LOG.one-login" ]; then
+        printf 'Permission denied (publickey).\n' >&2; exit 255
+    fi
+    echo "$$" > "$ctl"
+    shift
+    exec /bin/sh -c "$*"
 fi
 printf '%s\n' "$1" >> "$ZENO_TEST_SSH_LOG"
 case "$1" in

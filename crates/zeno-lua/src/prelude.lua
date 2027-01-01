@@ -102,6 +102,7 @@ local function store_for(pane)
   local store = {}
   function store:get(key) return raw.store_get(pane, key) end
   function store:set(key, value) return raw.store_set(pane, key, value) end
+  function store:update(key, fn) return raw.store_update(pane, key, fn) end
   function store:delete(key) return raw.store_delete(pane, key) end
   function store:keys() return raw.store_keys(pane) end
   return store
@@ -116,6 +117,10 @@ local function pane_from(data)
     __index = function(_, key)
       local method = pane_methods[key]
       if method ~= nil then return method end
+      if key == "kind" then
+        error_("a pane no longer has a `kind`: `type` is the name of its type, such as terminal or "
+          .. "canvas, and `content` is what it holds: shell, rows, web or conversation", 2)
+      end
       return readonly(data[key], "a pane")
     end,
     __newindex = function() error_("a pane is read-only", 2) end,
@@ -140,8 +145,8 @@ end
 
 function pane_methods:compact(opts) return call("compact", self.pane, copied(opts, "pane:compact")) end
 function pane_methods:clear(opts) return call("clear", self.pane, copied(opts, "pane:clear")) end
-function pane_methods:type(text, opts)
-  opts = copied(opts, "pane:type")
+function pane_methods:type_line(text, opts)
+  opts = copied(opts, "pane:type_line")
   opts.text = text
   return call("type", self.pane, opts)
 end
@@ -418,7 +423,7 @@ local msg = setmetatable_({
     opts = copied(opts, what)
     local id = id_of(reference)
     local named = type_(id) == "string" and raw.pane(id) or nil
-    if named ~= nil and named.kind == "conversation" then
+    if named ~= nil and named.content == "conversation" then
       opts.pane = named.pane
     elseif type_(reference) == "table" and id ~= nil then
       opts.pane = id

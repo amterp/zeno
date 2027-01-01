@@ -23,6 +23,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 CASK = "packaging/homebrew/zeno.rb"
+GUIDE = "docs/cli/migrate.md"
 TAP_CASK = "Casks/zeno.rb"
 OLD, NEW = "1.4.0", "1.5.0"
 ZIP = f"Zeno-{NEW}-arm64.zip"
@@ -323,6 +324,7 @@ class Checkout:
         self.write(".gitignore", ".build\ntarget\n")
         self.write(".kan/board", "one\n")
         self.write("src", "the code\n")
+        self.write(GUIDE, f"# Migrating\n\n## {OLD}\n\nOld advice.\n")
         cask = (REPO / CASK).read_text()
         cask = "".join(line for line in cask.splitlines(True) if "'s checksum, until" not in line)
         cask = re.sub(r'^  version ".*"$', f'  version "{OLD}"', cask, flags=re.M)
@@ -773,6 +775,56 @@ def a_release_nobody_else_can_download_reaches_no_cask(checkout):
     assert not checkout.called("dev")
 
 
+def breaks(checkout: Checkout, message: str) -> None:
+    checkout.git("commit", "-q", "--allow-empty", "-m", message)
+
+
+@scratch
+def a_breaking_change_needs_its_entry_before_the_gate(checkout):
+    guide = (checkout.work / GUIDE).read_text()
+    before = checkout.git("rev-parse", "HEAD")
+    for message in ("feat!: rename a verb", "fix(cli)!: drop a flag", "fix: a word\n\nBREAKING CHANGE: say the other word."):
+        breaks(checkout, message)
+        for text in (guide, guide.replace(f"## {OLD}", f"## {NEW}\n\n## {OLD}"), guide.replace(OLD, f"{NEW}.1")):
+            checkout.write(GUIDE, text)
+            refused(checkout.release(), f"says nothing under '## {NEW}'", message.splitlines()[0], "Impact:")
+            assert not checkout.called("dev") and not checkout.called("ready")
+        checkout.git("checkout", GUIDE)
+        checkout.git("reset", "-q", "--soft", before)
+    breaks(checkout, "feat: add a verb\n\nNobody is hurt by this BREAKING CHANGE: or by\nfix(cli)!: at the start of a line.")
+    completed(checkout.release())
+    assert "zeno docs migrate" not in checkout.github()["body"]
+
+
+@scratch
+def entries_are_moved_out_of_unreleased(checkout):
+    checkout.write(GUIDE, f"# Migrating\n\n## Unreleased\n\nSay the other word.\n\n## {NEW}\n\nAdvice.\n")
+    checkout.commit("docs: an entry nobody marked as breaking")
+    refused(checkout.release(), "still has entries under '## Unreleased'", f"## {NEW}", "Impact:")
+    assert not checkout.called("dev")
+    checkout.write(GUIDE, f"# Migrating\n\n## Unreleased\n\n## {NEW}\n\nAdvice.\n")
+    completed(checkout.release())
+
+
+@scratch
+def the_next_releases_entries_do_not_hold_up_a_tagged_one(checkout):
+    checkout.release(BROKEN="curl")
+    checkout.write(GUIDE, f"# Migrating\n\n## Unreleased\n\nFor the next one.\n\n## {OLD}\n\nOld advice.\n")
+    completed(checkout.release())
+    assert "zeno docs migrate" not in checkout.github()["body"]
+
+
+@scratch
+def the_guide_is_released_with_its_link(checkout):
+    breaks(checkout, "feat!: rename a verb")
+    checkout.write(GUIDE, f"# Migrating\n\n## {NEW}\n\nSay the other word.\n")
+    completed(checkout.release())
+    checkout.is_released()
+    assert "Say the other word." in checkout.git("show", f"v{NEW}:{GUIDE}"), "the uncommitted guide was left out"
+    body = checkout.github()["body"]
+    assert f"https://github.com/amterp/zeno/blob/v{NEW}/{GUIDE}" in body and "`zeno docs migrate`" in body, body
+
+
 CHECKS = [
     only_the_stand_ins_can_be_reached,
     a_release_is_checked_here_before_anything_is_pushed,
@@ -800,6 +852,10 @@ CHECKS = [
     a_prepared_release_is_refused_once_main_has_other_code,
     a_release_past_preparing_is_not_prepared,
     a_release_nobody_else_can_download_reaches_no_cask,
+    a_breaking_change_needs_its_entry_before_the_gate,
+    entries_are_moved_out_of_unreleased,
+    the_next_releases_entries_do_not_hold_up_a_tagged_one,
+    the_guide_is_released_with_its_link,
 ]
 
 

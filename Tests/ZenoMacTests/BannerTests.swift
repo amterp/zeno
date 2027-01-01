@@ -411,7 +411,7 @@ struct BannerTests {
     let (board, _) = recordedBoard()
     func heightPt(_ banner: Zeno_Banner) -> CGFloat {
       let card = BannerCard(
-        banner: banner, board: board, onLeave: {}, endComposition: { false })
+        banner: banner, board: board, onSend: {}, onLeave: {}, endComposition: { false })
       return NSHostingView(rootView: card).fittingSize.height
     }
     var plain = aBanner("g", seq: 5)

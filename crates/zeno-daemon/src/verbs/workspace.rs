@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use zeno_core::composition::{DaemonId, FontSizeChange, SavedTab, WindowName};
 use zeno_core::mirror::backend::{PaneId, TabId};
 use zeno_daemon_proto::{self as proto, TabPartReply, TabPartRequest, tab_part_request::Request};
-use zeno_lua::host::{Guards, Intent, NewPlacement};
+use zeno_lua::host::{Guards, Intent, NewPaneType, NewPlacement};
 use zeno_lua::workspace::{Change, FontSize};
 use zeno_verbs::{Detail, Ending, Reason, UseId};
 
@@ -51,6 +51,7 @@ struct NewPaneWork {
     hidden: bool,
     quiet: Option<bool>,
     show_in_sidebar: Option<bool>,
+    typed: NewPaneType,
     placement: NewPlacement,
     /// Makes a conversation pane, which runs nothing, in place of a terminal.
     conversation: Option<proto::ConversationTarget>,
@@ -184,6 +185,7 @@ pub(super) fn carry_new(
         hidden,
         quiet,
         show_in_sidebar,
+        typed,
         placement: Some(placement),
         guards,
     } = intent
@@ -204,6 +206,7 @@ pub(super) fn carry_new(
             hidden: *hidden,
             quiet: *quiet,
             show_in_sidebar: *show_in_sidebar,
+            typed: typed.clone(),
             placement: placement.clone(),
             conversation: None,
         })),
@@ -593,7 +596,7 @@ impl Owner {
             .to(id.as_str())
             .filter(|link| !link.is_closed())
             .ok_or_else(|| refused(Reason::Unreachable, format!("the link to {id} is down")))?;
-        if link.speaks.minor < proto::version::WORKSPACE_VERBS {
+        if link.speaks.minor < proto::version::OLDEST_LINKED {
             return Err(refused(
                 Reason::PeerTooOld,
                 format!("{id} is too old to take workspace verbs"),
@@ -647,15 +650,6 @@ impl Owner {
         writes: bool,
         patience: Duration,
     ) -> Result<TabPartReply, Ending> {
-        if let (Some(link), Some(Request::Create(create))) = (&self.link, &ask.request)
-            && create.show_in_sidebar == Some(false)
-            && link.speaks.minor < proto::version::PANE_SIDEBAR
-        {
-            return Err(refused(
-                Reason::PeerTooOld,
-                format!("{} is too old to exclude a pane from the sidebar", self.id),
-            ));
-        }
         let got = match &self.link {
             None => local_part(shared, ask),
             Some(link) => link.tab_part(ask, patience).ok_or_else(|| {

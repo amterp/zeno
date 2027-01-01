@@ -441,28 +441,42 @@ impl ActionSpec {
 
     /// The `ctx.args` a handler gets from what a caller gave.
     pub(crate) fn read_args(&self, given: &JsonMap, clock: &dyn Clock) -> Result<JsonMap, String> {
-        if let Some(unknown) =
-            given.keys().find(|key| !self.args.iter().any(|param| param.name == **key))
-        {
-            return Err(format!("`{}` takes no argument `{unknown}`", self.id));
-        }
-        let mut read = JsonMap::new();
-        for param in &self.args {
-            match (given.get(&param.name), &param.default) {
-                (Some(value), _) => {
-                    read.insert(param.name.clone(), param.read_json(value, clock)?);
-                }
-                (None, Some(default)) => {
-                    read.insert(param.name.clone(), default.clone());
-                }
-                (None, None) if param.required => {
-                    return Err(format!("`{}` needs `{}`", self.id, param.name));
-                }
-                (None, None) => {}
-            }
-        }
-        Ok(read)
+        read_params(&self.id, &self.args, given, clock)
     }
+}
+
+/// What `name`, an action or a type that takes `params`, is handed of what a caller gave by name.
+pub fn read_params(
+    name: &str,
+    params: &[Param],
+    given: &JsonMap,
+    clock: &dyn Clock,
+) -> Result<JsonMap, String> {
+    if let Some(unknown) = given.keys().find(|key| !params.iter().any(|param| param.name == **key))
+    {
+        let known: Vec<_> = params.iter().map(|param| format!("`{}`", param.name)).collect();
+        let takes = match known.as_slice() {
+            [] => "it takes none".to_string(),
+            _ => format!("it takes {}", known.join(", ")),
+        };
+        return Err(format!("`{name}` takes no argument `{unknown}`: {takes}"));
+    }
+    let mut read = JsonMap::new();
+    for param in params {
+        match (given.get(&param.name), &param.default) {
+            (Some(value), _) => {
+                read.insert(param.name.clone(), param.read_json(value, clock)?);
+            }
+            (None, Some(default)) => {
+                read.insert(param.name.clone(), default.clone());
+            }
+            (None, None) if param.required => {
+                return Err(format!("`{name}` needs `{}`", param.name));
+            }
+            (None, None) => {}
+        }
+    }
+    Ok(read)
 }
 
 fn strings<'a>(value: &'a Json, key: &str, what: &str) -> Result<Vec<&'a str>, String> {
@@ -859,7 +873,7 @@ mod tests {
     use serde_json::json;
     use zeno_core::AgentState;
     use zeno_core::pane_filter::PaneTest;
-    use zeno_core::plugin_action::ActionPaneKind;
+    use zeno_core::pane_type::Content;
 
     fn plugin() -> PluginId {
         PluginId::new("wake").unwrap()
@@ -1267,7 +1281,7 @@ mod tests {
             "menus": ["pane", "agent_row", "tab"],
             "run_on": "workstation",
             "when": {
-                "kind": "terminal", "harness": "codex", "state": ["idle", "done"],
+                "type": ["terminal"], "content": "shell", "harness": "codex", "state": ["idle", "done"],
                 "floating": false, "hidden": true, "quiet": false,
                 "daemon": "build", "has_decoration": "pr_number"
             }
@@ -1277,7 +1291,8 @@ mod tests {
         assert_eq!(
             explicit.when,
             Some(PaneFilter::from(PaneTest {
-                kind: Some(ActionPaneKind::Terminal),
+                types: Some(vec!["terminal".to_string()]),
+                content: Some(Content::Shell),
                 harness: Some(vec!["codex".to_string()]),
                 state: Some(vec![AgentState::Idle, AgentState::Done]),
                 floating: Some(false),

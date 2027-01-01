@@ -1,0 +1,22 @@
+id = "files-plugin-on-by-default"
+question = "Does the built-in files plugin ship turned on, and how is it opened?"
+tags = ["plugins", "files", "panes"]
+paths = ["docs/pane-types.md"]
+
+[[revisions]]
+id = "d62fqfc5"
+date = 2026-12-31
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+It ships turned on. It opens only from the omni bar or a command, with no default shortcut and
+nothing that opens it by itself.'''
+why = "Nobody meets it without asking for it, so having it on costs nothing and lets people find it."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-30
+  quote = "yes, sure, given that the only way to open it is the Omnibar, so ... it's kind of an opt-in thing that you would be interacting with."
+  note = "Asked whether the files plugin, with a file browser and viewer, should ship turned on."

@@ -580,6 +580,13 @@ static PROGRAM_OPENED: std::sync::Mutex<Option<zeno::proto::OpenUrlRequested>> =
 static CANVAS_FORWARDED: std::sync::Mutex<Option<zeno::proto::CanvasForwarded>> =
     std::sync::Mutex::new(None);
 
+/// What the window said about the last file links it looked up, and the last file it fetched.
+static FOUND: std::sync::Mutex<Option<zeno::proto::PaneFilesResolved>> =
+    std::sync::Mutex::new(None);
+static FETCHED: std::sync::Mutex<Option<zeno::proto::PaneFileFetched>> =
+    std::sync::Mutex::new(None);
+static NOT_DROPPED: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
 extern "C" fn forwarded_links(bytes: *const u8, len: usize) {
     // SAFETY: the callback owns a readable buffer for this call, as include/zeno.h defines.
     let bytes = unsafe { std::slice::from_raw_parts(bytes, len) };
@@ -593,6 +600,15 @@ extern "C" fn forwarded_links(bytes: *const u8, len: usize) {
         }
         Some(zeno::proto::event::Payload::CanvasForwarded(forwarded)) => {
             *CANVAS_FORWARDED.lock().unwrap() = Some(forwarded);
+        }
+        Some(zeno::proto::event::Payload::PaneFilesResolved(found)) => {
+            *FOUND.lock().unwrap() = Some(found);
+        }
+        Some(zeno::proto::event::Payload::FileDropChanged(drop)) if !drop.error.is_empty() => {
+            *NOT_DROPPED.lock().unwrap() = drop.error;
+        }
+        Some(zeno::proto::event::Payload::PaneFileFetched(fetched)) => {
+            *FETCHED.lock().unwrap() = Some(fetched);
         }
         _ => {}
     }
@@ -699,6 +715,7 @@ fn dropped_files_and_folders_are_copied_before_held_input_is_typed() {
         daemon_id: "devenv".into(),
         pane_id: pane.clone(),
         paths: [&shot, &folder, &notes].map(|path| path.to_str().unwrap().to_owned()).into(),
+        ..zeno::proto::DropFiles::default()
     })));
     assert_ok(&dialed(
         &socket,
@@ -766,11 +783,104 @@ fn dropped_files_and_folders_are_copied_before_held_input_is_typed() {
         &host,
         &options,
         &format!(
-            "cd {} && test -d nested/empty && test -w nested && cat nested/.hidden",
+            "cd {} && test -d nested/empty && test ! -w nested && cat nested/.hidden",
             zeno_ssh::quoted(&folder_path),
         ),
     );
     assert_eq!(remote_folder, "nested content");
+}
+
+#[test]
+#[ignore = "needs the devenv container; run through ./dev --ssh"]
+fn a_file_dragged_out_of_a_devenv_pane_reaches_a_folder_and_a_pane_on_this_machine() {
+    let _turn = zeno::testing::fresh_session();
+    zeno::ffi::zeno_set_event_callback(Some(forwarded_links));
+    let home = scratch_home();
+    let (host, options) = devenv();
+    let (socket, pane, _stopped) = a_devenv_shell_with_config(
+        &home,
+        &host,
+        &options,
+        "file-drag.jsonl",
+        "[[daemon]]\nid = \"local\"\n",
+    );
+    let far = format!("/tmp/zeno-drag-{}", std::process::id());
+    let named = over_ssh(
+        &host,
+        &options,
+        &format!("mkdir -p {far} && printf 'from the devenv' > '{far}/a b.txt' && uname -n"),
+    );
+    let _cleaned = Finally(Box::new(|| {
+        over_ssh(&host, &options, &format!("rm -rf {far}"));
+    }));
+
+    let resolve = |url: String| {
+        *FOUND.lock().unwrap() = None;
+        assert_ok(&answer(request::Payload::ResolvePaneFiles(zeno::proto::ResolvePaneFiles {
+            request_id: 1,
+            daemon_id: "devenv".into(),
+            urls: vec![url],
+        })));
+        until_some("the link to be looked up", || FOUND.lock().unwrap().take())
+    };
+    let found = resolve(format!("file://{}{far}/a%20b.txt", named.trim()));
+    assert_eq!(found.error, "");
+    assert_eq!(found.files[0].machine, "devenv");
+    let unknown = resolve(format!("file://no-such-machine{far}/a%20b.txt"));
+    assert!(unknown.error.contains("no-such-machine"), "{unknown:?}");
+    // With no host it is the pane's machine, even for a path that both have.
+    assert_eq!(resolve("file:///tmp".into()).files[0].machine, "devenv");
+
+    let folder = home.join("fetched");
+    std::fs::create_dir_all(&folder).unwrap();
+    assert_ok(&answer(request::Payload::FetchPaneFile(zeno::proto::FetchPaneFile {
+        fetch_id: 1,
+        file: found.files.first().cloned(),
+        directory: folder.to_string_lossy().into_owned(),
+    })));
+    let fetched = until_some("the file to be fetched", || FETCHED.lock().unwrap().take());
+    assert_eq!(fetched.error, "");
+    assert_eq!(Path::new(&fetched.path), folder.join("a b.txt"));
+    assert_eq!(std::fs::read(&fetched.path).unwrap(), b"from the devenv");
+
+    let made = dialed(
+        &socket,
+        request::Payload::CreateTab(CreateTab {
+            daemon_id: "local".into(),
+            ..CreateTab::default()
+        }),
+    );
+    let Some(response::Payload::Made(here)) = made.payload else { panic!("{made:?}") };
+    assert_ne!(here.pane_id, pane);
+    let heard = home.join("heard");
+    // `command`, because this is the shell of whoever runs the test, who may have aliased `cat`.
+    type_into(
+        &socket,
+        &here.pane_id,
+        &format!("stty raw -echo; echo DROP_READY; command cat > '{}'", heard.display()),
+    );
+    until_within(
+        "the pane on this machine to capture input",
+        LAUNCH_PATIENCE,
+        || read_pane(&socket, &here.pane_id).lines().any(|line| line.trim() == "DROP_READY"),
+        || read_pane(&socket, &here.pane_id),
+    );
+    assert_ok(&answer(request::Payload::DropFiles(zeno::proto::DropFiles {
+        daemon_id: "local".into(),
+        pane_id: here.pane_id,
+        files: found.files,
+        ..zeno::proto::DropFiles::default()
+    })));
+    let typed = until_some("the copy's path to be typed", || {
+        assert_eq!(*NOT_DROPPED.lock().unwrap(), "");
+        std::fs::read_to_string(&heard).ok().filter(|text| text.ends_with(r"/a\ b.txt"))
+    });
+    let copy = PathBuf::from(typed.replace('\\', ""));
+    let drops = zeno_daemon_proto::install::drops_directory(
+        &zeno_daemon_proto::install::socket_path(&home),
+    );
+    assert!(copy.starts_with(drops), "{typed}");
+    assert_eq!(std::fs::read(&copy).unwrap(), b"from the devenv");
 }
 
 #[test]

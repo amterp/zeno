@@ -400,11 +400,11 @@
       }
     },
     {
-      "name": "`kind` tells a canvas from a terminal",
+      "name": "`type` tells a canvas from a terminal",
       "why": "Most actions on a pane mean the agent in it.",
       "given": {
         "filter": {
-          "kind": "canvas"
+          "type": "canvas"
         },
         "pane": {
           "directory": "/home/test/src/zeno",
@@ -421,14 +421,15 @@
       }
     },
     {
-      "name": "`kind` matches a canvas",
+      "name": "`content` matches a canvas by what it holds",
       "why": "Most actions on a pane mean the agent in it.",
       "given": {
         "filter": {
-          "kind": "canvas"
+          "content": "web"
         },
         "pane": {
-          "kind": "canvas"
+          "type": "canvas",
+          "content": "web"
         }
       },
       "expect": {
@@ -443,7 +444,8 @@
           "state": "unknown"
         },
         "pane": {
-          "kind": "canvas"
+          "type": "canvas",
+          "content": "web"
         }
       },
       "expect": {
@@ -997,7 +999,7 @@
         }
       },
       "expect": {
-        "refused": "zeno.panes: `color` is not a filter. The filters are owned, harness, state, kind, directory, parent, helper, floating, hidden, quiet, daemon, has_decoration, tag and selection"
+        "refused": "zeno.panes: `color` is not a filter. The filters are owned, harness, state, type, content, directory, parent, helper, floating, hidden, quiet, daemon, has_decoration, tag and selection"
       }
     },
     {
@@ -1013,15 +1015,15 @@
       }
     },
     {
-      "name": "an unknown kind is refused, naming the kinds",
+      "name": "an unknown content is refused, naming the contents",
       "why": "A misspelling that matched nothing would hide an action or empty a list with no reason given.",
       "given": {
         "filter": {
-          "kind": "browser"
+          "content": "browser"
         }
       },
       "expect": {
-        "refused": "zeno.panes: `browser` is not a kind of pane. The kinds are terminal, canvas and conversation"
+        "refused": "zeno.panes: `browser` is not something a pane holds. A pane's content is shell, rows, web or conversation"
       }
     },
     {
@@ -1102,6 +1104,50 @@
       },
       "expect": {
         "refused": "zeno.panes: a list may hold 16 tables of filters"
+      }
+    },
+    {
+      "name": "a type is matched by name, whatever the pane holds",
+      "why": "Two types can hold the same thing, so a plugin that means one of them names it.",
+      "given": {
+        "filter": {
+          "type": ["terminal", "files.browser"]
+        },
+        "pane": {
+          "type": "files.browser",
+          "content": "rows"
+        }
+      },
+      "expect": {
+        "matches": true
+      }
+    },
+    {
+      "name": "a pane of rows is in no state",
+      "why": "No program runs in it that could have one.",
+      "given": {
+        "filter": {
+          "state": "unknown"
+        },
+        "pane": {
+          "type": "files.browser",
+          "content": "rows"
+        }
+      },
+      "expect": {
+        "matches": false
+      }
+    },
+    {
+      "name": "`kind` is refused, naming the two filters that took its place",
+      "why": "A filter that was ignored would offer an action everywhere.",
+      "given": {
+        "filter": {
+          "kind": "canvas"
+        }
+      },
+      "expect": {
+        "refused": "zeno.panes: `kind` is no longer a filter. Use `type` for the name of a pane's type, such as terminal or canvas, or `content` for what it holds: shell, rows, web or conversation"
       }
     }
   ]

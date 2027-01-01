@@ -9,7 +9,7 @@ use zeno_daemon_proto as proto;
 use zeno_verbs::{Detail, Ending, Reason, UseId};
 
 use super::carry::Carried;
-use super::{By, Verbs, workspace};
+use super::{By, Verbs, far, workspace};
 use crate::session::{self, Reply, Shared};
 
 /// Where a pane to reopen closed.
@@ -37,6 +37,7 @@ pub(super) fn closed_on(
         }
         return match linked.machine(machine).or_else(|| linked.named(machine)) {
             Some(reaching) => ClosedOn::Linked(reaching.peer.name),
+            None if far::reaches(shared, machine) => ClosedOn::Linked(machine.to_string()),
             None => ClosedOn::UnknownMachine(machine.to_string()),
         };
     }

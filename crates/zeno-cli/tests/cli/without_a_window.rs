@@ -366,6 +366,28 @@ fn pane_and_canvas_commands_can_exclude_their_panes_from_the_sidebar() {
     }
 }
 
+#[test]
+fn a_pane_is_made_from_a_type_and_its_arguments() {
+    let types = [("ZENO_DAEMON_TEST_TYPES", "1")];
+    let here = Here::new(Daemon::start_with(zeno_harness::built_daemon(), &types));
+    let made = made_id(&here, &["--type", "test.row", "text=a = b"]);
+    let held = snapshot(&mut here.daemon.connect());
+    let pane = held.panes.iter().find(|pane| pane.pane == made).unwrap();
+    assert_eq!(pane.r#type.as_ref().unwrap().name, "test.row");
+
+    for (args, saying) in [
+        (&["--type", "test.row", "text"][..], "NAME=VALUE"),
+        (&["--type", "test.row", "text=a", "text=b"][..], "given twice"),
+        (&["--type", "test.row"][..], "needs `text`"),
+        (&["--type", "no.such"][..], "no.such"),
+        (&["--type", "test.row", "text=a", "--run", "top"][..], "no command"),
+    ] {
+        let why = refused_with(&here.zeno(&[&["pane", "new"][..], args].concat()), 1);
+        assert!(why.contains(saying), "{args:?}: {why}");
+    }
+    refused_with(&here.zeno(&["pane", "new", "text=a"]), 2);
+}
+
 /// With no window, how long an agent has been in its state is the daemon's to say, as the moment
 /// it saw the agent enter it: the same number a window gives, rather than none.
 fn the_daemon_says_since_when(here: &Here, p2: &Value, text: &str) {
@@ -528,7 +550,8 @@ fn window_reports_a_conversation_in_the_daemons_split_tree() {
         .find(|pane| pane["pane"] == "review-pane")
         .expect("the conversation is in the window report");
     assert_eq!(pane["conversation"], json!({ "daemon": home, "group": "review" }));
-    assert_eq!(pane["kind"], "conversation");
+    assert_eq!(pane["type"], "conversation");
+    assert_eq!(pane["content"], "conversation");
     assert_eq!(pane["state"], "unknown");
     assert_eq!(pane["frame"]["width"], 0.5);
     let drawn = ok(&here.zeno(&["window", "--layout"]));
@@ -1996,7 +2019,8 @@ fn canvases_open_write_and_read_without_a_window() {
     let shown: Value = serde_json::from_str(&ok(&shown)).unwrap();
     let row =
         shown["panes"].as_array().unwrap().iter().find(|row| row["callsign"] == canvas).unwrap();
-    assert_eq!(row["kind"], "canvas");
+    assert_eq!(row["type"], "canvas");
+    assert_eq!(row["content"], "web");
     assert_eq!(row["state"], "unknown");
     assert_eq!(row["canvas"], json!({ "title": "Report", "kind": "markdown", "revision": 2 }));
 

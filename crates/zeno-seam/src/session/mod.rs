@@ -95,8 +95,8 @@ pub(crate) use pane_io::{
     cancel_image, canvas_has_keyboard, canvas_opened_by, capture_pane, catalog_actions,
     context_menu_actions, emit_canvas, find_pane, forward_link_port, forward_pane_port,
     image_destination, image_held, image_queued_inputs, is_open_as, is_remote, keyboard_pane,
-    lua_backend, machine_link, open_url_context, plugin_actions, program_url_context, prompt_of,
-    read_canvas, read_pane, refetch_policy_canvases, registers_plugin_action, remove_forward,
+    lua_backend, open_url_context, plugin_actions, program_url_context, prompt_of, read_canvas,
+    read_pane, refetch_policy_canvases, registers_plugin_action, remove_forward, require_grid,
     require_links, require_terminal, reset_pane_input, run_plugin_action, send_to_pane,
     send_when_idle, write_canvas,
 };
@@ -898,6 +898,14 @@ impl Session {
             navigation::give_the_keyboard_back(window, &mirrors, daemon);
             let held: Vec<TabId> = window.composition.tabs().map(|tab| tab.id.clone()).collect();
             window.composition.reconcile(daemon, mirror);
+            // A hidden tab has left the window too, and has no place to go back to.
+            let gone =
+                |tab: &&TabId| window.composition.tab(tab).is_none() && mirror.tab(tab).is_none();
+            for tab in held.iter().filter(gone) {
+                if let Some(place) = window::ClosedTabPlace::among(&held, tab) {
+                    window.removed_tab_places.insert(tab.clone(), place);
+                }
+            }
             if let Some(mut left) = leaving {
                 left.fell_to = window.keyboard();
                 window.leaving = Some(left);
@@ -979,7 +987,7 @@ impl Session {
     /// pane it belongs to - which is what stops a bridge losing a race against its own
     /// listener.
     fn open_channel(&mut self, daemon: &DaemonId, pane: &PaneId) -> Result<(), String> {
-        self.require_terminal(daemon, pane)?;
+        self.require_grid(daemon, pane)?;
         if self.panes.get(daemon).is_some_and(|held| held.contains_key(pane)) {
             return Ok(());
         }
@@ -1029,13 +1037,23 @@ impl Session {
     }
 
     fn require_terminal(&self, daemon: &DaemonId, pane: &PaneId) -> Result<(), String> {
-        if let Some(backend) = self.backends.get(daemon) {
-            let mirror = poison::lock(&backend.mirror, "mirror");
-            if let Some(record) = mirror.pane(pane) {
-                return record.require_terminal();
-            }
-        }
-        Ok(())
+        self.require(daemon, pane, zeno_core::mirror::Pane::require_terminal)
+    }
+
+    /// Refuses a pane the window does not draw with a terminal surface.
+    fn require_grid(&self, daemon: &DaemonId, pane: &PaneId) -> Result<(), String> {
+        self.require(daemon, pane, zeno_core::mirror::Pane::require_grid)
+    }
+
+    /// Asks `of` a pane's record, and passes a pane no mirror holds yet.
+    fn require(
+        &self,
+        daemon: &DaemonId,
+        pane: &PaneId,
+        of: impl Fn(&zeno_core::mirror::Pane) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let Some(backend) = self.backends.get(daemon) else { return Ok(()) };
+        poison::lock(&backend.mirror, "mirror").pane(pane).map_or(Ok(()), of)
     }
 
     /// Every followed daemon's mirror, locked in the map's own order - the order that makes

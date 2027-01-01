@@ -366,6 +366,8 @@ fn roster_pane(pane: &RosterPane, tab_press: u32, pane_press: u32) -> proto::Ros
     proto::RosterPane {
         show_in_sidebar: pane.show_in_sidebar,
         kind: roster_kind(&pane.kind),
+        r#type: pane.pane_type.as_ref().map(|held| held.name.clone()).unwrap_or_default(),
+        type_source: pane.pane_type.as_ref().map(|held| held.source.clone()).unwrap_or_default(),
         floating: pane.floating.map(float_placement),
         daemon_id: pane.key.daemon.to_string(),
         pane_id: pane.key.pane.to_string(),
@@ -402,6 +404,7 @@ fn roster_kind(
     Some(match kind {
         PaneKind::Unknown => return None,
         PaneKind::Terminal => Kind::Terminal(proto::Terminal {}),
+        PaneKind::Rows => Kind::Rows(proto::Rows {}),
         PaneKind::Canvas(canvas) => Kind::Canvas(canvas_info(canvas)),
         PaneKind::Conversation(target) => Kind::Conversation(proto::ConversationTarget {
             daemon: target.daemon.clone(),

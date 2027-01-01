@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
+use std::sync::{Arc, Weak};
 
 use proto::event::Event as Payload;
 use zeno_core::compaction::{Resolved, Withheld};
@@ -10,8 +11,43 @@ use zeno_detect::Manifests;
 
 use crate::api::Cause;
 use crate::clock;
+use crate::pane::PaneIo;
 
 use super::{Reply, Session};
+
+/// This daemon's panes and windows, as a plugin reads them.
+#[derive(Debug)]
+pub(crate) struct OwnWorkspace {
+    pub(crate) panes: Vec<Arc<zeno_lua::host::Pane>>,
+    pub(crate) closed: Vec<zeno_lua::host::ClosedPane>,
+    pub(crate) workspace: zeno_lua::workspace::Workspace,
+    /// The panes floating over a tab, on any machine, by pane.
+    pub(crate) tab_floats: BTreeMap<String, zeno_lua::workspace::PaneFloat>,
+    /// Whether this is the machine whose windows show the panes.
+    pub(crate) has_workspace: bool,
+    /// When the first of `closed` can no longer be reopened.
+    until_ms: Option<u64>,
+    /// When each terminal was last typed into, which changes with no lock taken.
+    typed_at_ms: Vec<(Weak<PaneIo>, Option<u64>)>,
+}
+
+impl OwnWorkspace {
+    /// Whether what changes with no change to the session is still as it was read.
+    pub(crate) fn is_current(&self, now_ms: u64) -> bool {
+        self.until_ms.is_none_or(|until_ms| now_ms < until_ms)
+            && self.typed_at_ms.iter().all(|(io, typed_at_ms)| {
+                io.upgrade().is_some_and(|io| io.last_input_at_ms() == *typed_at_ms)
+            })
+    }
+
+    pub(crate) fn reads_as(&self, other: &OwnWorkspace) -> bool {
+        self.panes == other.panes
+            && self.closed == other.closed
+            && self.workspace == other.workspace
+            && self.tab_floats == other.tab_floats
+            && self.has_workspace == other.has_workspace
+    }
+}
 
 /// The thresholds the `compaction` plugin's settings give the pane `record` describes, and why
 /// its nudge is withheld. Each is a percent or a count of tokens, or `"none"` for off.
@@ -328,14 +364,18 @@ impl Session {
 
     /// Every pane this daemon runs, and every closed one it can still reopen, as a plugin reads
     /// them; `machine` is this daemon's id.
-    pub(crate) fn plugin_world(
+    pub(crate) fn plugin_workspace(
         &self,
         source: &zeno_api::Source,
         machine: &str,
-        peers: &[std::sync::Arc<crate::messages::peer::Link>],
-    ) -> (zeno_lua::host::World, BTreeMap<String, zeno_lua::workspace::PaneFloat>) {
+        peers: &[Arc<crate::messages::peer::Link>],
+    ) -> OwnWorkspace {
         let now_ms = clock::now_ms();
         let has_workspace = self.workspace().is_some();
+        let terminals = self.panes.iter().filter_map(|pane| pane.body.terminal());
+        let typed_at_ms = terminals
+            .map(|terminal| (Arc::downgrade(&terminal.io), terminal.io.last_input_at_ms()))
+            .collect();
         let panes =
             self.panes
                 .iter()
@@ -356,17 +396,17 @@ impl Session {
                             order: None,
                         });
                     }
-                    observed
+                    Arc::new(observed)
                 })
                 .collect();
-        let closed = self
-            .closed
-            .iter()
-            .filter(|closed| closed.reopening || closed.until_ms > now_ms)
-            .map(|closed| zeno_lua::host::ClosedPane {
-                record: closed.api_record(source.clone()),
-                owned: true,
-            })
+        let reopenable =
+            || self.closed.iter().filter(|closed| closed.reopening || closed.until_ms > now_ms);
+        let until_ms =
+            reopenable().filter(|closed| !closed.reopening).map(|closed| closed.until_ms).min();
+        let closed = reopenable()
+            .map(|closed| closed.api_record(source.clone()))
+            .chain(self.back_next_run.iter().cloned())
+            .map(|record| zeno_lua::host::ClosedPane { record, owned: true })
             .collect();
         let workspace = self.workspace().map_or_else(Default::default, |workspace| {
             let socket = self.socket_path().to_string_lossy();
@@ -393,9 +433,7 @@ impl Session {
             .chain(peers.iter().flat_map(|peer| peer.all_tab_metadata()))
             .collect();
         let tab_floats = crate::plugins::workspace::collect_tab_floats(self.workspace(), tab_parts);
-        let world =
-            zeno_lua::host::World { panes, closed, workspace, ..zeno_lua::host::World::default() };
-        (world, tab_floats)
+        OwnWorkspace { panes, closed, workspace, tab_floats, has_workspace, until_ms, typed_at_ms }
     }
 
     /// Sets or removes the settings a plugin has for one pane alone, each checked against the

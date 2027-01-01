@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use zeno_lua::host::{
     Adoptees, Beside, CanvasDocument, CanvasDocumentKind, CanvasImageType, CanvasRead,
-    CanvasScreenshot, CanvasScrolled, Guards, Intent, Kind, Side,
+    CanvasScreenshot, CanvasScrolled, Guards, Intent, Kind, NewPaneType, Side,
 };
 use zeno_lua::runtime::{Call, Caller};
 use zeno_lua::testing::{FixtureGroup, FixturePane as Pane, GroupLog, PaneRows};
@@ -336,6 +336,7 @@ fn a_new_pane_is_asked_for_once_and_its_ending_names_the_pane_it_made() {
     assert_eq!(
         asked(&bench),
         [Intent::New {
+            typed: NewPaneType::default(),
             show_in_sidebar: None,
             machine: Some("devenv".into()),
             run: Some("acc --model 'big one'".into()),
@@ -1202,6 +1203,7 @@ end)
     assert_eq!(
         intents[3],
         Intent::New {
+            typed: NewPaneType::default(),
             show_in_sidebar: None,
             machine: None,
             run: None,
@@ -1233,6 +1235,7 @@ end)
     assert_eq!(
         intents[4],
         Intent::New {
+            typed: NewPaneType::default(),
             show_in_sidebar: None,
             machine: None,
             run: None,

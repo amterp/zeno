@@ -261,6 +261,11 @@ def text_of(trial, callsign):
     return json.loads(trial.zeno("pane", "read", "--pane", callsign, "--json"))["text"]
 
 
+def type_of(pane):
+    """The name of a pane's type, which Zeno 0.40 and older call its `kind`."""
+    return pane.get("type") or pane["kind"]
+
+
 class Seen:
     """What there was at one moment."""
 
@@ -268,21 +273,21 @@ class Seen:
         window = trial.window()
         self.panes = {pane["callsign"]: self.about(pane) for pane in window["panes"]}
         self.tabs = {tab["tab"]: self.about_tab(tab) for tab in [*window["tabs"], *window["hidden"]]}
-        terminals = [pane for pane in window["panes"] if pane["kind"] == "terminal"]
+        terminals = [pane for pane in window["panes"] if type_of(pane) == "terminal"]
         self.text = {pane["callsign"]: text_of(trial, pane["callsign"]) for pane in terminals}
         shells = {pane["callsign"]: shells_of(trial, pane["pane"]) for pane in terminals}
         table = process_table()
         self.processes = {callsign: under(pids, table) for callsign, pids in shells.items()}
         self.directories = {callsign: directory_of(pids[-1]) if pids else None for callsign, pids in shells.items()}
         self.canvases = {pane["callsign"]: trial.zeno("canvas", "read", "--pane", pane["callsign"])
-                         for pane in window["panes"] if pane["kind"] == "canvas"}
+                         for pane in window["panes"] if type_of(pane) == "canvas"}
 
     @staticmethod
     def about(pane):
         floating = pane.get("floating") or {}
         bounds = floating.get("bounds")
         return {
-            "id": pane["pane"], "tab": pane["tab"], "kind": pane["kind"], "name": pane.get("name"),
+            "id": pane["pane"], "tab": pane["tab"], "type": type_of(pane), "name": pane.get("name"),
             # An idle agent reads done until somebody looks. A shell's state follows the clock.
             "agent": {"done": "idle"}.get(pane["state"], pane["state"]) if pane.get("session") else None,
             "session": pane.get("session"), "layout": pane["layout"], "quiet": pane["quiet"],

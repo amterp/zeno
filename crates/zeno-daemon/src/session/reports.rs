@@ -1257,7 +1257,14 @@ impl Session {
         };
         let name = self.panes[index].record.pane.clone();
         let pane = &mut self.panes[index];
-        let Some(terminal) = pane.body.terminal_mut() else { return };
+        let Some(terminal) = pane.body.terminal_mut() else {
+            // With no program in it, only its type says anything of it.
+            if matches!(set_reported_field(&mut pane.record, report.what), Ok(true)) {
+                let record = pane.record.clone();
+                self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
+            }
+            return;
+        };
         let record = &mut pane.record;
         let before_shown = record.shown_state();
         let mut what = report.what;

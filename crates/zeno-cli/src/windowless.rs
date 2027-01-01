@@ -1488,7 +1488,6 @@ fn make_pane(
     split: &zeno_proto::SplitPane,
     environment: &BTreeMap<String, String>,
 ) -> Result<Response, Trouble> {
-    let said = |text: &str| (!text.is_empty()).then(|| text.to_string());
     let Some(side) = split_side(&split.side) else {
         return Ok(failure(format!(
             "there is no side called {:?}, so nothing was made. They are left, right, up \
@@ -1500,24 +1499,7 @@ fn make_pane(
         return Ok(failure(zeno_core::making::HIDDEN_AND_FOCUSED.to_string()));
     }
     let beside = said(&split.pane_id);
-    let window = environment
-        .get(environment::WINDOW_SOCKET)
-        .filter(|window| !window.is_empty())
-        .map(|window| (environment::WINDOW_SOCKET.to_string(), window.clone()));
-    let new = making::NewPane {
-        beside: beside.clone(),
-        side,
-        ratio: (split.ratio > 0.0).then_some(split.ratio),
-        hidden: split.hidden,
-        quiet: split.quiet,
-        show_in_sidebar: split.show_in_sidebar,
-        cwd: said(&split.cwd),
-        run: said(&split.run),
-        name: said(&split.name),
-        parent: said(&split.parent),
-        env: window.into_iter().collect(),
-        prompt: said(&split.prompt),
-    };
+    let new = pane_asked(split, side, environment);
     let mut held: Option<daemon_proto::Snapshot> = None;
     let lookup = |pane: &str| {
         if held.is_none() {
@@ -1555,6 +1537,13 @@ fn make_pane(
     }
     let create = pane_service(daemon_proto::pane_request::Request::Create(create));
     let answer = match (split.hidden, split.quiet) {
+        // The newest of these, so a daemon that knows types knows every other field too.
+        _ if !split.r#type.is_empty() => asked_of_one_since(
+            socket,
+            create,
+            daemon_proto::version::PANE_TYPES,
+            "make a pane of a type",
+        ),
         _ if split.show_in_sidebar == Some(false) => asked_of_one_since(
             socket,
             create,
@@ -1591,6 +1580,37 @@ fn make_pane(
         }
         _ => failure(answer.reason),
     })
+}
+
+fn said(text: &str) -> Option<String> {
+    (!text.is_empty()).then(|| text.to_string())
+}
+
+fn pane_asked(
+    split: &zeno_proto::SplitPane,
+    side: daemon_proto::Side,
+    environment: &BTreeMap<String, String>,
+) -> making::NewPane {
+    let window = environment
+        .get(environment::WINDOW_SOCKET)
+        .filter(|window| !window.is_empty())
+        .map(|window| (environment::WINDOW_SOCKET.to_string(), window.clone()));
+    making::NewPane {
+        beside: said(&split.pane_id),
+        side,
+        ratio: (split.ratio > 0.0).then_some(split.ratio),
+        hidden: split.hidden,
+        quiet: split.quiet,
+        show_in_sidebar: split.show_in_sidebar,
+        cwd: said(&split.cwd),
+        run: said(&split.run),
+        name: said(&split.name),
+        parent: said(&split.parent),
+        env: window.into_iter().collect(),
+        prompt: said(&split.prompt),
+        pane_type: said(&split.r#type),
+        args_json: split.args_json.clone(),
+    }
 }
 
 fn split_side(side: &str) -> Option<daemon_proto::Side> {
@@ -2210,6 +2230,10 @@ fn roster_tab(
             .into_iter()
             .map(|pane| {
                 let record = records.get(pane.as_str());
+                let made_with = record.and_then(|record| {
+                    let builtin = || record.content().and_then(daemon_proto::PaneType::builtin);
+                    record.r#type.clone().or_else(builtin)
+                });
                 zeno_proto::RosterPane {
                     daemon_id: machine.to_string(),
                     label: record.map_or_else(String::new, |record| label_of(record)),
@@ -2226,6 +2250,8 @@ fn roster_tab(
                     quiet: record.is_some_and(|record| record.quiet),
                     parent: record.and_then(|record| record.parent.clone()).unwrap_or_default(),
                     kind: record.and_then(|record| roster_kind(record)),
+                    r#type: made_with.as_ref().map(|held| held.name.clone()).unwrap_or_default(),
+                    type_source: made_with.map(|held| held.source).unwrap_or_default(),
                     floating: floating.iter().find(|(id, _)| *id == pane).map(|(_, float)| *float),
                     pane_id: pane,
                     ..zeno_proto::RosterPane::default()
@@ -2267,6 +2293,7 @@ fn roster_kind(pane: &daemon_proto::Pane) -> Option<zeno_proto::roster_pane::Kin
     use zeno_proto::roster_pane::Kind;
     Some(match pane.kind.as_ref()? {
         daemon_proto::pane::Kind::Terminal(_) => Kind::Terminal(zeno_proto::Terminal {}),
+        daemon_proto::pane::Kind::Rows(_) => Kind::Rows(zeno_proto::Rows {}),
         daemon_proto::pane::Kind::Canvas(canvas) => Kind::Canvas(zeno_proto::CanvasInfo {
             revision: canvas.revision,
             kind: roster_canvas_kind(canvas.kind()),

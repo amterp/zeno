@@ -284,7 +284,7 @@ impl Session {
         self.emit_inner(payload, true);
     }
 
-    pub(super) fn emit_volatile(&mut self, payload: Payload) {
+    pub(crate) fn emit_volatile(&mut self, payload: Payload) {
         self.emit_inner(payload, false);
     }
 
@@ -427,7 +427,17 @@ impl Session {
                             "requested"
                         }
                     };
-                    self.plugins.closed(&last, reason, closed_by);
+                    // A plugin keeps what it knows of a pane through a restart, so it is not told
+                    // of a close that the next run undoes.
+                    if self.stopping {
+                        self.back_next_run.push(zeno_lua::host::reopenable(
+                            &last,
+                            Some(clock::now_ms()),
+                            None,
+                        ));
+                    } else {
+                        self.plugins.closed(&last, reason, closed_by);
+                    }
                     let event = zeno_api::PaneClosed {
                         pane: closed.pane.clone(),
                         reopenable: closed.at_ms.map(|_| closed.remembered.is_some()),

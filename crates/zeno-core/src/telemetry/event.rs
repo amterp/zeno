@@ -219,7 +219,7 @@ macro_rules! answers {
 answers! {
     ActionSource { Chord, Menu, OmniBar, Plugin, Api, CanvasBridge, Link }
     Outcome { Ok, Refused }
-    PaneKind { Terminal, Canvas, Conversation }
+    PaneKind { Terminal, Canvas, Conversation, Rows }
     /// Who ran a command, as far as its own environment says.
     Caller { Agent, Human, Unknown }
     SnapshotTrigger { Launch, Reload }

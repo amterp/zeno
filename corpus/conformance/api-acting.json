@@ -122,7 +122,7 @@
                       "adapter": "*",
                       "name": "made",
                       "displayState": "DISPLAY_STATE_UNKNOWN",
-                      "terminal": {},
+                      "type": "terminal", "typeSource": "builtin", "content": "PANE_CONTENT_SHELL", "terminal": {},
                       "stateSource": "?",
                       "displayStateSource": "?"
                     }
@@ -166,7 +166,7 @@
                       "adapter": "*",
                       "name": "made",
                       "displayState": "DISPLAY_STATE_UNKNOWN",
-                      "terminal": {},
+                      "type": "terminal", "typeSource": "builtin", "content": "PANE_CONTENT_SHELL", "terminal": {},
                       "stateSource": "?",
                       "displayStateSource": "?"
                     }
@@ -269,7 +269,7 @@
                         "contextGeneration": "?",
                         "adapter": "*",
                         "displayState": "DISPLAY_STATE_UNKNOWN",
-                        "terminal": {},
+                        "type": "terminal", "typeSource": "builtin", "content": "PANE_CONTENT_SHELL", "terminal": {},
                         "stateSource": "?",
                         "displayStateSource": "?"
                       },
@@ -289,7 +289,7 @@
                         "hidden": true,
                         "quiet": true,
                         "displayState": "DISPLAY_STATE_UNKNOWN",
-                        "terminal": {},
+                        "type": "terminal", "typeSource": "builtin", "content": "PANE_CONTENT_SHELL", "terminal": {},
                         "stateSource": "?",
                         "displayStateSource": "?"
                       }
@@ -655,7 +655,7 @@
                         "adapter": "*",
                         "name": "once",
                         "displayState": "DISPLAY_STATE_UNKNOWN",
-                        "terminal": {},
+                        "type": "terminal", "typeSource": "builtin", "content": "PANE_CONTENT_SHELL", "terminal": {},
                         "stateSource": "?",
                         "displayStateSource": "?"
                       }
@@ -698,7 +698,7 @@
                       "adapter": "*",
                       "name": "once",
                       "displayState": "DISPLAY_STATE_UNKNOWN",
-                      "terminal": {},
+                      "type": "terminal", "typeSource": "builtin", "content": "PANE_CONTENT_SHELL", "terminal": {},
                       "stateSource": "?",
                       "displayStateSource": "?"
                     }
@@ -820,7 +820,7 @@
                       "adapter": "*",
                       "name": "once",
                       "displayState": "DISPLAY_STATE_UNKNOWN",
-                      "terminal": {},
+                      "type": "terminal", "typeSource": "builtin", "content": "PANE_CONTENT_SHELL", "terminal": {},
                       "stateSource": "?",
                       "displayStateSource": "?"
                     }
@@ -925,7 +925,7 @@
                         "adapter": "*",
                         "name": "once",
                         "displayState": "DISPLAY_STATE_UNKNOWN",
-                        "terminal": {},
+                        "type": "terminal", "typeSource": "builtin", "content": "PANE_CONTENT_SHELL", "terminal": {},
                         "stateSource": "?",
                         "displayStateSource": "?"
                       }
@@ -1080,7 +1080,7 @@
                         "adapter": "*",
                         "name": "once",
                         "displayState": "DISPLAY_STATE_UNKNOWN",
-                        "terminal": {},
+                        "type": "terminal", "typeSource": "builtin", "content": "PANE_CONTENT_SHELL", "terminal": {},
                         "stateSource": "?",
                         "displayStateSource": "?"
                       }

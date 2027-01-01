@@ -544,6 +544,7 @@ mod tests {
                     quiet_before_orphaned: None,
                     kept_after_parent_closed: false,
                     hidden_from: None,
+                    typed: None,
                     delegations: &[],
                     episodes: &crate::episodes::Saved::default(),
                 },

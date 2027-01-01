@@ -14,7 +14,7 @@
 use std::collections::BTreeSet;
 
 use zeno_baseline::{breaks_within, compile, proto_dir, reachable, recorded_version};
-use zeno_daemon_proto::version::{API_OVER_LINK, PROTOCOL};
+use zeno_daemon_proto::version::{OLDEST_LINKED, PROTOCOL};
 
 /// What crosses a link whole: the handshake each way, everything a daemon says after it, and
 /// the requests one daemon sends another: its subscription and pane reads, every pane request
@@ -44,9 +44,8 @@ fn with_envelopes(mut fed: BTreeSet<String>) -> BTreeSet<String> {
 /// Whether `breaks`, found in the feed's messages against the API's baseline, may stand, when
 /// the daemon published with that baseline spoke protocol minor `baseline_minor`.
 fn feed_rule(baseline_minor: u32, breaks: &[String]) -> Result<(), String> {
-    // A daemon from before the feed is shown as too old and read by nobody, so nothing it wrote
-    // is mis-decoded.
-    if breaks.is_empty() || baseline_minor < API_OVER_LINK {
+    // A daemon too old to link to is read by nobody, so nothing it wrote is mis-decoded.
+    if breaks.is_empty() || baseline_minor < OLDEST_LINKED {
         return Ok(());
     }
     Err(format!(
@@ -76,11 +75,11 @@ fn the_feed_between_daemons_reads_everything_the_baseline_fed() {
 }
 
 #[test]
-fn a_break_in_the_feed_stands_only_against_a_daemon_from_before_the_feed() {
+fn a_break_in_the_feed_stands_only_against_a_daemon_too_old_to_link_to() {
     let moved = ["zeno.api.Pane.state (field 4) was Int32 and is now String".to_string()];
-    assert!(feed_rule(API_OVER_LINK - 1, &moved).is_ok());
-    assert!(feed_rule(API_OVER_LINK, &moved).is_err());
-    assert!(feed_rule(API_OVER_LINK + 3, &[]).is_ok());
+    assert!(feed_rule(OLDEST_LINKED - 1, &moved).is_ok());
+    assert!(feed_rule(OLDEST_LINKED, &moved).is_err());
+    assert!(feed_rule(OLDEST_LINKED + 3, &[]).is_ok());
 }
 
 /// The filter finds a break in a message the feed carries, the envelope of a request included.

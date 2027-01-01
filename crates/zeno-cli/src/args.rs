@@ -1329,6 +1329,24 @@ fn with_pane_tip(mut error: clap::Error, argv: &[String]) -> clap::Error {
     error
 }
 
+/// clap's refusal of a word it did not expect. The words after `pane new --type NAME` are the
+/// type's arguments, so clap itself also accepts one where no type is named.
+fn unexpected_word_after_new(word: &str) -> Failure {
+    use clap::error::{ContextKind, ContextValue, ErrorKind};
+    let mut error = clap::Error::new(ErrorKind::UnknownArgument);
+    let mut command = Cli::command();
+    command.build();
+    if let Some(new) =
+        command.find_subcommand_mut("pane").and_then(|pane| pane.find_subcommand_mut("new"))
+    {
+        error = error.with_cmd(new);
+        error.insert(ContextKind::Usage, ContextValue::StyledStr(new.render_usage()));
+    }
+    error.insert(ContextKind::InvalidArg, ContextValue::String(word.to_string()));
+    let argv = ["pane", "new"].map(str::to_string);
+    Failure::Usage(Box::new(with_pane_tip(error, &argv)))
+}
+
 impl Doing {
     /// Moves a pane given bare (`zeno pane close otter`) to where `--pane` puts it, so every
     /// verb reads its pane from one place. clap refuses giving both.
@@ -1502,6 +1520,14 @@ enum Doing {
         /// Create the floating pane minimized
         #[arg(long, requires = "floating", conflicts_with = "focus")]
         minimized: bool,
+
+        /// What type of pane to make, such as one a plugin provides, rather than a shell
+        #[arg(long = "type", value_name = "TYPE")]
+        pane_type: Option<String>,
+
+        /// What the type is made with, by the names it declares
+        #[arg(value_name = "NAME=VALUE")]
+        type_args: Vec<String>,
     },
 
     /// Float a pane over its tab or window, or change a floating pane's state, stacking, or bounds
@@ -3333,7 +3359,14 @@ fn pane(
             scope,
             rect,
             minimized,
+            pane_type,
+            type_args,
         } => {
+            let args_json = match type_args.as_slice() {
+                [] => String::new(),
+                [word, ..] if pane_type.is_none() => return Err(unexpected_word_after_new(word)),
+                given => crate::plugins::values_by_name(given).map_err(Failure::Refused)?,
+            };
             if prompt.as_deref().is_some_and(|prompt| prompt.trim().is_empty()) {
                 return Err(usage_missing(EMPTY_PROMPT));
             }
@@ -3370,6 +3403,8 @@ fn pane(
                         scope: scope.clone(),
                         rect: bounds,
                         minimized: (*minimized).then_some(true),
+                        r#type: pane_type.clone(),
+                        args_json,
                         ..Default::default()
                     }),
                     focus: *focus,
@@ -3417,6 +3452,8 @@ fn pane(
                 new_tab: placement.tab,
                 parent: parent.unwrap_or_default(),
                 prompt: prompt.clone().unwrap_or_default(),
+                r#type: pane_type.clone().unwrap_or_default(),
+                args_json,
                 ..SplitPane::default()
             })));
             match from {

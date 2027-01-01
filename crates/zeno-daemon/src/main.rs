@@ -16,7 +16,9 @@ mod clock;
 mod command_status;
 mod compaction;
 mod control;
+mod copies;
 mod core_actions;
+mod counted;
 mod crash;
 mod daemon_log;
 mod data;
@@ -42,6 +44,9 @@ mod overlays;
 mod own_app;
 mod pane;
 mod pane_ports;
+mod pane_screen;
+mod pane_types;
+mod pane_view;
 mod persist;
 mod plugins;
 mod post_history;
@@ -54,6 +59,7 @@ mod ready_line;
 mod replace;
 mod report;
 mod restart;
+mod rows;
 mod schedules;
 mod screen;
 mod scrollback;
@@ -75,6 +81,7 @@ mod telemetry;
 #[cfg(debug_assertions)]
 mod test_clock;
 mod test_hold;
+mod test_type;
 mod tree;
 mod unread;
 mod verbs;
@@ -483,6 +490,7 @@ fn wait(shared: &Shared, stop: &Receiver<Stop>, persister: &Persister) {
         }
     }
     test_hold::wait(test_hold::STOP);
+    shared.copies.stop("the daemon is stopping, so the copy was ended");
     shared.machine_links.pause();
     shared.plugins.stop(true);
     shared.schedules.stop();

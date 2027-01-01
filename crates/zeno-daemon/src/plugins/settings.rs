@@ -30,6 +30,8 @@ type Tables = BTreeMap<String, JsonMap>;
 pub(crate) struct Pushed {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     max_spawns: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    threads: Option<usize>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     plugins: Tables,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -103,6 +105,12 @@ impl Pushed {
                 table.retain(|key, _| key == "enabled");
             }
         }
+    }
+
+    /// How many plugins run at once, unless that is left to the daemon.
+    pub(crate) fn threads(&self) -> Option<usize> {
+        let allowed = zeno_core::config::PLUGIN_THREADS;
+        self.threads.map(|threads| threads.clamp(*allowed.start(), *allowed.end()))
     }
 
     /// The budgets every plugin runs under: the defaults, with what `[lua]` set in their place.

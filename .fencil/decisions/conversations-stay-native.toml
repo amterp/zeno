@@ -1,0 +1,22 @@
+id = "conversations-stay-native"
+question = "Are conversations drawn through the interface that pane types use?"
+tags = ["panes", "conversation", "ui"]
+paths = ["docs/pane-types.md", "Sources/ZenoMac/Conversation.swift"]
+
+[[revisions]]
+id = "e09zaeh9"
+date = 2026-12-31
+recorded_by = "other"
+level = "owner-nodded"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Not for now. A conversation stays native SwiftUI, and its content is private to Zeno."
+why = '''
+Rebuilding it needs types on web content, which do not exist yet. It is a known exception to the rule
+that built-in panes use the public interface.'''
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-30
+  quote = "[yeah] for now, but indeed I think it's an unfortunate \"zeno only\" native thing which for now we accept violates the principles of Zeno"
+  note = "Asked whether conversations stay native while terminals and canvases become types."

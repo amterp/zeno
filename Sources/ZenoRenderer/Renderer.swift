@@ -978,6 +978,38 @@ public final class Surface {
       decoding: UnsafeRawBufferPointer(start: bytes, count: Int(text.text_len)), as: UTF8.self)
   }
 
+  public var selectedCells: ClosedRange<Int>? {
+    guard ghostty_surface_has_selection(surface) else { return nil }
+    var text = ghostty_text_s()
+    guard ghostty_surface_read_selection(surface, &text) else { return nil }
+    defer { ghostty_surface_free_text(surface, &text) }
+    // Negative when the selection is scrolled out of view.
+    guard text.tl_px_x >= 0, text.tl_px_y >= 0 else { return nil }
+    let first = Int(text.offset_start)
+    return first...(first + Int(text.offset_len))
+  }
+
+  public func text(ofCells cells: ClosedRange<Int>, asBlock: Bool) -> String? {
+    guard let columns = copyGridInfo().map({ Int($0.cols) }), columns > 0 else { return nil }
+    let point = { (cell: Int) in
+      ghostty_point_s(
+        tag: GHOSTTY_POINT_VIEWPORT, coord: GHOSTTY_POINT_COORD_EXACT,
+        x: UInt32(cell % columns), y: UInt32(cell / columns))
+    }
+    var text = ghostty_text_s()
+    guard
+      ghostty_surface_read_text(
+        surface,
+        ghostty_selection_s(
+          top_left: point(cells.lowerBound), bottom_right: point(cells.upperBound),
+          rectangle: asBlock), &text)
+    else { return nil }
+    defer { ghostty_surface_free_text(surface, &text) }
+    guard let bytes = text.text, text.text_len > 0 else { return "" }
+    return String(
+      decoding: UnsafeRawBufferPointer(start: bytes, count: Int(text.text_len)), as: UTF8.self)
+  }
+
   public func copyGridInfo() -> CopyGridInfo? {
     var info = ghostty_copy_grid_info_s()
     guard ghostty_surface_copy_grid_info(surface, &info) else { return nil }

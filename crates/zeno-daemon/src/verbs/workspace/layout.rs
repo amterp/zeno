@@ -234,7 +234,11 @@ pub(super) fn read_part(
     Ok(Copy { owner, tab: record, part })
 }
 
-fn every_part(shared: &Shared, state: &WorkspaceState, tab: &str) -> Result<Vec<Copy>, Ending> {
+pub(super) fn every_part(
+    shared: &Shared,
+    state: &WorkspaceState,
+    tab: &str,
+) -> Result<Vec<Copy>, Ending> {
     // A hide takes the tab out of its window while its processes and their trees stay live.
     let latest = if state.tab(&TabId::new(tab)).is_some() {
         tab_parts(shared, state, tab)?
@@ -246,7 +250,7 @@ fn every_part(shared: &Shared, state: &WorkspaceState, tab: &str) -> Result<Vec<
         owners.extend(
             shared
                 .peers
-                .speaking(proto::version::WORKSPACE_VERBS)
+                .speaking(proto::version::OLDEST_LINKED)
                 .into_iter()
                 .filter(|link| link.tab_metadata(tab).is_some())
                 .map(|link| Owner { id: DaemonId::new(&link.peer.name), link: Some(link) }),
@@ -379,28 +383,8 @@ fn close(shared: &Shared, state: &WorkspaceState, tab: &str) -> Result<Ending, E
     Ok(Ending::done())
 }
 
-/// Every machine's part of `tab`, once each of those machines is found able to hide its own.
-pub(super) fn hideable(
-    shared: &Shared,
-    state: &WorkspaceState,
-    tab: &str,
-) -> Result<Vec<Copy>, Ending> {
-    let copies = every_part(shared, state, tab)?;
-    let too_old = copies.iter().find(|copy| {
-        let link = copy.owner.link.as_ref();
-        link.is_some_and(|link| link.speaks.minor < proto::version::TAB_PART_HIDES)
-    });
-    match too_old {
-        Some(copy) => Err(refused(
-            Reason::PeerTooOld,
-            format!("{} is too old to hide its part of tab {tab}", copy.owner.id),
-        )),
-        None => Ok(copies),
-    }
-}
-
 fn hide(shared: &Shared, state: &WorkspaceState, tab: &str) -> Result<Ending, Ending> {
-    let copies = hideable(shared, state, tab)?;
+    let copies = every_part(shared, state, tab)?;
     let parts = write_parts(shared, &copies, |_| {
         Some(tab_request::Request::SetHidden(tab_request::SetHidden {
             tab: tab.to_string(),

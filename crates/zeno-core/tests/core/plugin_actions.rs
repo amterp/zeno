@@ -23,9 +23,14 @@ fn pane_filter_conformance() {
             "id": "p1", "agent": of["harness"], "cwd": of["directory"], "parent": of["parent"],
             "quiet": of["quiet"], "tags": of["tags"],
         });
-        if of["kind"] == "canvas" {
-            described["canvas"] = json!({ "revision": 1, "kind": "markdown", "title": "" });
+        match of["content"].as_str() {
+            Some("web") => {
+                described["canvas"] = json!({ "revision": 1, "kind": "markdown", "title": "" });
+            }
+            Some("rows") => described["rows"] = json!({}),
+            _ => {}
         }
+        described["type"] = of["type"].clone();
         let mut pane = read_pane(&described);
         for key in of["decorations"].as_array().into_iter().flatten() {
             pane.decorations.push(PaneDecoration {

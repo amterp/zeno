@@ -133,12 +133,22 @@ impl Api {
         }
     }
 
-    pub(crate) fn plugin_pane_records(&self, pane: &str, state: RecordPane, at_ms: u64) {
-        self.update_plugin_panes(at_ms, |id| (id == pane).then_some(state));
+    pub(crate) fn plugin_pane_records(
+        &self,
+        plugin: &PluginId,
+        pane: &str,
+        state: RecordPane,
+        at_ms: u64,
+    ) {
+        let mut book = poison::lock(&self.publications, "daemon.api.plugins");
+        let Some(published) = book.plugins.get_mut(plugin) else { return };
+        let released_bytes =
+            self.update_panes(published, at_ms, |id| (id == pane).then_some(state));
+        book.size_bytes -= released_bytes;
     }
 
     pub(crate) fn reconcile_plugin_records(&self, world: &World, at_ms: u64) {
-        self.update_plugin_panes(at_ms, |pane| {
+        let state = |pane: &str| {
             Some(if world.panes.iter().any(|open| open.record.pane == pane && open.owned) {
                 RecordPane::Open
             } else if world.closed.iter().any(|closed| closed.record.pane == pane) {
@@ -146,35 +156,46 @@ impl Api {
             } else {
                 RecordPane::Forgotten
             })
-        });
+        };
+        let mut book = poison::lock(&self.publications, "daemon.api.plugins");
+        let released_bytes: usize = book
+            .plugins
+            .values_mut()
+            .map(|published| self.update_panes(published, at_ms, state))
+            .sum();
+        book.size_bytes -= released_bytes;
     }
 
-    fn update_plugin_panes(&self, at_ms: u64, state: impl Fn(&str) -> Option<RecordPane>) {
-        let mut book = poison::lock(&self.publications, "daemon.api.plugins");
+    /// Shows, hides or drops a plugin's records by what became of their panes. Answers how many
+    /// bytes were dropped.
+    fn update_panes(
+        &self,
+        published: &mut Published,
+        at_ms: u64,
+        state: impl Fn(&str) -> Option<RecordPane>,
+    ) -> usize {
         let mut released_bytes = 0;
-        for published in book.plugins.values_mut() {
-            published.records.retain(|key, held| {
-                let Some(state) = key.pane.as_deref().and_then(&state) else { return true };
-                let visible = state == RecordPane::Open;
-                if held.visible != visible {
-                    self.publish(api::Topic::Plugins, None, || {
-                        if visible {
-                            api::event::Event::PluginRecordSet(held.record.clone())
-                        } else {
-                            held.removed(at_ms)
-                        }
-                    });
-                    held.visible = visible;
-                }
-                let keep = visible || (held.record.durable && state == RecordPane::Closed);
-                if !keep {
-                    released_bytes += held.size_bytes;
-                    published.size_bytes -= held.size_bytes;
-                }
-                keep
-            });
-        }
-        book.size_bytes -= released_bytes;
+        published.records.retain(|key, held| {
+            let Some(state) = key.pane.as_deref().and_then(&state) else { return true };
+            let visible = state == RecordPane::Open;
+            if held.visible != visible {
+                self.publish(api::Topic::Plugins, None, || {
+                    if visible {
+                        api::event::Event::PluginRecordSet(held.record.clone())
+                    } else {
+                        held.removed(at_ms)
+                    }
+                });
+                held.visible = visible;
+            }
+            let keep = visible || (held.record.durable && state == RecordPane::Closed);
+            if !keep {
+                released_bytes += held.size_bytes;
+            }
+            keep
+        });
+        published.size_bytes -= released_bytes;
+        released_bytes
     }
 }
 
@@ -392,7 +413,8 @@ fn when(when: zeno_daemon_proto::PluginActionWhen) -> api::PluginActionWhen {
         values: list.values,
     };
     api::PluginActionWhen {
-        kind: when.kind,
+        r#type: when.r#type.map(strings),
+        content: when.content,
         harness: when.harness.map(strings),
         state: when.state.map(strings),
         floating: when.floating,

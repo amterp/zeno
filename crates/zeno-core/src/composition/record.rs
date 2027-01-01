@@ -241,6 +241,62 @@ enum TabPlacement {
     After(TabId),
 }
 
+/// The tabs a machine stopped describing its part of while it may yet bring that back
+/// ([`Mirror::is_complete`]), and where each goes if it has left the window by then. Another
+/// machine's part can keep such a tab in the window meanwhile.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct MissingTabs {
+    /// The machines that may bring back a part of each tab. None is empty.
+    machines: BTreeMap<TabId, BTreeSet<DaemonId>>,
+    /// The window's tabs in order, the missing ones among them.
+    order: Vec<TabId>,
+}
+
+impl MissingTabs {
+    /// Takes `listed` as the order of the tabs in the window, keeping each missing tab beside the
+    /// one it was beside.
+    fn follow(&mut self, listed: Vec<TabId>) {
+        if self.machines.is_empty() {
+            self.order.clear();
+            return;
+        }
+        let mut order = listed;
+        for tab in self.order.iter().filter(|tab| self.machines.contains_key(tab)) {
+            if !order.contains(tab) {
+                order.insert(self.place(tab, &order), tab.clone());
+            }
+        }
+        self.order = order;
+    }
+
+    /// Where `tab` goes among `listed`: after the nearest tab before it that is there, or else
+    /// before the nearest one after it, or else at the end.
+    fn place(&self, tab: &TabId, listed: &[TabId]) -> usize {
+        let place = |tab: &TabId| listed.iter().position(|held| held == tab);
+        let Some(at) = self.order.iter().position(|held| held == tab) else {
+            return listed.len();
+        };
+        let before = self.order[..at].iter().rev().find_map(place).map(|before| before + 1);
+        before.or_else(|| self.order[at..].iter().find_map(place)).unwrap_or(listed.len())
+    }
+
+    fn forget_machine(&mut self, machine: &DaemonId) {
+        self.machines.retain(|_, missing_from| {
+            missing_from.remove(machine);
+            !missing_from.is_empty()
+        });
+    }
+
+    fn brought_back(&mut self, tab: &TabId, machine: &DaemonId) {
+        if let Some(missing_from) = self.machines.get_mut(tab) {
+            missing_from.remove(machine);
+            if missing_from.is_empty() {
+                self.machines.remove(tab);
+            }
+        }
+    }
+}
+
 /// Which daemons are attached, which tabs this window holds, and which of them is on screen.
 ///
 /// **A window holds an ordered list of Zeno tabs and shows one of them** (MIP-2, Fencil:
@@ -266,6 +322,7 @@ pub struct Composition {
     /// may yet bring it back ([`Mirror::is_complete`]). It is shown again if it does, unless
     /// something else has been put on screen since.
     awaited: Option<(DaemonId, TabId)>,
+    missing: MissingTabs,
     /// The tabs this window holds, whether or not a daemon has described them yet.
     ///
     /// **A window lists only its own tabs** (kan a_2Mhi0EZlv). Every window follows the same
@@ -320,11 +377,12 @@ impl Composition {
             tab.regions.retain(|region| &region.daemon != id);
             tab.settle_focus();
         }
-        self.tabs.retain(|tab| !tab.regions.is_empty());
+        self.drop_empty_tabs();
         self.settle_showing(was_at);
         if self.awaited.as_ref().is_some_and(|(machine, _)| machine == id) {
             self.awaited = None;
         }
+        self.missing.forget_machine(id);
     }
 
     /// Keeps `daemon`'s part of `tab` out of the tab from now on, for as long as the daemon holds
@@ -388,11 +446,12 @@ impl Composition {
             pane: None,
             weight: 1.0,
         };
+        let at = self.opening_at(&tab, daemon);
+        self.missing.brought_back(&tab, daemon);
         if let Some(held) = self.tabs.iter_mut().find(|held| held.id == tab) {
             held.regions.push(region);
             held.settle_focus();
         } else {
-            let at = self.opening_at(&tab);
             self.placed.remove(&tab);
             self.tabs.insert(
                 at,
@@ -407,12 +466,12 @@ impl Composition {
         Some(id)
     }
 
-    /// Where a tab opening now goes in the list: before or after the tab it was held beside, or
-    /// on the end.
+    /// Where a tab opening now for `daemon` goes in the list: before or after the tab it was held
+    /// beside, where it was before that machine went away, or on the end.
     ///
     /// A tab held beside one that is itself still waiting to open goes where that one will, so
     /// several tabs held in sequence keep that order whichever of them opens first.
-    fn opening_at(&self, tab: &TabId) -> usize {
+    fn opening_at(&self, tab: &TabId, daemon: &DaemonId) -> usize {
         let mut next = self.placed.get(tab);
         // Bounded by the hints there are, so that cyclic hints terminate.
         for _ in 0..=self.placed.len() {
@@ -426,7 +485,20 @@ impl Composition {
             }
             next = self.placed.get(anchor);
         }
+        let is_back = self.missing.machines.get(tab).is_some_and(|from| from.contains(daemon));
+        if is_back && !self.placed.contains_key(tab) {
+            return self.missing.place(tab, &self.listed());
+        }
         self.tabs.len()
+    }
+
+    fn listed(&self) -> Vec<TabId> {
+        self.tabs.iter().map(|tab| tab.id.clone()).collect()
+    }
+
+    fn drop_empty_tabs(&mut self) {
+        self.missing.follow(self.listed());
+        self.tabs.retain(|tab| !tab.regions.is_empty());
     }
 
     /// Closes one machine's half of a tab, and the tab when that was the whole of it.
@@ -436,7 +508,7 @@ impl Composition {
             tab.regions.retain(|region| region.id != id);
             tab.settle_focus();
         }
-        self.tabs.retain(|tab| !tab.regions.is_empty());
+        self.drop_empty_tabs();
         self.settle_showing(was_at);
     }
 
@@ -547,6 +619,7 @@ impl Composition {
             self.tabs.len()
         };
         self.tabs.insert(to, moved);
+        self.missing.follow(self.listed());
         from != to
     }
 
@@ -561,6 +634,7 @@ impl Composition {
         if self.awaited.as_ref().is_some_and(|(_, awaited)| awaited == tab) {
             self.awaited = None;
         }
+        self.missing.machines.remove(tab);
         let was_at = self.showing_at();
         self.tabs.retain(|held| &held.id != tab);
         self.settle_showing(was_at);
@@ -693,6 +767,7 @@ impl Composition {
             };
             tab.regions.sort_by_key(|region| super::saved::side_of(wanted, &region.daemon));
         }
+        self.missing.follow(self.listed());
     }
 
     /// Takes the order and widths `saved` has for the tabs and regions this holds.
@@ -857,7 +932,11 @@ impl Composition {
 
         for tab in &mut self.tabs {
             let held = mirror.tab(&tab.id).is_some_and(|held| !held.hidden);
+            let parts = tab.regions.len();
             tab.regions.retain(|region| &region.daemon != daemon || held);
+            if tab.regions.len() < parts && !mirror.is_complete() {
+                self.missing.machines.entry(tab.id.clone()).or_default().insert(daemon.clone());
+            }
             for region in tab.regions.iter_mut().filter(|region| &region.daemon == daemon) {
                 // The pane list decides whether the keyboard's pane is still there, and the
                 // tree never does. They are published separately, so a tab mid-split briefly
@@ -884,7 +963,10 @@ impl Composition {
             tab.settle_focus();
         }
         let was_showing = self.showing().cloned();
-        self.tabs.retain(|tab| !tab.regions.is_empty());
+        if mirror.is_complete() {
+            self.missing.forget_machine(daemon);
+        }
+        self.drop_empty_tabs();
         self.settle_showing(was_at);
         self.settle_awaited(daemon, mirror, was_showing);
     }
@@ -978,8 +1060,7 @@ mod tests {
         composition
     }
 
-    /// A daemon still bringing its tabs back, holding these so far.
-    fn restoring(names: &[&str]) -> Mirror {
+    fn snapshot(names: &[&str]) -> Snapshot {
         let tab = |name: &&str| Tab {
             id: TabId::new(*name),
             label: None,
@@ -993,12 +1074,13 @@ mod tests {
             layout_generation: 0,
             local_float_revision: 0,
         };
+        Snapshot { tabs: names.iter().map(tab).collect(), ..Snapshot::default() }
+    }
+
+    /// A daemon still bringing its tabs back, holding these so far.
+    fn restoring(names: &[&str]) -> Mirror {
         let mut mirror = Mirror::default();
-        mirror.bootstrap(Snapshot {
-            tabs: names.iter().map(tab).collect(),
-            restoring: true,
-            ..Snapshot::default()
-        });
+        mirror.bootstrap(Snapshot { restoring: true, ..snapshot(names) });
         mirror
     }
 
@@ -1067,6 +1149,137 @@ mod tests {
         composition.reconcile(&local, &restoring(&["t1"]));
         composition.reconcile(&local, &restoring(&["t1", "t2"]));
         assert_eq!(composition.showing().map(TabId::as_str), Some("t2"));
+    }
+
+    fn holding(names: &[&str]) -> Composition {
+        let mut composition = with_tabs(names);
+        for name in names {
+            composition.hold(TabId::new(*name));
+        }
+        composition
+    }
+
+    /// A daemon holding these, with nothing more to bring back.
+    fn complete(names: &[&str]) -> Mirror {
+        let mut mirror = Mirror::default();
+        mirror.bootstrap(snapshot(names));
+        mirror
+    }
+
+    #[test]
+    fn tabs_go_back_to_their_places_as_the_daemon_brings_them_back() {
+        let local = DaemonId::new("local");
+        let mut composition = holding(&["t3", "t1", "t4", "t2"]);
+        // A daemon that stops takes its tabs away one at a time.
+        for left in [&["t2", "t3", "t4"][..], &["t3", "t4"], &["t4"], &[]] {
+            composition.reconcile(&local, &restoring(left));
+        }
+        for back in [&["t1"][..], &["t1", "t2"], &["t1", "t2", "t3"]] {
+            composition.reconcile(&local, &restoring(back));
+        }
+        assert_eq!(tab_ids(&composition), ["t3", "t1", "t2"]);
+        composition.reconcile(&local, &complete(&["t1", "t2", "t3", "t4"]));
+        assert_eq!(tab_ids(&composition), ["t3", "t1", "t4", "t2"]);
+    }
+
+    #[test]
+    fn two_machines_away_at_once_each_bring_their_tabs_back_to_their_places() {
+        let (local, remote) = (DaemonId::new("local"), DaemonId::new("devenv"));
+        let mut composition = holding(&["t1", "t3"]);
+        composition.attach_daemon(Daemon {
+            id: remote.clone(),
+            endpoint: Endpoint::Local { socket_path: None },
+        });
+        for (tab, after) in [("t2", "t1"), ("t4", "t3")] {
+            composition.hold_after(TabId::new(tab), TabId::new(after));
+            composition.open_region(&remote, TabId::new(tab));
+        }
+        assert_eq!(tab_ids(&composition), ["t1", "t2", "t3", "t4"]);
+
+        composition.reconcile(&local, &restoring(&[]));
+        composition.reconcile(&remote, &restoring(&[]));
+        composition.reconcile(&local, &complete(&["t1", "t3"]));
+        composition.reconcile(&remote, &complete(&["t2", "t4"]));
+        assert_eq!(tab_ids(&composition), ["t1", "t2", "t3", "t4"]);
+    }
+
+    /// A window holding `names` from a laptop, with a devenv attached that holds a part of
+    /// `shared` too.
+    fn sharing(names: &[&str], shared: &str) -> (Composition, DaemonId, DaemonId) {
+        let (local, remote) = (DaemonId::new("local"), DaemonId::new("devenv"));
+        let mut composition = holding(names);
+        composition.attach_daemon(Daemon {
+            id: remote.clone(),
+            endpoint: Endpoint::Local { socket_path: None },
+        });
+        composition.open_region(&remote, TabId::new(shared));
+        (composition, local, remote)
+    }
+
+    #[test]
+    fn a_shared_tab_whose_other_half_closes_while_a_machine_is_away_returns_to_its_place() {
+        let (mut composition, local, remote) = sharing(&["t1", "t2", "t3"], "t2");
+        composition.reconcile(&remote, &restoring(&[]));
+        assert_eq!(tab_ids(&composition), ["t1", "t2", "t3"], "the laptop still holds its half");
+        composition.reconcile(&local, &complete(&["t1", "t3"]));
+        assert_eq!(tab_ids(&composition), ["t1", "t3"]);
+        composition.reconcile(&remote, &complete(&["t2"]));
+        assert_eq!(tab_ids(&composition), ["t1", "t2", "t3"]);
+    }
+
+    #[test]
+    fn a_shared_tab_one_machine_ends_without_returns_to_its_place_from_the_other() {
+        let (mut composition, local, remote) = sharing(&["t1", "t2", "t3"], "t2");
+        composition.reconcile(&remote, &restoring(&[]));
+        composition.reconcile(&local, &restoring(&["t1", "t3"]));
+        composition.reconcile(&local, &complete(&["t1", "t3"]));
+        composition.reconcile(&remote, &complete(&["t2"]));
+        assert_eq!(tab_ids(&composition), ["t1", "t2", "t3"]);
+    }
+
+    #[test]
+    fn a_shared_tab_hidden_and_shown_while_a_machine_is_away_opens_on_the_end() {
+        let (mut composition, local, remote) = sharing(&["t1", "t2", "t3"], "t2");
+        composition.reconcile(&remote, &restoring(&[]));
+        composition.reconcile(&local, &complete(&["t1", "t3"]));
+        composition.reconcile(&local, &complete(&["t1", "t2", "t3"]));
+        assert_eq!(tab_ids(&composition), ["t1", "t3", "t2"]);
+        composition.reconcile(&remote, &complete(&["t2"]));
+        assert_eq!(tab_ids(&composition), ["t1", "t3", "t2"]);
+    }
+
+    #[test]
+    fn a_tab_away_follows_the_tab_before_it_when_that_is_moved_and_then_closed() {
+        let (local, remote) = (DaemonId::new("local"), DaemonId::new("devenv"));
+        let mut composition = holding(&["t1", "t3", "t4", "t5"]);
+        composition.attach_daemon(Daemon {
+            id: remote.clone(),
+            endpoint: Endpoint::Local { socket_path: None },
+        });
+        composition.hold_after(TabId::new("t2"), TabId::new("t1"));
+        composition.open_region(&remote, TabId::new("t2"));
+        assert_eq!(tab_ids(&composition), ["t1", "t2", "t3", "t4", "t5"]);
+
+        composition.reconcile(&remote, &restoring(&[]));
+        composition.reorder_tab(&TabId::new("t1"), None, Some(&TabId::new("t4")));
+        composition.reconcile(&local, &complete(&["t3", "t4", "t5"]));
+        composition.reconcile(&remote, &complete(&["t2"]));
+        assert_eq!(tab_ids(&composition), ["t3", "t4", "t2", "t5"]);
+    }
+
+    #[test]
+    fn a_tab_that_closed_or_left_the_window_opens_on_the_end_when_it_returns() {
+        let local = DaemonId::new("local");
+        let mut composition = holding(&["t1", "t2", "t3"]);
+        composition.reconcile(&local, &complete(&["t2", "t3"]));
+        composition.reconcile(&local, &complete(&["t1", "t2", "t3"]));
+        assert_eq!(tab_ids(&composition), ["t2", "t3", "t1"]);
+
+        composition.reconcile(&local, &restoring(&["t1", "t3"]));
+        composition.let_go(&TabId::new("t2"));
+        composition.hold(TabId::new("t2"));
+        composition.reconcile(&local, &complete(&["t1", "t2", "t3"]));
+        assert_eq!(tab_ids(&composition), ["t3", "t1", "t2"]);
     }
 
     #[test]

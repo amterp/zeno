@@ -938,19 +938,34 @@ struct ConversationTests {
     return view.subviews.lazy.compactMap(scroller).first
   }
 
-  /// Scrolls as a mouse does, `pt` toward the start or, below zero, the end. SwiftUI does not take
-  /// moving the clip view for somebody scrolling, and goes back to where it last scrolled itself.
-  private func turnWheel(over scrolled: NSScrollView, by pt: Int32) async throws {
-    let stepPt: Int32 = 100
-    for _ in 0..<(abs(pt) / stepPt) {
-      let turn = try #require(
-        CGEvent(
-          scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: pt.signum() * stepPt,
-          wheel2: 0, wheel3: 0))
-      scrolled.scrollWheel(with: try #require(NSEvent(cgEvent: turn)))
+  /// Where a thread's scroll view is, beside what the thread says of it.
+  private func standing(_ scrolled: NSScrollView, _ thread: ConversationThread) -> String {
+    let clip = scrolled.contentView.bounds
+    let documentPt = scrolled.documentView?.frame.height ?? 0
+    return "shows \(clip.minY) to \(clip.maxY) pt of \(documentPt) pt, atEnd \(thread.atEnd)"
+  }
+
+  /// Scrolls as somebody's hand does, `pt` toward the start or, below zero, the end. SwiftUI takes a
+  /// clip view that moves for somebody scrolling only between AppKit's live scroll notifications,
+  /// and otherwise goes back to where it last scrolled itself. Sent a wheel event instead, the
+  /// conversation did not scroll while the display was asleep.
+  private func scrollByHand(_ scrolled: NSScrollView, by pt: CGFloat) async throws {
+    let stepPt: CGFloat = 100
+    let clip = scrolled.contentView
+    func tell(_ name: Notification.Name) {
+      NotificationCenter.default.post(name: name, object: scrolled)
+    }
+    tell(NSScrollView.willStartLiveScrollNotification)
+    for _ in 0..<Int(abs(pt) / stepPt) {
+      var moved = clip.bounds
+      moved.origin.y -= pt < 0 ? -stepPt : stepPt
+      clip.scroll(to: clip.constrainBoundsRect(moved).origin)
+      scrolled.reflectScrolledClipView(clip)
+      tell(NSScrollView.didLiveScrollNotification)
       scrolled.layoutSubtreeIfNeeded()
       try await Task.sleep(for: .milliseconds(5))
     }
+    tell(NSScrollView.didEndLiveScrollNotification)
   }
 
   @Test(
@@ -977,13 +992,15 @@ struct ConversationTests {
     }
 
     let scrolled = try #require(scroller(in: pane))
-    try await turnWheel(over: scrolled, by: 900)
+    try await scrollByHand(scrolled, by: 900)
     await until("the thread to notice it is not at its end") {
       pane.layoutSubtreeIfNeeded()
       return !thread.atEnd
     }
-    try await turnWheel(over: scrolled, by: -5000)
-    await until("the thread to notice it is at its end again") {
+    try await scrollByHand(scrolled, by: -5000)
+    await until(
+      "the thread to notice it is at its end again", state: standing(scrolled, thread)
+    ) {
       pane.layoutSubtreeIfNeeded()
       return thread.atEnd
     }
@@ -1025,7 +1042,7 @@ struct ConversationTests {
       pane.layoutSubtreeIfNeeded()
       return thread.atEnd
     }
-    try await turnWheel(over: #require(scroller(in: pane)), by: 900)
+    try await scrollByHand(#require(scroller(in: pane)), by: 900)
     await until("the thread to notice it is not at its end") {
       pane.layoutSubtreeIfNeeded()
       return !thread.atEnd

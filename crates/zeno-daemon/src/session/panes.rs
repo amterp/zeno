@@ -14,7 +14,9 @@ use zeno_core::color::parse_color;
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
 use zeno_core::names::{Mint, Minter};
+use zeno_core::pane_type::Content;
 use zeno_core::telemetry::event::PaneEvent;
+use zeno_daemon_client::environment::{BROWSER, WINDOW_SOCKET};
 use zeno_daemon_proto::{self as proto, compaction as thresholds};
 use zeno_verbs::Expect;
 
@@ -23,7 +25,10 @@ use crate::clock;
 use crate::control::Outbox;
 use crate::messages::LOOK_AGAIN;
 use crate::pane::{CloseAfterTurn, Pane, PaneBody, Process, Turns, Watching};
+use crate::pane_screen::PaneScreen;
+use crate::pane_view::{View, ViewOf};
 use crate::persist;
+use crate::plugins::PluginClock;
 use crate::program_resume;
 use crate::pty::{self, Grid, Launch};
 use crate::ready_line;
@@ -65,6 +70,9 @@ pub(super) struct ClosingBy {
     linked_author: Option<String>,
 }
 
+/// The variables a window gives every pane it makes, whatever the pane runs.
+const SET_BY_A_WINDOW: [&str; 2] = [WINDOW_SOCKET, BROWSER];
+
 /// A create that has been checked, with its names reserved, and whose process has yet to start.
 #[derive(Debug)]
 pub(crate) struct Starting {
@@ -91,6 +99,29 @@ pub(crate) struct Starting {
     pub(super) reopening: Option<Box<Reopening>>,
     /// A first prompt for the agent `command` starts, held once the pane is open.
     pub(super) prompt: Option<String>,
+    /// Its type, when that is not one Zeno ships.
+    pub(super) typed: Option<persist::PaneType>,
+    /// A shell to start, or rows, for which only its type is started.
+    pub(super) content: Content,
+}
+
+/// A pane that runs no program, to open as its record says.
+pub(crate) struct Programless {
+    pub(crate) record: proto::Pane,
+    /// Its type, when that is not one Zeno ships.
+    pub(crate) typed: Option<persist::PaneType>,
+    /// The size of one drawn on the terminal grid.
+    pub(crate) grid: Option<Grid>,
+    pub(crate) hidden_from: Option<persist::ClosedTab>,
+}
+
+impl Programless {
+    /// A pane that holds what `kind` says, with the type Zeno ships for that.
+    pub(super) fn made(record: proto::Pane, kind: proto::pane::Kind) -> Programless {
+        let mut record = proto::Pane { kind: Some(kind), ..record };
+        record.fill_type();
+        Programless { record, typed: None, grid: None, hidden_from: None }
+    }
 }
 
 #[derive(Debug)]
@@ -119,14 +150,17 @@ impl Starting {
     /// directory a moment after it starts, with nobody moving it. Resolving it touches the
     /// filesystem, so it happens here, outside the lock, and only after the process has already
     /// changed into it.
-    pub(crate) fn start(&mut self) -> Started {
-        let started = self.start_somewhere();
-        if started.is_ok()
-            && let Ok(resolved) = std::fs::canonicalize(&self.cwd)
-        {
+    ///
+    /// None for a pane that runs no program.
+    pub(crate) fn start(&mut self) -> std::io::Result<Option<pty::Started>> {
+        if self.content == Content::Rows {
+            return Ok(None);
+        }
+        let started = self.start_somewhere()?;
+        if let Ok(resolved) = std::fs::canonicalize(&self.cwd) {
             self.cwd = resolved;
         }
-        started
+        Ok(Some(started))
     }
 
     fn start_somewhere(&mut self) -> Started {
@@ -385,12 +419,12 @@ impl Session {
     /// A hidden pane may keep its initial grid for its entire life. Give it at least the
     /// fallback size, while keeping the extra rows or columns its parent or last resize offers.
     fn grid_with_no_neighbour(&self, parent: Option<&str>) -> Grid {
-        let terminals = || self.panes.iter().filter_map(|pane| pane.body.terminal());
+        let screens = || self.panes.iter().filter_map(|pane| pane.body.screen());
         let mut grid = parent
             .and_then(|parent| self.pane_index(parent))
-            .and_then(|index| self.panes[index].body.terminal())
-            .or_else(|| terminals().max_by_key(|terminal| terminal.io.resized()))
-            .map_or(Grid::FALLBACK, |terminal| terminal.io.grid());
+            .and_then(|index| self.panes[index].body.screen())
+            .or_else(|| screens().max_by_key(|screen| screen.resized()))
+            .map_or(Grid::FALLBACK, |screen| screen.grid());
         if grid.cols < Grid::FALLBACK.cols {
             grid.cols = Grid::FALLBACK.cols;
             grid.width_px = 0;
@@ -402,8 +436,62 @@ impl Session {
         grid
     }
 
+    /// The type a create names, with its arguments read, and whether it holds rows. None for a type
+    /// Zeno ships.
+    fn made_type(
+        &self,
+        create: &pane_request::Create,
+    ) -> Result<(Option<persist::PaneType>, Content), Reply> {
+        let nothing_made = |why: String| Reply::refused(format!("{why}; nothing was made"));
+        let name = create.r#type.as_deref().unwrap_or("terminal");
+        let Some(known) = self.types.find(name) else {
+            return Err(nothing_made(format!(
+                "there is no pane type {name:?}: this daemon has {}",
+                self.types.names().join(", ")
+            )));
+        };
+        let given = match create.args_json.as_str() {
+            "" => serde_json::Map::new(),
+            json => serde_json::from_str(json).map_err(|error| {
+                nothing_made(format!("the type's arguments are not a JSON object: {error}"))
+            })?,
+        };
+        let args = known.read_args(&given, &PluginClock::new()).map_err(nothing_made)?;
+        if !matches!(known.declaration.content, Content::Shell | Content::Rows) {
+            return Err(nothing_made(format!(
+                "a {name} is not made from its type: `zeno canvas open` opens one with what it \
+                 shows"
+            )));
+        }
+        let identity = known.identity.clone();
+        let typed = (!identity.record().is_builtin()).then(|| persist::PaneType {
+            identity,
+            args,
+            fields: serde_json::Map::new(),
+            focus: None,
+        });
+        Ok((typed, known.declaration.content))
+    }
+
     fn prepare(&mut self, create: pane_request::Create) -> Result<Starting, Reply> {
         self.check_new_pane(&create.pane)?;
+        let (typed, content) = self.made_type(&create)?;
+        if content == Content::Rows
+            && let Some(what) = [
+                ("directory", create.directory.is_some() && !create.directory_inherited),
+                ("command", create.command.is_some()),
+                ("first prompt", create.prompt.is_some()),
+                ("parent", create.parent.is_some()),
+                ("environment", create.env.keys().any(|name| !SET_BY_A_WINDOW.contains(&&**name))),
+            ]
+            .into_iter()
+            .find_map(|(what, given)| given.then_some(what))
+        {
+            let name = create.r#type.as_deref().unwrap_or_default();
+            return Err(Reply::refused(format!(
+                "a {name} pane runs no program, so it takes no {what}; nothing was made"
+            )));
+        }
         if create.command.as_deref() == Some("") {
             return Err(Reply::refused("the command is empty; leave it out to start a shell"));
         }
@@ -441,9 +529,9 @@ impl Session {
         };
         let grid = match create.grid.map(grid) {
             Some(grid) => grid.map_err(Reply::refused)?,
-            None => neighbour.and_then(|pane| pane.body.terminal()).map_or_else(
+            None => neighbour.and_then(|pane| pane.body.screen()).map_or_else(
                 || self.grid_with_no_neighbour(parent.as_deref()),
-                |terminal| terminal.io.grid(),
+                |screen| screen.grid(),
             ),
         };
         let (cwd, named) = match create.directory.filter(|cwd| !cwd.is_empty()) {
@@ -453,7 +541,8 @@ impl Session {
             }
         };
 
-        let callsign = self.draw_callsign(given, Some(&cwd), &create.callsigns_elsewhere);
+        let near = (content != Content::Rows).then_some(cwd.as_path());
+        let callsign = self.draw_callsign(given, near, &create.callsigns_elsewhere);
         let name = given.unwrap_or(&callsign);
         let which = spawn::Which { pane: &create.pane, name, callsign: &callsign };
         let shell = self.settings.shell.clone().unwrap_or_default();
@@ -483,6 +572,8 @@ impl Session {
             shell_fallback,
             reopening: None,
             prompt: create.prompt,
+            typed,
+            content,
         })
     }
 
@@ -524,7 +615,7 @@ impl Session {
         starting: StartingCanvas,
         stored: Result<(), CanvasFailure>,
     ) -> canvas::Answer {
-        let StartingCanvas { mut record, target, opened_by, document } = starting;
+        let StartingCanvas { record, target, opened_by, document } = starting;
         let name = record.pane.clone();
         self.release_pane(&name, &target);
         if let Err(refused) = stored {
@@ -535,9 +626,10 @@ impl Session {
             self.state_changed();
             return Err(CanvasFailure::request(refused));
         }
-        record.kind = Some(proto::pane::Kind::Canvas(document.metadata(opened_by)));
         let created = proto::Created { callsign: record.callsign.clone().unwrap_or_default() };
-        self.open_document(record, None);
+        let kind = proto::pane::Kind::Canvas(document.metadata(opened_by));
+        self.open_programless(Programless::made(record, kind))
+            .map_err(|why| CanvasFailure::unavailable(&why))?;
         self.place(&name, target);
         self.record_pane(&name, PaneEvent::Created);
         Ok(Reply { detail: Some(Box::new(Detail::Created(created))), ..Reply::done() })
@@ -570,10 +662,12 @@ impl Session {
             pane: pane.clone(),
             title: conversation.group.clone(),
             callsign: Some(callsign.clone()),
-            kind: Some(proto::pane::Kind::Conversation(conversation)),
             ..proto::Pane::default()
         };
-        self.open_document(record, None);
+        let kind = proto::pane::Kind::Conversation(conversation);
+        if let Err(why) = self.open_programless(Programless::made(record, kind)) {
+            return Reply::refused(why);
+        }
         self.place(&pane, target);
         self.record_pane(&pane, PaneEvent::Created);
         Reply {
@@ -582,14 +676,39 @@ impl Session {
         }
     }
 
-    pub(super) fn open_document(
-        &mut self,
-        record: proto::Pane,
-        hidden_from: Option<persist::ClosedTab>,
-    ) {
-        self.adopt_document(record, hidden_from);
-        let record = self.panes.last().expect("the pane just opened").record.clone();
+    /// Announces a pane that runs no program, and starts its type. It is in no tab yet.
+    pub(super) fn open_programless(&mut self, opening: Programless) -> Result<(), String> {
+        self.adopt_programless(opening)?;
+        let index = self.panes.len() - 1;
+        let record = self.panes[index].record.clone();
         self.emit(Payload::PaneOpened(proto::PaneOpened { pane: Some(record) }));
+        self.start_view(index);
+        Ok(())
+    }
+
+    /// What runs a pane's type there, when `typed` says it is not one Zeno ships.
+    pub(super) fn view_of(
+        &self,
+        pane: &str,
+        serial: u64,
+        typed: Option<persist::PaneType>,
+        screen: Option<&Arc<PaneScreen>>,
+    ) -> Option<Arc<View>> {
+        Some(View::new(ViewOf {
+            pane: pane.to_string(),
+            serial,
+            saved: typed?,
+            screen: screen.cloned(),
+            persister: Arc::clone(&self.persister),
+            reports: self.reports.clone(),
+        }))
+    }
+
+    /// Starts what the type of a pane runs, if anything.
+    pub(super) fn start_view(&self, index: usize) {
+        let pane = &self.panes[index];
+        let Some((view, content)) = pane.view.as_ref().zip(pane.record.content()) else { return };
+        view.start(self.types.code_for(view.identity(), content));
     }
 
     pub(super) fn check_conversation_available(
@@ -610,18 +729,31 @@ impl Session {
         Ok(())
     }
 
-    pub(crate) fn adopt_document(
-        &mut self,
-        mut record: proto::Pane,
-        hidden_from: Option<persist::ClosedTab>,
-    ) {
+    /// Takes in a pane that runs no program, telling nobody. Its type is not running yet.
+    pub(crate) fn adopt_programless(&mut self, opening: Programless) -> Result<(), String> {
+        let Programless { mut record, typed, grid, hidden_from } = opening;
         record.tags.clear();
-        self.next_serial += 1;
-        let body = if record.conversation().is_some() {
-            PaneBody::Conversation
-        } else {
-            PaneBody::Canvas(Arc::new(Canvas::default()))
+        let serial = self.next_serial + 1;
+        let body = match record.content() {
+            Some(Content::Conversation) => PaneBody::Conversation,
+            Some(Content::Web) => PaneBody::Canvas(Arc::new(Canvas::default())),
+            Some(Content::Rows) => {
+                let grid = grid.unwrap_or(Grid::FALLBACK);
+                let screen = Screen::new(grid, &self.settled).map_err(|error| {
+                    format!("no terminal to draw pane {} on: {error}", record.pane)
+                })?;
+                let persister = Some(Arc::clone(&self.persister));
+                PaneBody::Rows(Arc::new(PaneScreen::new(serial, screen, grid, persister)))
+            }
+            Some(Content::Shell) | None => {
+                return Err(format!("pane {} holds nothing that runs no program", record.pane));
+            }
         };
+        let view = self.view_of(&record.pane, serial, typed, body.screen());
+        if view.is_none() && matches!(body, PaneBody::Rows(_)) {
+            return Err(format!("pane {} holds rows and has no type to draw them", record.pane));
+        }
+        self.next_serial = serial;
         let mut saved = crate::episodes::Saved::default();
         if let Some(number) = record.reopened_after {
             saved.closed(number);
@@ -632,12 +764,14 @@ impl Session {
         self.panes.push(Pane {
             record,
             episodes,
-            serial: self.next_serial,
+            serial,
             body,
+            view,
             quiet_before_orphaned: None,
             kept_after_parent_closed: false,
             hidden_from,
         });
+        Ok(())
     }
 
     fn check_new_pane(&self, pane: &str) -> Result<(), Reply> {
@@ -795,7 +929,11 @@ impl Session {
 
     /// Finishes a create once its process has started, or failed to. The names it reserved are
     /// released either way, and a pane whose place went away while it started is ended again.
-    pub(crate) fn started(&mut self, mut starting: Starting, started: Started) -> Reply {
+    pub(crate) fn started(
+        &mut self,
+        mut starting: Starting,
+        started: std::io::Result<Option<pty::Started>>,
+    ) -> Reply {
         if starting.quick_terminal {
             self.starting_quick_terminal = false;
         }
@@ -810,7 +948,8 @@ impl Session {
         };
         let program = &starting.argv[0];
         let started = match started {
-            Ok(started) => started,
+            Ok(Some(started)) => started,
+            Ok(None) => return self.rows_started(starting),
             Err(error) => {
                 let reply = Self::could_not_start(&starting.pane, program, &starting.cwd, &error);
                 return unopened(self, reply);
@@ -834,6 +973,7 @@ impl Session {
             quick_terminal: starting.quick_terminal,
             show_in_sidebar: starting.show_in_sidebar,
             parent: starting.parent,
+            r#type: starting.typed.as_ref().map(|typed| typed.identity.record()),
             // It starts with no agent in it, which this daemon sees, and which detection's first
             // look reports as the process's word. Said now, so the pane's announcement already
             // has it and that first look changes nothing a subscriber hears.
@@ -847,6 +987,7 @@ impl Session {
             if let Err(reply) = self.open(record, starting.grid, started, program, None, None) {
                 return reply;
             }
+            self.give_type(starting.typed);
             self.place(&starting.pane, starting.target);
             self.record_pane(&starting.pane, PaneEvent::Created);
             if let Some(prompt) = starting.prompt {
@@ -860,6 +1001,35 @@ impl Session {
 
         let placement = StartedPane { grid: starting.grid, program, target: starting.target };
         self.finish_reopen(record, placement, *reopening, started)
+    }
+
+    fn rows_started(&mut self, starting: Starting) -> Reply {
+        let Starting { pane, target, callsign, typed, .. } = starting;
+        if let Some(refused) = self.starting_refusal(&pane, &target) {
+            return refused;
+        }
+        let record = proto::Pane {
+            pane: pane.clone(),
+            name: starting.label,
+            callsign: Some(callsign.clone()),
+            quiet: starting.quiet,
+            show_in_sidebar: starting.show_in_sidebar,
+            kind: Some(proto::pane::Kind::Rows(proto::Rows {})),
+            r#type: typed.as_ref().map(|typed| typed.identity.record()),
+            ..proto::Pane::default()
+        };
+        self.scrollback.remove(&pane);
+        let grid = Some(starting.grid);
+        let opening = Programless { record, typed, grid, hidden_from: None };
+        if let Err(why) = self.open_programless(opening) {
+            return Reply::refused(why);
+        }
+        self.place(&pane, target);
+        self.record_pane(&pane, PaneEvent::Created);
+        Reply {
+            detail: Some(Box::new(Detail::Created(proto::Created { callsign }))),
+            ..Reply::done()
+        }
     }
 
     /// Holds a new pane's first prompt for the agent it starts. The pane is made whether or not
@@ -893,6 +1063,7 @@ impl Session {
     ) -> Result<(), Reply> {
         let pty::Started { master, child, resume_token, pending_resume } = started;
         record.kind = Some(proto::pane::Kind::Terminal(proto::Terminal {}));
+        record.fill_type();
         let own = self.usable_own(&record).0;
         let (effective, withheld) = applying(
             &self.pushed_plugin_settings,
@@ -966,6 +1137,15 @@ impl Session {
         self.emit(Payload::PaneOpened(proto::PaneOpened { pane: Some(pane.record.clone()) }));
         self.panes.push(pane);
         Ok(())
+    }
+
+    /// Gives the terminal pane just opened the type its record names, and starts it.
+    pub(super) fn give_type(&mut self, typed: Option<persist::PaneType>) {
+        let index = self.panes.len() - 1;
+        let pane = &self.panes[index];
+        let view = self.view_of(&pane.record.pane, pane.serial, typed, None);
+        self.panes[index].view = view;
+        self.start_view(index);
     }
 
     pub(super) fn could_not_start(
@@ -1282,8 +1462,8 @@ impl Session {
             let called = parent.name_or_callsign();
             self.orphan(&parent.pane, called, Some(number), at_ms);
         }
+        removed.mark_closed();
         if let Some(terminal) = removed.body.terminal() {
-            terminal.io.mark_closed();
             sync_last_input(&mut removed.record, &terminal.io);
             if let Some(cached) = self.api_panes.get_mut(pane) {
                 cached.last_input_at_ms = removed.record.last_input_at_ms;

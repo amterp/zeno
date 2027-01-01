@@ -199,7 +199,7 @@ mod tests {
             assert_eq!(kinds, wanted, "{}", field.name());
             let mut names = vec![field.name()];
             if field.containing_oneof().is_some_and(|oneof| !oneof.is_synthetic()) {
-                names.push("kind");
+                names.push("body");
                 names.sort_unstable();
             }
             assert_eq!(events.last().unwrap().body["changed"], json!(names), "{field:?}");

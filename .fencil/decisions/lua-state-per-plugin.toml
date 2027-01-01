@@ -13,3 +13,31 @@ reversibility = "two-way"
 answer = "Each plugin gets its own Lua state, and every state runs on one worker thread per daemon. Plugins run in layering order, and a plugin's listeners in the order it registered them. Plugins cannot call each other's functions; they share events and actions."
 why = "A state per plugin makes the memory cap, the instruction budget and the circuit breaker belong to one plugin, and stops a plugin reading or replacing another's globals. One thread makes handler order deterministic, which the offline tests depend on. Rejected: one shared state (a leak in one plugin exhausts the cap for all) and a thread per plugin (handler order varies between runs). The cost is that a handler that reaches its budget delays the others by at most that budget."
 review = "Overnight design decision for morning review"
+
+[[revisions]]
+id = "p0hvty8f"
+base = "2rl83nwd"
+date = 2026-12-31
+recorded_by = "other"
+level = "owner-nodded"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Each plugin has one Lua state for its init.lua, and each open pane whose type has code has one of its
+own. A state runs one handler at a time from its own queue, and a small pool of threads runs the
+states. Within one plugin the order of handlers stays; two plugins that hear one event may act in
+either order. A plugin's store is shared by all its states. Plugins still cannot call each other's
+functions and share events and actions.'''
+why = '''
+On one thread a slow plugin held up every other: a key took 4.5 s at the median beside a stuck plugin,
+and 0.12 ms with a pool in a prototype. The memory limit, instruction budget and circuit breaker stay
+one per state. Rejected: a thread for each plugin, since with a state per pane most would be idle and
+nothing would limit how many cores they take; and one state for all panes of a type, since a leaking
+pane would stop the others.'''
+change = "Run states in parallel on a pool of threads, and give each open pane whose type has code a state of its own."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-30
+  quote = "this all seems pretty reasonable. I approve it."
+  note = "Asked to approve the pane types design, whose first stage is plugins running in parallel."

@@ -1,0 +1,29 @@
+id = "pane-types"
+question = "What is a pane type, and what may a plugin's type add to a pane?"
+tags = ["daemon", "panes", "plugins", "lua", "api"]
+paths = ["docs/pane-types.md", "crates/zeno-daemon/src/pane.rs"]
+
+[[revisions]]
+id = "pyp451ac"
+date = 2026-12-31
+recorded_by = "other"
+level = "owner-nodded"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+A type is a named definition that picks one content for a pane (a shell, rows or a web document) and
+may add fields, methods, events and keys. The daemon owns the content, so a type that reloads, breaks
+or is turned off never ends a shell. The content decides whether libghostty's grid or a web view
+draws it. Plugins cannot add a content. A type's code is Lua or a process that speaks JSON lines.'''
+why = '''
+Separating what a pane holds from the behavior added to it lets a plugin put a key or a method on an
+ordinary terminal without risking the agent in it. Rejected: plugin panes as a fourth kind beside
+terminal, canvas and conversation, which would keep the built-in kinds on private code; and one
+"program" concept covering a shell, a type's code and a web server, which stop, start and survive an
+upgrade differently.'''
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-30
+  quote = "this all seems pretty reasonable. I approve it."
+  note = "Asked to approve the whole pane types design and its eight stages before they were built."

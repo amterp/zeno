@@ -14,12 +14,15 @@ mod exec;
 mod files;
 mod host;
 pub(crate) mod lua;
-pub(crate) use host::banner_answer;
+pub(crate) use host::{PluginClock, banner_answer};
 mod observe;
 mod pid;
+mod pool;
 pub(crate) use zeno_lua::pane_events as pane_deltas;
 mod pushed;
+mod schedule;
 mod settings;
+mod shared_copy;
 mod spawn;
 mod store;
 pub(crate) mod usage;
@@ -62,8 +65,9 @@ const QUEUE: usize = 4096;
 const ASKING: Duration = Duration::from_secs(30);
 const ASKING_EXEC: Duration = zeno_lua::host::MAX_EXEC_TIMEOUT.saturating_add(ASKING);
 
-/// How long a handoff waits for the worker to stop and hand over every plugin's state.
-const QUIESCING: Duration = Duration::from_secs(5);
+/// How long a handoff waits for the worker to stop and hand over every plugin's state. Longer than
+/// the worker waits for the plugins to finish what they run.
+const QUIESCING: Duration = Duration::from_secs(10);
 
 /// How long a handoff waits for the intent being carried out when it freezes them.
 const FREEZING: Duration = Duration::from_secs(5);
@@ -215,6 +219,9 @@ pub(crate) struct Feed {
     /// Set when a pane's resolved settings may have changed, until the worker has read them
     /// again. Read before each batch, so a batch is judged on settings at least as new as it.
     settings_stale: AtomicBool,
+    /// How often the settings may have changed, and how many of those changes the plugins have.
+    settings_changes: AtomicU64,
+    settings_in_force: AtomicU64,
     wake: WorkerSender,
 }
 
@@ -249,6 +256,8 @@ impl Feed {
             gap: AtomicBool::new(false),
             dropped: AtomicU64::new(0),
             settings_stale: AtomicBool::new(false),
+            settings_changes: AtomicU64::new(0),
+            settings_in_force: AtomicU64::new(0),
             wake,
         }
     }
@@ -332,15 +341,29 @@ impl Feed {
         let _ = self.wake.send(message);
     }
 
-    /// Has the worker read every plugin's settings again before its next batch. Never waits.
+    /// Has the worker read every plugin's settings again before its next batch. No plugin begins
+    /// anything until it has them. Never waits.
     pub(crate) fn settings_changed(&self) {
+        self.settings_changes.fetch_add(1, Ordering::AcqRel);
         if !self.settings_stale.swap(true, Ordering::AcqRel) {
             let _ = self.wake.send(ToWorker::Wake);
         }
     }
 
-    fn take_settings_stale(&self) -> bool {
-        self.settings_stale.swap(false, Ordering::AcqRel)
+    /// The number of the last change of settings when the plugins do not have it yet, for
+    /// [`Self::put_in_force`] once they do.
+    fn take_settings_change(&self) -> Option<u64> {
+        let stale = self.settings_stale.swap(false, Ordering::AcqRel);
+        stale.then(|| self.settings_changes.load(Ordering::Acquire))
+    }
+
+    fn put_in_force(&self, change: u64) {
+        self.settings_in_force.store(change, Ordering::Release);
+    }
+
+    fn settings_are_in_force(&self) -> bool {
+        self.settings_in_force.load(Ordering::Acquire)
+            == self.settings_changes.load(Ordering::Acquire)
     }
 
     /// Takes up to `most` observations, oldest first, plus the rest of the last batch.

@@ -1343,7 +1343,7 @@ fn window_verbs_refuse_an_older_workstation_link() {
     use api::workspace_request::{self as request, change::Request as Verb};
 
     let local = workstation();
-    let remote = daemon_with(&[("ZENO_DAEMON_PEERS_SPEAK", "1.22")]);
+    let remote = daemon_with(&[("ZENO_DAEMON_PEERS_SPEAK", "1.31")]);
     let mut control = local.connect();
     let before = put(&mut control, "window-1", &[]);
     let _link = link_to_workstation(&local, &remote, &mut following(&local));
@@ -2872,7 +2872,7 @@ fn a_tab_spanning_machines_is_hidden_on_all_of_them_or_none() {
 
 #[test]
 fn a_tab_on_a_daemon_too_old_to_hide_it_stays_shown() {
-    let (local, remote, mut control, mut far) = a_window_over_two_daemons(Some("1.27"));
+    let (local, remote, mut control, mut far) = a_window_over_two_daemons(Some("1.31"));
     let _link = link_to_workstation(&local, &remote, &mut following(&local));
     let before = get(&mut control);
 
@@ -3181,17 +3181,17 @@ fn closed_panes_are_listed_newest_first_across_machines_and_reopen_as_listed() {
 }
 
 #[test]
-fn a_daemon_too_old_to_reopen_for_another_is_left_alone() {
-    let (local, remote, mut control, mut far) = a_window_over_two_daemons(Some("1.27"));
-    let mut events = local.api();
-    events.subscribe(&[api::Topic::Panes]);
+fn a_daemon_too_old_to_make_or_reopen_a_pane_for_another_is_left_alone() {
+    let (local, remote, mut control, mut far) = a_window_over_two_daemons(Some("1.31"));
     let _link = link_to_workstation(&local, &remote, &mut following(&local));
-    hear_of_pane(&mut events, "pane-of-two");
     crate::reopen::close(&mut far, "pane-of-two");
     for opts in ["machine = 'far'", "machine = 'far', focus = true"] {
         let refused = reopening(&mut control, "pane-of-two", opts);
         assert_eq!(refused[1], "peer_too_old", "{opts}: {refused}");
     }
+    let made = "zeno.pane.new({ machine = 'far', operation = 'new', await = true })";
+    let refused = ended(&mut control, made);
+    assert_eq!(refused, serde_json::json!(["refused", "peer_too_old", false]));
     assert!(snapshot(&mut far).panes.is_empty());
 }
 
@@ -3421,23 +3421,6 @@ fn a_client_hands_over_helpers_and_hears_which() {
     assert_eq!(stray.outcome(), api::Outcome::Refused);
     assert!(stray.answer.reason.contains("is no helper"), "{:?}", stray.answer);
     assert_eq!(ask(None).answer.refusal(), api::Refusal::Invalid);
-}
-
-#[test]
-fn no_helper_is_handed_over_when_one_is_on_a_machine_too_old_to_be_asked() {
-    let (local, remote, mut control, mut far) = a_window_over_two_daemons(Some("1.27"));
-    helper_in_a_tab(&mut control, "near-helper", "pane-of-one");
-    helper_in_a_tab(&mut far, "far-helper", "pane-of-one");
-    let mut events = local.api();
-    events.subscribe(&[api::Topic::Panes]);
-    let _link = link_to_workstation(&local, &remote, &mut following(&local));
-    hear_of_pane(&mut events, "far-helper");
-    for asked_of in [&mut control, &mut far] {
-        let refused = adopting(asked_of, "{ helpers_of = 'pane-of-one' }", "pane-of-two", "");
-        assert_eq!(refused[1], "peer_too_old", "{refused}");
-    }
-    assert_eq!(parent_of(&mut control, "near-helper").as_deref(), Some("pane-of-one"));
-    assert_eq!(parent_of(&mut far, "far-helper").as_deref(), Some("pane-of-one"));
 }
 
 #[test]

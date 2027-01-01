@@ -67,7 +67,12 @@ Zeno's principles, adapted to that evidence:
   not wait. A restarted daemon also answers before it has brought back its panes, and a stopping one after it has
   closed them: `ZENO_DAEMON_RESTORE_HOLD` and `ZENO_DAEMON_STOP_HOLD` each name a file that keeps it there.
   `ZENO_DAEMON_RING_HOLD` names one that stops the thread that wakes agents once it has pressed Return for a wake
-  left in a prompt, before it types another.
+  left in a prompt, before it types another. A file a plugin reads with `zeno.fs.read` is held while a file of that
+  name with `.hold` added exists, as a disk that does not answer would hold it.
+
+  Plugins run side by side, so which of two runs first differs from run to run. `ZENO_PLUGIN_SEED=<number>` has a
+  debug daemon run one plugin at a time and choose the next by chance from that number, so a failure can be run
+  again: `ZENO_PLUGIN_SEED=7 cargo test -p zeno-daemon --test daemon -- plugin`.
 
   The request builders the daemon's tests read with, such as `make`, `beside` and `until_text`, are in
   `zeno_harness::requests`, so that other packages' tests share them. A window's test points the seam at its daemon
@@ -136,7 +141,7 @@ Zeno's principles, adapted to that evidence:
   (`binding`, `sent`, `queued`, `started`, `then`, `then-begun`, `ended`, `ending`); `tests/daemon/verbs.rs` restarts
   it without the fault and reads how the verb ended. `ZENO_DAEMON_CLOCK_OFFSET_MS` moves the clock bindings and
   records are kept by, for two daemons whose clocks disagree. Every daemon a test starts is one build, so two
-  more stand in for linked daemons of different builds: `ZENO_DAEMON_PEERS_SPEAK=1.19` has a daemon take every
+  more stand in for linked daemons of different builds: `ZENO_DAEMON_PEERS_SPEAK=1.31` has a daemon take every
   linked daemon to speak that protocol, and `ZENO_DAEMON_FIELD_SINCE=Expect.session=21` gives schema fields a
   later minor than the schema records, as a build ahead of its peer would have.
   `ZENO_DAEMON_API_SAID=0.3` has a daemon say another API version in its Welcome and to a linked daemon,

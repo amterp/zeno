@@ -2,9 +2,10 @@
 //! prelude builds `zeno` from (`docs/contracts.md`, section 5).
 
 use std::collections::hash_map::RandomState;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::BuildHasher;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
 use std::time::Duration;
 
 use mlua::chunk::ChunkMode;
@@ -31,17 +32,19 @@ use crate::filter::Seen;
 use crate::forward::ForwardChange;
 use crate::group_change::GroupChange;
 use crate::host::{
-    Adoptees, Beside, CanvasDocument, CanvasDocumentKind, CanvasImageType, CanvasMove, Clock,
-    Decoration, DecorationKind, Delivery, ExecId, Guards, HistoryAsked, Host, Intent, Json,
-    JsonMap, Kind, Observation, Pane, PanePlacement, PaneRead, PluginId, PluginIdentity, ProcessId,
-    Publication, Raise, Refused, Side, Subject, Tone, TurnBy, World, caps, pane_facts,
+    Adoptees, Beside, CanvasDocument, CanvasDocumentKind, CanvasImageType, CanvasMove, Cause,
+    Clock, Decoration, DecorationKind, Delivery, ExecId, Guards, HistoryAsked, Host, Intent, Json,
+    JsonMap, Kind, NewPaneType, Observation, Pane, PanePlacement, PaneRead, PluginId,
+    PluginIdentity, PluginStore, ProcessId, Publication, Raise, Refused, Settings, Side, Subject,
+    Tone, TurnBy, World, caps, pane_facts,
 };
+use crate::instance::Outbox;
 use crate::loader::PluginSource;
 use crate::operations::{self, Calling, Operation, Retry, WatchRun};
 use crate::plugin_process::{ProcessCallback, ProcessCallbackKind, SpawnHandlers};
 use crate::prompt::{Asking, Asks, MOST_WAITING};
 use crate::sandbox;
-use crate::store::{Kept, StoredTimer};
+use crate::store::{Kept, SharedStore, StoredTimer};
 use crate::watch::Watch;
 
 /// How often the instruction hook runs.
@@ -106,76 +109,120 @@ pub type Captured = Arc<Mutex<Vec<Logged>>>;
 
 /// What every plugin in one runtime shares.
 pub(crate) struct Env {
-    host: Mutex<Box<dyn Host>>,
+    host: Box<dyn Host>,
+    pub(crate) store: Box<dyn PluginStore>,
     pub(crate) clock: Arc<dyn Clock>,
+    /// What the instances leave for the runtime to carry on.
+    pub(crate) outbox: Outbox,
+    /// The id the last prompt was given.
+    pub(crate) last_prompt: AtomicU64,
+    /// Moved each time a plugin's actions or its defaults for groups may have changed.
+    pub(crate) action_revision: AtomicU64,
+    pub(crate) group_defaults_revision: AtomicU64,
+    /// Every store in memory, for the limit on all of them together.
+    stores: Mutex<Vec<Weak<SharedStore>>>,
     limits: Mutex<Limits>,
+    /// The settings in force, for what a piece of work reads as it begins.
+    settings: Mutex<Arc<Settings>>,
     captured: Mutex<Option<Captured>>,
     interrupts: Mutex<Arc<Interrupts>>,
 }
 
-/// Plugins another thread turned off while this runtime's thread may be running one of their
-/// handlers. The instruction hook stops a running handler of one at its next hook, and the
-/// runtime runs no more of its handlers, so a disable or a push takes effect while a handler
-/// runs rather than once the queue in front of it is done.
+/// Plugins another thread turned off while one of their handlers may be running. The instruction
+/// hook stops a running handler of one at its next hook, and no more of its handlers run, so a
+/// disable or a push takes effect while a handler runs rather than once the queue in front of it
+/// is done.
+///
+/// Each mark stops only the Lua states made before it. The code a push brings runs while the code
+/// it replaces is stopped.
 #[derive(Debug, Default)]
 pub struct Interrupts {
-    plugins: Mutex<std::collections::HashSet<PluginId>>,
-    /// How many pushes that are not yet loaded replace each plugin or take it away.
-    replaced: Mutex<HashMap<PluginId, usize>>,
-    /// Every plugin that is not built in, as `disable --all-user` turns off.
-    not_built_in: std::sync::atomic::AtomicUsize,
-    held: std::sync::atomic::AtomicBool,
-    /// The plugin whose handler runs now, to say what keeps the plugins busy.
-    running: Mutex<Option<PluginId>>,
+    /// How many Lua states were ever made, which numbers them.
+    states: AtomicU64,
+    marks: Mutex<Marks>,
+    loading: AtomicBool,
+    /// The plugins whose handlers run now by the number of their state, to say what keeps them
+    /// busy.
+    running: Mutex<BTreeMap<u64, PluginId>>,
     /// Set while a handoff waits for the plugins to stop: due timers wait, between one handler
     /// and the next, so the thread answers it.
-    yielding: std::sync::atomic::AtomicBool,
+    yielding: AtomicBool,
+}
+
+/// Each mark is how many states had been made when it was set.
+#[derive(Debug, Default)]
+struct Marks {
+    plugins: HashMap<PluginId, u64>,
+    /// One for each push not yet loaded that replaces the plugin or takes it away.
+    replaced: HashMap<PluginId, Vec<u64>>,
+    /// One for each `disable --all-user` not yet carried out.
+    not_built_in: Vec<u64>,
 }
 
 impl Interrupts {
+    fn marks(&self) -> MutexGuard<'_, Marks> {
+        poison::lock(&self.marks, "plugin.interrupts")
+    }
+
+    pub(crate) fn number_state(&self) -> u64 {
+        self.states.fetch_add(1, Ordering::SeqCst)
+    }
+
+    fn states(&self) -> u64 {
+        self.states.load(Ordering::SeqCst)
+    }
+
     pub fn ask_to_yield(&self, yielding: bool) {
-        self.yielding.store(yielding, std::sync::atomic::Ordering::SeqCst);
+        self.yielding.store(yielding, Ordering::SeqCst);
     }
 
     pub(crate) fn yielding(&self) -> bool {
-        self.yielding.load(std::sync::atomic::Ordering::SeqCst)
+        self.yielding.load(Ordering::SeqCst)
     }
 
     /// What the plugins are busy with, when it is a load or a handler, in words for a log.
     pub fn busy(&self) -> Option<String> {
-        if let Some(plugin) = poison::lock(&self.running, "plugin.interrupts").as_ref() {
+        if let Some(plugin) = poison::lock(&self.running, "plugin.interrupts").values().next() {
             return Some(format!("a handler of the plugin `{plugin}` was running"));
         }
-        self.held
-            .load(std::sync::atomic::Ordering::SeqCst)
-            .then(|| "plugins were being loaded".to_string())
+        self.loading.load(Ordering::SeqCst).then(|| "plugins were being loaded".to_string())
     }
 
-    pub(crate) fn set_running(&self, plugin: Option<&PluginId>) {
-        *poison::lock(&self.running, "plugin.interrupts") = plugin.cloned();
+    pub fn set_loading(&self, loading: bool) {
+        self.loading.store(loading, Ordering::SeqCst);
+    }
+
+    pub(crate) fn runs(&self, state: u64, plugin: &PluginId) {
+        poison::lock(&self.running, "plugin.interrupts").insert(state, plugin.clone());
+    }
+
+    pub(crate) fn ran(&self, state: u64) {
+        poison::lock(&self.running, "plugin.interrupts").remove(&state);
     }
 
     /// Stops `plugin`'s handlers until [`Interrupts::release`].
     pub fn stop(&self, plugin: &PluginId) {
-        poison::lock(&self.plugins, "plugin.interrupts").insert(plugin.clone());
+        self.marks().plugins.insert(plugin.clone(), self.states());
     }
 
     pub fn release(&self, plugin: &PluginId) {
-        poison::lock(&self.plugins, "plugin.interrupts").remove(plugin);
+        self.marks().plugins.remove(plugin);
     }
 
     /// Stops the handlers of `plugin` unless the copy that runs is built in, which no push
     /// replaces, until as many [`Interrupts::release_replaced`] calls.
     pub fn stop_replaced(&self, plugin: &PluginId) {
-        *poison::lock(&self.replaced, "plugin.interrupts").entry(plugin.clone()).or_default() += 1;
+        self.marks().replaced.entry(plugin.clone()).or_default().push(self.states());
     }
 
     pub fn release_replaced(&self, plugin: &PluginId) {
-        let mut replaced = poison::lock(&self.replaced, "plugin.interrupts");
-        if let Some(pushes) = replaced.get_mut(plugin) {
-            *pushes -= 1;
-            if *pushes == 0 {
-                replaced.remove(plugin);
+        let mut marks = self.marks();
+        if let Some(pushes) = marks.replaced.get_mut(plugin) {
+            pushes.pop();
+            // The pushes left replace what this one loaded too.
+            pushes.fill(self.states());
+            if pushes.is_empty() {
+                marks.replaced.remove(plugin);
             }
         }
     }
@@ -183,43 +230,70 @@ impl Interrupts {
     /// Stops the handlers of every plugin that is not built in, until as many
     /// [`Interrupts::release_not_built_in`] calls.
     pub fn stop_not_built_in(&self) {
-        self.not_built_in.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.marks().not_built_in.push(self.states());
     }
 
     pub fn release_not_built_in(&self) {
-        let _ = self.not_built_in.fetch_update(
-            std::sync::atomic::Ordering::SeqCst,
-            std::sync::atomic::Ordering::SeqCst,
-            |held| held.checked_sub(1),
-        );
+        let mut marks = self.marks();
+        marks.not_built_in.pop();
+        marks.not_built_in.fill(self.states());
     }
 
-    /// Stops nothing while `held`: what runs while plugins are being loaded or configured is the
-    /// code a push brings, not the code it stops, and a load or a handler stopped then is lost.
-    pub fn hold(&self, held: bool) {
-        self.held.store(held, std::sync::atomic::Ordering::SeqCst);
-    }
-
-    pub(crate) fn stops(&self, plugin: &PluginId, layer: crate::loader::Layer) -> bool {
-        if self.held.load(std::sync::atomic::Ordering::SeqCst) {
-            return false;
-        }
+    /// Whether the state numbered `state`, which runs `plugin` from `layer`, is stopped.
+    pub(crate) fn stops(&self, plugin: &PluginId, layer: crate::loader::Layer, state: u64) -> bool {
+        let marks = self.marks();
+        let stops = |mark: &u64| state < *mark;
         (layer != crate::loader::Layer::Builtin
-            && (self.not_built_in.load(std::sync::atomic::Ordering::SeqCst) > 0
-                || poison::lock(&self.replaced, "plugin.interrupts").contains_key(plugin)))
-            || poison::lock(&self.plugins, "plugin.interrupts").contains(plugin)
+            && (marks.not_built_in.iter().any(stops)
+                || marks.replaced.get(plugin).is_some_and(|pushes| pushes.iter().any(stops))))
+            || marks.plugins.get(plugin).is_some_and(stops)
     }
 }
 
 impl Env {
-    pub(crate) fn new(host: Box<dyn Host>, clock: Arc<dyn Clock>, limits: Limits) -> Env {
+    pub(crate) fn new(
+        host: Box<dyn Host>,
+        store: Box<dyn PluginStore>,
+        clock: Arc<dyn Clock>,
+        limits: Limits,
+    ) -> Env {
+        // A window can still show a question from before a restart, so the ids go on from where
+        // any earlier runtime's could have got to rather than starting again.
+        let last_prompt = AtomicU64::new(clock.now_ms() << 12);
         Env {
-            host: Mutex::new(host),
+            host,
+            store,
             clock,
+            outbox: Outbox::default(),
+            last_prompt,
+            action_revision: AtomicU64::new(0),
+            group_defaults_revision: AtomicU64::new(0),
+            stores: Mutex::default(),
             limits: Mutex::new(limits),
+            settings: Mutex::default(),
             captured: Mutex::new(None),
             interrupts: Mutex::default(),
         }
+    }
+
+    /// Holds what a plugin keeps where every state of the plugin reaches it, and counts it
+    /// against what all plugins may keep together.
+    pub(crate) fn hold_store(&self, kept: Kept) -> Arc<SharedStore> {
+        let store = Arc::new(SharedStore::new(kept));
+        let mut stores = poison::lock(&self.stores, "plugin.stores");
+        stores.retain(|store| store.strong_count() > 0);
+        stores.push(Arc::downgrade(&store));
+        store
+    }
+
+    /// What every store in memory but `own` holds.
+    fn others_bytes(&self, own: &Arc<SharedStore>) -> usize {
+        let others: Vec<_> = poison::lock(&self.stores, "plugin.stores")
+            .iter()
+            .filter_map(Weak::upgrade)
+            .filter(|store| !Arc::ptr_eq(store, own))
+            .collect();
+        others.iter().map(|store| store.kept().bytes()).sum()
     }
 
     /// The budgets as they stand. A state's memory limit is set as it is made, so a change to it
@@ -240,8 +314,16 @@ impl Env {
         *poison::lock(&self.limits, "plugin.limits") = limits;
     }
 
-    pub(crate) fn host(&self) -> MutexGuard<'_, Box<dyn Host>> {
-        poison::lock(&self.host, "plugin.host")
+    pub(crate) fn settings(&self) -> Arc<Settings> {
+        Arc::clone(&poison::lock(&self.settings, "plugin.settings_in_force"))
+    }
+
+    pub(crate) fn set_settings(&self, settings: Settings) {
+        *poison::lock(&self.settings, "plugin.settings_in_force") = Arc::new(settings);
+    }
+
+    pub(crate) fn host(&self) -> &dyn Host {
+        &*self.host
     }
 
     pub(crate) fn capture(&self) -> Captured {
@@ -400,6 +482,16 @@ pub(crate) struct Command {
     pub(crate) breaker: Breaker,
 }
 
+/// Settings a state has yet to take.
+pub(crate) enum Newest {
+    /// The plugin's own settings changed, which its `config.changed` listeners are told.
+    Settings(Settled),
+    /// Only where the panes are changed.
+    Placements(Placements),
+}
+
+type Placements = Option<Arc<BTreeMap<String, PanePlacement>>>;
+
 /// A plugin's settings after its manifest's defaults and checks.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Settled {
@@ -460,6 +552,11 @@ pub(crate) enum Hearing {
 /// Everything one plugin holds that its Lua functions reach.
 pub(crate) struct State {
     pub(crate) phase: Phase,
+    /// Why the plugin was stopped while running, if it was.
+    pub(crate) stopped: Option<String>,
+    /// What the Lua state held when its last handler returned. Asking Lua itself waits for the
+    /// handler that runs.
+    pub(crate) memory_bytes: usize,
     pub(crate) overlay_submission: Option<OverlaySubmission>,
     /// The last refusal logged for each overlay key, so a repeated one is logged once.
     overlay_refusals: BTreeMap<String, String>,
@@ -484,6 +581,8 @@ pub(crate) struct State {
     pub(crate) execs: HashMap<ExecId, Option<crate::plugin_io::ExecCallback>>,
     pub(crate) counters: crate::diagnostics::Counters,
     pub(crate) process_pane: Option<String>,
+    /// The request that started the run whose step runs now.
+    pub(crate) cause: Option<Cause>,
     pub(crate) process_breakers: HashMap<(ProcessCallbackKind, String), Breaker>,
     pub(crate) spawns: HashMap<ProcessId, SpawnHandlers>,
     pub(crate) handed_off_spawns: Vec<ProcessCallback>,
@@ -492,7 +591,6 @@ pub(crate) struct State {
     pub(crate) spawn_lines_dropped: u64,
     pub(crate) pid_watches: HashMap<ProcessId, ProcessCallback>,
     next_ticker: u64,
-    pub(crate) kept: Kept,
     /// What every other plugin's store holds, for the limit on all of them together.
     pub(crate) others_bytes: usize,
     /// Set by `schedule` and `unschedule`, whose change is saved when the handler returns.
@@ -522,17 +620,114 @@ pub(crate) struct State {
 
 pub(crate) struct Shared {
     pub(crate) env: Arc<Env>,
+    /// The state's number among all that were ever made, by [`Interrupts`].
+    born: u64,
     pub(crate) source: PluginSource,
     workstation: bool,
-    pub(crate) reads_own_holdings: std::sync::atomic::AtomicBool,
+    pub(crate) reads_own_holdings: AtomicBool,
     identity: PluginIdentity,
     pub(crate) overlay_owner: zeno_core::overlay::Owner,
+    /// What the plugin keeps in its store. A thread that needs both locks takes the state's
+    /// first, and neither is held while the store is written to disk.
+    store: Arc<SharedStore>,
+    /// Where the store is read from and saved to: under the plugin's own identity, or under its
+    /// name alone while it has yet to take what is kept there.
+    pub(crate) kept_as: PluginIdentity,
+    pub(crate) gate: Arc<Gate>,
+    /// Settings the state has yet to take.
+    newest: Mutex<Option<Newest>>,
+    /// Runs whose callers were told they failed while the state was stuck. It goes on with none.
+    given_up: Mutex<HashSet<u64>>,
     state: Mutex<State>,
     /// What the plugin printed, when its prints are collected for a caller and not logged.
     printed: Mutex<Option<String>>,
 }
 
-static OVERLAY_EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+/// Whether a state that is stuck in a call may go on once the call returns.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Standing {
+    #[default]
+    GoesOn,
+    /// Its store has been read for a handoff, so it changes nothing until the handoff has failed.
+    Waits,
+    /// Another state has taken its place.
+    LeftBehind,
+}
+
+/// What a state may not do now, looked at before each call of the API.
+#[derive(Debug, Default)]
+pub(crate) struct Gate {
+    /// The function given to `store:update` runs, with every other writer of the store waiting.
+    updating: AtomicBool,
+    standing: Mutex<Standing>,
+    /// Told when `standing` changes.
+    changed: Condvar,
+}
+
+impl Gate {
+    fn check(&self) -> Result<(), &'static str> {
+        if self.updating.load(Ordering::Relaxed) {
+            return Err("the function given to `store:update` may not call Zeno: read what it \
+                        needs before, and act on what it changed after");
+        }
+        if self.goes_on() { Ok(()) } else { Err(TURNED_OFF) }
+    }
+
+    /// Whether the state goes on, once that is known.
+    pub(crate) fn goes_on(&self) -> bool {
+        let mut standing = self.standing();
+        while *standing == Standing::Waits {
+            standing = poison::recover(self.changed.wait(standing), "plugin.gate");
+        }
+        *standing == Standing::GoesOn
+    }
+
+    /// Ends the piece of work in hand when another state has taken this one's place. It unwinds out
+    /// of [`crate::instance::Instance::perform`], since nothing that would follow is this state's
+    /// to do any more: what its handler emitted, what its panes' ends change, its next listener.
+    pub(crate) fn go_on_or_unwind(&self) {
+        if !self.goes_on() {
+            std::panic::resume_unwind(Box::new(TURNED_OFF));
+        }
+    }
+
+    /// Whether the state goes on now, without waiting to know.
+    pub(crate) fn is_going_on(&self) -> bool {
+        *self.standing() == Standing::GoesOn
+    }
+
+    pub(crate) fn is_left_behind(&self) -> bool {
+        *self.standing() == Standing::LeftBehind
+    }
+
+    pub(crate) fn hold(&self) {
+        *self.standing() = Standing::Waits;
+    }
+
+    pub(crate) fn let_go_on(&self) {
+        *self.standing() = Standing::GoesOn;
+        self.changed.notify_all();
+    }
+
+    pub(crate) fn leave_behind(&self) {
+        *self.standing() = Standing::LeftBehind;
+        self.changed.notify_all();
+    }
+
+    fn standing(&self) -> MutexGuard<'_, Standing> {
+        poison::lock(&self.standing, "plugin.gate")
+    }
+
+    /// Runs `change`, the function given to `store:update`.
+    fn updating<T>(&self, change: impl FnOnce() -> T) -> T {
+        self.updating.store(true, Ordering::Relaxed);
+        let changed = change();
+        self.updating.store(false, Ordering::Relaxed);
+        changed
+    }
+}
+
+static OVERLAY_EPOCH: AtomicU64 = AtomicU64::new(1);
 
 /// How much of what a script printed is kept for its caller.
 pub(crate) const PRINTED_BYTES: usize = 1024 * 1024;
@@ -541,12 +736,15 @@ impl Shared {
     pub(crate) fn new(
         env: Arc<Env>,
         source: PluginSource,
-        kept: Kept,
+        store: Arc<SharedStore>,
+        kept_as: PluginIdentity,
         settings: Settled,
         workstation: bool,
     ) -> Shared {
         let state = State {
             phase: Phase::Idle,
+            stopped: None,
+            memory_bytes: 0,
             overlay_submission: None,
             overlay_refusals: BTreeMap::new(),
             hearing: Hearing::Other,
@@ -566,6 +764,7 @@ impl Shared {
             execs: HashMap::new(),
             counters: crate::diagnostics::Counters::default(),
             process_pane: None,
+            cause: None,
             process_breakers: HashMap::new(),
             spawns: HashMap::new(),
             handed_off_spawns: Vec::new(),
@@ -574,7 +773,6 @@ impl Shared {
             spawn_lines_dropped: 0,
             pid_watches: HashMap::new(),
             next_ticker: 0,
-            kept,
             others_bytes: 0,
             save_now: false,
             timers_before: None,
@@ -601,15 +799,22 @@ impl Shared {
                 name: identity.name.to_string(),
                 source: identity.source.clone(),
             },
-            epoch: OVERLAY_EPOCH.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            epoch: OVERLAY_EPOCH.fetch_add(1, Ordering::Relaxed),
         };
+        let born = env.interrupts().number_state();
         Shared {
             env,
+            born,
             source,
             workstation,
-            reads_own_holdings: std::sync::atomic::AtomicBool::new(false),
+            reads_own_holdings: AtomicBool::new(false),
             identity,
             overlay_owner,
+            store,
+            gate: Arc::default(),
+            kept_as,
+            newest: Mutex::default(),
+            given_up: Mutex::default(),
             state: Mutex::new(state),
             printed: Mutex::new(None),
         }
@@ -659,16 +864,103 @@ impl Shared {
         poison::lock(&self.state, "plugin.state")
     }
 
+    pub(crate) fn kept(&self) -> MutexGuard<'_, Kept> {
+        self.store.kept()
+    }
+
+    pub(crate) fn store(&self) -> &SharedStore {
+        &self.store
+    }
+
+    pub(crate) fn publish(&self, publication: Publication) -> Result<(), Refused> {
+        let cause = self.state().cause.clone();
+        self.env.host().publish(self.id(), publication, cause.as_ref())
+    }
+
+    /// Whether another thread stopped what this state runs: its plugin was turned off or
+    /// replaced meanwhile.
+    pub(crate) fn is_interrupted(&self) -> bool {
+        self.env.interrupts().stops(self.id(), self.source.layer, self.born)
+    }
+
+    pub(crate) fn born(&self) -> u64 {
+        self.born
+    }
+
+    pub(crate) fn is_stopped(&self) -> bool {
+        self.state().stopped.is_some()
+    }
+
+    /// Leaves settings for the state to take before its next piece of work. Settings it has yet
+    /// to take are replaced.
+    pub(crate) fn give_settings(&self, settings: Settled) {
+        *poison::lock(&self.newest, "plugin.settings") = Some(Newest::Settings(settings));
+    }
+
+    /// Leaves where the panes are, by which the state knows whether settings it holds for a pane
+    /// are current.
+    pub(crate) fn give_placements(&self, placements: Placements) {
+        let mut newest = poison::lock(&self.newest, "plugin.settings");
+        match &mut *newest {
+            Some(Newest::Settings(settings)) => settings.pane_placements = placements,
+            _ => *newest = Some(Newest::Placements(placements)),
+        }
+    }
+
+    pub(crate) fn give_up(&self, run: u64) {
+        self.given_up().insert(run);
+    }
+
+    pub(crate) fn given_up(&self) -> MutexGuard<'_, HashSet<u64>> {
+        poison::lock(&self.given_up, "plugin.given_up")
+    }
+
+    pub(crate) fn take_newest(&self) -> Option<Newest> {
+        poison::lock(&self.newest, "plugin.settings").take()
+    }
+
+    /// Whether the plugin listens for answers to the banners it raises.
+    pub(crate) fn hears_answers(&self) -> bool {
+        let state = self.state();
+        state.listeners.iter().any(|each| each.pattern.matches(Kind::MsgAnswered.name()))
+    }
+
+    /// Whether `observation` is for the plugin at all, whatever it listens for.
+    pub(crate) fn is_told(&self, observation: &Observation) -> bool {
+        observation.to.as_ref().is_none_or(|to| to.is_for(&self.identity))
+            && (!observation.own_holding || self.reads_own_holdings.load(Ordering::Relaxed))
+    }
+
+    /// Whether anything the state holds has a use for `observation`, so that a plugin which hears
+    /// nothing of an event is not given it.
+    pub(crate) fn has_use_for(&self, observation: &Observation) -> bool {
+        if !observation.to.as_ref().is_none_or(|to| to.is_for(&self.identity)) {
+            return false;
+        }
+        // What the plugin keeps for a pane, and what waits for an ending, follow these.
+        let kept_by = [
+            Kind::PaneOpened,
+            Kind::PaneClosed,
+            Kind::PaneForgotten,
+            Kind::Resync,
+            Kind::IntentEnded,
+        ];
+        let state = self.state();
+        kept_by.contains(&observation.kind)
+            || !state.watches.is_empty()
+            || state.listeners.iter().any(|each| each.pattern.matches(observation.kind_name()))
+    }
+
     pub(crate) fn cancel_exec(&self, id: ExecId) {
         if self.state().execs.remove(&id).is_some() {
-            self.env.host().cancel_exec(id);
+            self.env.host().cancel_execs(&[id]);
         }
     }
 
     pub(crate) fn cancel_execs(&self) {
         let jobs = std::mem::take(&mut self.state().execs);
-        for id in jobs.into_keys() {
-            self.env.host().cancel_exec(id);
+        if !jobs.is_empty() {
+            self.env.host().cancel_execs(&jobs.into_keys().collect::<Vec<_>>());
         }
     }
 
@@ -717,6 +1009,16 @@ impl Shared {
         }
     }
 
+    /// Cancels every process the plugin started and, unless a handoff may still fail, every PID it
+    /// watches.
+    pub(crate) fn cancel_io(&self, reason: &'static str) {
+        self.cancel_execs();
+        self.cancel_spawns(reason);
+        if reason != "handoff" {
+            self.cancel_pid_watches();
+        }
+    }
+
     pub(crate) fn cancel_pid_watches(&self) {
         let watches = std::mem::take(&mut self.state().pid_watches);
         for id in watches.into_keys() {
@@ -730,10 +1032,10 @@ impl Shared {
         phase: Phase,
         instructions: u64,
         cpu: Duration,
-        others_bytes: usize,
         world: HandlerWorld,
         linked_settings: Option<(String, Arc<JsonMap>)>,
     ) {
+        let others_bytes = self.env.others_bytes(&self.store);
         let mut state = self.state();
         state.phase = phase;
         state.world = world;
@@ -747,16 +1049,16 @@ impl Shared {
     }
 
     pub(crate) fn world(&self) -> Arc<World> {
-        let mut state = self.state();
-        if let HandlerWorld::Read(world) = &state.world {
-            return Arc::clone(world);
-        }
+        let report = match &self.state().world {
+            HandlerWorld::Read(world) => return Arc::clone(world),
+            HandlerWorld::Report(report) => Some(Arc::clone(report)),
+            HandlerWorld::Unread => None,
+        };
         let mut world = self.env.host().world();
-        if let HandlerWorld::Report(report) = &state.world {
-            world.apply_local_facts(report);
+        if let Some(report) = report {
+            Arc::make_mut(&mut world).apply_local_facts(&report);
         }
-        let world = Arc::new(world);
-        state.world = HandlerWorld::Read(Arc::clone(&world));
+        self.state().world = HandlerWorld::Read(Arc::clone(&world));
         world
     }
 
@@ -1364,6 +1666,23 @@ impl Opts {
     }
 
     /// A table of strings by name, such as the variables of an environment.
+    fn pane_type(&mut self) -> mlua::Result<NewPaneType> {
+        let name = self.string("type")?;
+        let args = match self.take("args") {
+            None => JsonMap::new(),
+            Some(Json::Object(args)) => args,
+            // An empty Lua table reads as an empty list.
+            Some(Json::Array(empty)) if empty.is_empty() => JsonMap::new(),
+            Some(other) => {
+                return Err(wrong(format!(
+                    "{}: `args` must be a table of the type's arguments by name, and is {other}",
+                    self.what
+                )));
+            }
+        };
+        Ok(NewPaneType { name, args })
+    }
+
     fn strings_by_name(&mut self, key: &str) -> mlua::Result<BTreeMap<String, String>> {
         let not_a_table =
             |what: &str| wrong(format!("{what}: `{key}` must be a table of strings by name"));
@@ -1615,6 +1934,7 @@ fn new_pane(opts: &mut Opts, now_ms: u64) -> mlua::Result<Intent> {
         hidden: opts.flag("hidden")?,
         quiet: opts.said("quiet")?,
         show_in_sidebar: opts.said("show_in_sidebar")?,
+        typed: opts.pane_type()?,
         placement: (!placement.is_empty()).then_some(placement),
         guards: opts.guards(now_ms)?,
     })
@@ -2465,6 +2785,9 @@ where
             "?" => mlua::Error::runtime(message),
             place => mlua::Error::runtime(format!("{place}: {message}")),
         };
+        if let Some(gate) = lua.app_data_ref::<Arc<Gate>>() {
+            gate.check().map_err(|refused| at(refused.to_string()))?;
+        }
         let given = A::from_lua_multi(given, lua)
             .map_err(|error| at(format!("wrong argument: {}", crate::runtime::describe(&error))))?;
         function(lua, given).map_err(|error| match error {
@@ -2477,6 +2800,7 @@ where
 /// Makes the plugin's state: the sandbox, the instruction hook, and `zeno`.
 pub(crate) fn new_state(shared: &Arc<Shared>) -> mlua::Result<Lua> {
     let lua = sandbox::new_state(shared.env.limits().memory_bytes)?;
+    lua.set_app_data(Arc::clone(&shared.gate));
     lua.globals().set("os", sandbox::os_table(&lua, &shared.env.clock)?)?;
 
     let hooked = Arc::clone(shared);
@@ -2494,7 +2818,7 @@ pub(crate) fn new_state(shared: &Arc<Shared>) -> mlua::Result<Lua> {
             if spent {
                 return Err(mlua::Error::runtime(BUDGET_EXHAUSTED));
             }
-            if hooked.env.interrupts().stops(hooked.id(), hooked.source.layer) {
+            if hooked.is_interrupted() || hooked.gate.is_left_behind() {
                 return Err(mlua::Error::runtime(TURNED_OFF));
             }
             Ok(VmState::Continue)
@@ -2544,6 +2868,37 @@ fn done_or_reason(lua: &Lua, done: Result<(), zeno_verbs::Reason>) -> mlua::Resu
     match done {
         Ok(()) => Ok((Value::Boolean(true), Value::Nil)),
         Err(reason) => Ok((Value::Nil, Value::String(lua.create_string(reason.as_str())?))),
+    }
+}
+
+/// What the plugin's store holds under `key`.
+fn stored(lua: &Lua, shared: &Shared, pane: Option<&str>, key: &str) -> mlua::Result<Value> {
+    match shared.kept().get(pane, key) {
+        Some(Json::Null) => Ok(Value::NULL),
+        Some(value) => json_to_lua(lua, value),
+        None => Ok(Value::Nil),
+    }
+}
+
+/// Puts `value` in the plugin's store, or takes out what is there for nil. The caller holds the
+/// store's writers off.
+fn store(
+    lua: &Lua,
+    shared: &Shared,
+    what: &str,
+    pane: Option<&str>,
+    key: &str,
+    value: &Value,
+) -> mlua::Result<MultiValue> {
+    if value.is_nil() {
+        shared.kept().delete(pane, key);
+        return Ok(done(Value::Boolean(true)));
+    }
+    let value = json_arg(what, value)?;
+    let others_bytes = shared.state().others_bytes;
+    match shared.kept().set(pane, key, value, others_bytes) {
+        Ok(()) => Ok(done(Value::Boolean(true))),
+        Err(reason) => refused(lua, reason),
     }
 }
 
@@ -3195,9 +3550,9 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             };
             let world = this.world();
             let panes = lua.create_table()?;
-            let seen = |pane: &&Pane| filter.matches(&Seen { pane, world: &world });
+            let seen = |pane: &&Arc<Pane>| filter.matches(&Seen { pane, world: &world });
             for pane in world.panes.iter().filter(seen) {
-                let pane = serde_json::to_value(pane).map_err(mlua::Error::external)?;
+                let pane = serde_json::to_value(&**pane).map_err(mlua::Error::external)?;
                 panes.raw_push(json_to_lua(lua, &pane)?)?;
             }
             Ok(panes)
@@ -3254,6 +3609,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             let groups: Vec<_> = world
                 .groups
                 .iter()
+                .map(Arc::as_ref)
                 .filter(|group| named.as_ref().is_none_or(|named| group.record.group == *named))
                 .collect();
             let groups = serde_json::to_value(groups).map_err(mlua::Error::external)?;
@@ -3286,15 +3642,15 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
         "holding",
         located(lua, move |lua, own: bool| {
             if own {
-                this.reads_own_holdings.store(true, std::sync::atomic::Ordering::Relaxed);
+                this.reads_own_holdings.store(true, Ordering::Relaxed);
             }
             let world = this.world();
-            let holding = if own {
-                serde_json::to_value(world.holdings_with_own(this.id().as_str()))
-            } else {
-                serde_json::to_value(&world.holdings)
+            let mut holdings = world.holdings.clone();
+            this.env.host().time_holdings(&mut holdings);
+            if own {
+                holdings = world.with_own_holdings(holdings, this.id().as_str());
             }
-            .map_err(mlua::Error::external)?;
+            let holding = serde_json::to_value(holdings).map_err(mlua::Error::external)?;
             json_to_lua(lua, &holding)
         })?,
     )?;
@@ -3339,7 +3695,8 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
         located(lua, move |lua, (name, pane, opts): (String, Option<String>, Value)| {
             let what = match name.as_str() {
                 "post" | "ring" => format!("zeno.{name}"),
-                "compact" | "clear" | "type" | "close" => format!("pane:{name}"),
+                "compact" | "clear" | "close" => format!("pane:{name}"),
+                    "type" => "pane:type_line".to_string(),
                 "canvas_open" => "zeno.canvas.open".to_string(),
                 "canvas_write" => "zeno.canvas.write".to_string(),
                 name if name.contains('.') => format!("zeno.{name}"),
@@ -3418,9 +3775,8 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             // The runtime answers a repeat itself: only a name that is new, or whose last try
             // allows another now, reaches the daemon (section 5.4).
             let calling = {
-                let mut state = this.state();
-                state.counters.intents_called += 1;
-                state.kept.operations().calling(&operation, &call.work, now_ms)
+                this.state().counters.intents_called += 1;
+                this.kept().operations().calling(&operation, &call.work, now_ms)
             };
             let (left, repeat) = match calling {
                 Calling::Reused => {
@@ -3431,9 +3787,9 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                     (apart.called(&operation, call, &refused, now_ms), false)
                 }
                 Calling::Remembered => {
-                    let mut state = this.state();
-                    state.kept.operations_mut().repeated_by(&operation, call.watch);
-                    let Some(known) = state.kept.operations().get(&operation) else {
+                    let mut kept = this.kept();
+                    kept.operations_mut().repeated_by(&operation, call.watch);
+                    let Some(known) = kept.operations().get(&operation) else {
                         return Err(wrong(format!("{what}: the operation was forgotten mid-call")));
                     };
                     (known.clone(), true)
@@ -3454,9 +3810,10 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                         fields.insert("outcome".to_string(), ending.outcome.as_str().to_string());
                     }
                     this.log(LogLevel::Info, "plugin.intent", fields);
-                    let mut state = this.state();
-                    state.counters.intents_refused += u64::from(called.submission.is_none());
-                    (state.kept.operations_mut().called(&operation, call, &called, now_ms), false)
+                    this.state().counters.intents_refused +=
+                        u64::from(called.submission.is_none());
+                    let mut kept = this.kept();
+                    (kept.operations_mut().called(&operation, call, &called, now_ms), false)
                 }
             };
             // A remembered retry or an immediate refusal may have no ending event to arm it.
@@ -3750,9 +4107,9 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
         located(lua, move |_, (what, operation): (String, Value)| {
             let operation = operation_arg(&what, &operation)?;
             this.env.host().forget(this.identity(), &operation);
-            let mut state = this.state();
-            if state.kept.operations().get(&operation).is_some() {
-                state.kept.operations_mut().forget(&operation);
+            let mut kept = this.kept();
+            if kept.operations().get(&operation).is_some() {
+                kept.operations_mut().forget(&operation);
             }
             Ok(())
         })?,
@@ -3763,7 +4120,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
         "intent",
         located(lua, move |lua, (what, operation): (String, Value)| {
             let operation = operation_arg(&what, &operation)?;
-            let remembered = this.state().kept.operations().get(&operation).cloned();
+            let remembered = this.kept().operations().get(&operation).cloned();
             let read = || this.env.host().read(this.identity(), &operation);
             let known = match remembered {
                 Some(known)
@@ -3810,12 +4167,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     raw.set(
         "store_get",
         located(lua, move |lua, (pane, key): (Option<String>, String)| {
-            let state = this.state();
-            match state.kept.get(pane.as_deref(), &key) {
-                Some(Json::Null) => Ok(Value::NULL),
-                Some(value) => json_to_lua(lua, value),
-                None => Ok(Value::Nil),
-            }
+            stored(lua, &this, pane.as_deref(), &key)
         })?,
     )?;
 
@@ -3823,17 +4175,23 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     raw.set(
         "store_set",
         located(lua, move |lua, (pane, key, value): (Option<String>, String, Value)| {
-            if value.is_nil() {
-                this.state().kept.delete(pane.as_deref(), &key);
-                return Ok(done(Value::Boolean(true)));
-            }
-            let value = json_arg("store:set", &value)?;
-            let mut state = this.state();
-            let others_bytes = state.others_bytes;
-            match state.kept.set(pane.as_deref(), &key, value, others_bytes) {
-                Ok(()) => Ok(done(Value::Boolean(true))),
-                Err(reason) => refused(lua, reason),
-            }
+            let _writing = this.store.writing();
+            store(lua, &this, "store:set", pane.as_deref(), &key, &value)
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "store_update",
+        located(lua, move |lua, (pane, key, change): (Option<String>, String, Value)| {
+            let change = function_arg("store:update", change)?;
+            let _writing = this.store.writing();
+            let held = stored(lua, &this, pane.as_deref(), &key)?;
+            // Wrapped, since what it says holds its own place in the source.
+            let changed: Value = this.gate.updating(|| change.call(held)).map_err(|error| {
+                mlua::Error::CallbackError { traceback: String::new(), cause: Arc::new(error) }
+            })?;
+            store(lua, &this, "store:update", pane.as_deref(), &key, &changed)
         })?,
     )?;
 
@@ -3841,14 +4199,15 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     raw.set(
         "store_delete",
         located(lua, move |_, (pane, key): (Option<String>, String)| {
-            Ok(this.state().kept.delete(pane.as_deref(), &key))
+            let _writing = this.store.writing();
+            Ok(this.kept().delete(pane.as_deref(), &key))
         })?,
     )?;
 
     let this = Arc::clone(shared);
     raw.set(
         "store_keys",
-        located(lua, move |_, pane: Option<String>| Ok(this.state().kept.keys(pane.as_deref())))?,
+        located(lua, move |_, pane: Option<String>| Ok(this.kept().keys(pane.as_deref())))?,
     )?;
 
     let this = Arc::clone(shared);
@@ -3876,9 +4235,9 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             };
             opts.done()?;
             let mut state = this.state();
-            let before = (state.kept.timers().to_vec(), state.generations.clone());
-            let others_bytes = state.others_bytes;
-            match state.kept.schedule(timer, others_bytes) {
+            let mut kept = this.kept();
+            let before = (kept.timers().to_vec(), state.generations.clone());
+            match kept.schedule(timer, state.others_bytes) {
                 Ok(_) => {
                     state.timers_before.get_or_insert(before);
                     state.save_now = true;
@@ -3897,8 +4256,9 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
         "unschedule",
         located(lua, move |_, key: String| {
             let mut state = this.state();
-            let before = (state.kept.timers().to_vec(), state.generations.clone());
-            let removed = state.kept.unschedule(&key).is_some();
+            let mut kept = this.kept();
+            let before = (kept.timers().to_vec(), state.generations.clone());
+            let removed = kept.unschedule(&key).is_some();
             if removed {
                 state.timers_before.get_or_insert(before);
                 state.save_now = true;
@@ -3913,7 +4273,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
         "scheduled",
         located(lua, move |lua, ()| {
             let timers =
-                serde_json::to_value(this.state().kept.timers()).map_err(mlua::Error::external)?;
+                serde_json::to_value(this.kept().timers()).map_err(mlua::Error::external)?;
             json_to_lua(lua, &timers)
         })?,
     )?;
@@ -3963,15 +4323,15 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                     return refused(lua, reason);
                 }
                 let before = {
-                    let mut state = this.state();
-                    let before = state.kept.records().to_vec();
-                    let others_bytes = state.others_bytes;
-                    let kept = if durable { value } else { None };
-                    if let Err(reason) = state.kept.keep_record(
+                    let others_bytes = this.state().others_bytes;
+                    let mut kept = this.kept();
+                    let before = kept.records().to_vec();
+                    let value = if durable { value } else { None };
+                    if let Err(reason) = kept.keep_record(
                         &namespace,
                         &key,
                         pane.as_deref(),
-                        kept,
+                        value,
                         set_at_ms,
                         others_bytes,
                     ) {
@@ -3979,13 +4339,13 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                     }
                     before
                 };
-                match this.env.host().publish(this.id(), publication) {
+                match this.publish(publication) {
                     Ok(()) => Ok(done(Value::Boolean(true))),
                     Err(reason) => {
                         // A record the host refused is not one to publish again after a restart.
-                        let mut state = this.state();
-                        if state.kept.records() != before {
-                            state.kept.restore_records(before);
+                        let mut kept = this.kept();
+                        if kept.records() != before {
+                            kept.restore_records(before);
                         }
                         refused(lua, reason)
                     }
@@ -4011,8 +4371,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                 Some(decoration)
             };
             let publication = Publication::Decoration { pane, key, decoration };
-            let published = caps::check(&publication)
-                .and_then(|()| this.env.host().publish(this.id(), publication));
+            let published = caps::check(&publication).and_then(|()| this.publish(publication));
             match published {
                 Ok(()) => Ok(done(Value::Boolean(true))),
                 Err(reason) => refused(lua, reason),
@@ -4028,7 +4387,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             if name.is_empty() || name.len() > 64 || name.chars().any(char::is_control) {
                 return Err(wrong(format!("{what}: a tag is one line of 1 to 64 bytes")));
             }
-            match this.env.host().publish(this.id(), Publication::Tag { pane, name, on }) {
+            match this.publish(Publication::Tag { pane, name, on }) {
                 Ok(()) => Ok(done(Value::Boolean(true))),
                 Err(reason) => refused(lua, reason),
             }
@@ -4068,8 +4427,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                     value: value.clone(),
                     at_ms,
                 };
-                let published = caps::check(&publication)
-                    .and_then(|()| this.env.host().publish(this.id(), publication));
+                let published = caps::check(&publication).and_then(|()| this.publish(publication));
                 match published {
                     Ok(()) => {
                         this.state().emitted.push(observation.plugin_event(
@@ -4150,12 +4508,19 @@ mod tests {
     fn each_push_keeps_what_it_replaces_stopped_until_it_is_loaded() {
         use crate::loader::Layer;
         let (interrupts, plugin) = (Interrupts::default(), PluginId::new("subject").unwrap());
+        let old = interrupts.number_state();
         interrupts.stop_replaced(&plugin);
         interrupts.stop_replaced(&plugin);
-        assert!(!interrupts.stops(&plugin, Layer::Builtin));
+        assert!(!interrupts.stops(&plugin, Layer::Builtin, old));
+        assert!(interrupts.stops(&plugin, Layer::Local, old));
+
+        let first_push = interrupts.number_state();
+        assert!(!interrupts.stops(&plugin, Layer::Local, first_push), "it is being loaded");
         interrupts.release_replaced(&plugin);
-        assert!(interrupts.stops(&plugin, Layer::Local));
+        assert!(interrupts.stops(&plugin, Layer::Local, first_push), "the second replaces it");
+
+        let second_push = interrupts.number_state();
         interrupts.release_replaced(&plugin);
-        assert!(!interrupts.stops(&plugin, Layer::Local));
+        assert!(!interrupts.stops(&plugin, Layer::Local, second_push));
     }
 }

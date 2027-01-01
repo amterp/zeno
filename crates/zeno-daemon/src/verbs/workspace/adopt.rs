@@ -275,14 +275,7 @@ fn owner(shared: &Shared, helper: &Row) -> Result<Owner, Ending> {
     let Some(machine) = &helper.machine else {
         return Ok(Owner { id: DaemonId::new(shared.api.source().daemon), link: None });
     };
-    let owner = Owner::remote(shared, DaemonId::new(machine))?;
-    if owner.link.as_ref().is_some_and(|link| link.speaks.minor < proto::version::TAB_PART_ADOPTS) {
-        return Err(refused(
-            Reason::PeerTooOld,
-            format!("{machine} is too old to change a helper's parent for another machine"),
-        ));
-    }
-    Ok(owner)
+    Owner::remote(shared, DaemonId::new(machine))
 }
 
 /// Has the daemon holding `helper` make it `heir`'s helper. False when it was already.

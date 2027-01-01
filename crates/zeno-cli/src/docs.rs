@@ -108,6 +108,11 @@ pub const TOPICS: &[Topic] = &[
         text: include_str!("../../../docs/cli/headless.md"),
     },
     Topic {
+        name: "migrate",
+        about: "what each release broke, and what to do about it",
+        text: include_str!("../../../docs/cli/migrate.md"),
+    },
+    Topic {
         name: "limits",
         about: "what this surface cannot do, and what to do instead",
         text: include_str!("../../../docs/cli/limits.md"),

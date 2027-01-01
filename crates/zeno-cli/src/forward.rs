@@ -142,6 +142,26 @@ pub(crate) fn ask(
     timeout: Duration,
     since: u32,
 ) -> Result<proto::Answer, Trouble> {
+    let (socket, stream, welcome) = reached(environment, timeout)?;
+    ask_at(asked, &socket, stream, &welcome, timeout, since)
+}
+
+/// Asks the coordinator for something that ends when it ends, such as a copy, and returns its
+/// answer whatever that is.
+pub(crate) fn ask_for_as_long_as_it_takes(
+    asked: proto::session_request::Request,
+    environment: &BTreeMap<String, String>,
+) -> Result<proto::Answer, Trouble> {
+    let (socket, mut stream, _) = reached(environment, COMMAND_TIMEOUT)?;
+    let service = proto::request::Service::Session(proto::SessionRequest { request: Some(asked) });
+    daemon::send(&mut stream, &socket, &proto::Request { id: 1, service: Some(service) })?;
+    daemon::answer_within(&mut stream, &socket, None)
+}
+
+fn reached(
+    environment: &BTreeMap<String, String>,
+    timeout: Duration,
+) -> Result<(PathBuf, UnixStream, proto::Welcome), Trouble> {
     let socket = coordinator(environment)?;
     let mut stream = UnixStream::connect(&socket)
         .map_err(|error| Trouble::Unreachable(format!("{}: {error}", socket.display())))?;
@@ -149,7 +169,7 @@ pub(crate) fn ask(
     let _ = stream.set_write_timeout(Some(timeout));
     let welcome = connection::open(&mut stream, ConnectionKind::Control, "zeno SSH")
         .map_err(|error| Trouble::Unreachable(error.to_string()))?;
-    ask_at(asked, &socket, stream, &welcome, timeout, since)
+    Ok((socket, stream, welcome))
 }
 
 fn ask_at(

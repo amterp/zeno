@@ -139,7 +139,24 @@ enum SyntheticInput {
     path.append((.leftMouseUp, end))
     let flags = NSEvent.ModifierFlags(zenoNames: drag.modifiers)
     var took = ""
-    holding(flags) { took = press(.leftMouseDown, then: path, from, flags, count: 1) }
+    guard let pane = HeadlessPointer.view(at: from.point, in: from.window) as? SurfaceView else {
+      holding(flags) { took = press(.leftMouseDown, then: path, from, flags, count: 1) }
+      return took
+    }
+    holding(flags) { took = send(.leftMouseDown, from, flags, count: 1) }
+    let rest: @MainActor () -> Void = {
+      holding(flags) {
+        for (type, point) in path {
+          if let event = mouse(type, at: point, in: from.window, flags, count: 1) {
+            deliver(event, in: from.window)
+          }
+        }
+        HeadlessPointer.released()
+        HeadlessScreen.shared.pressedButtons = 0
+      }
+    }
+    // A person holds the button until the file comes along, which takes the core's answer.
+    if !pane.whenFilesAreFound(rest) { rest() }
     return took
   }
 

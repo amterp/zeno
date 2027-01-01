@@ -2,9 +2,10 @@
 //! daemon-live-handoff).
 //!
 //! The daemon being replaced starts its successor with one end of a socket pair and hands it,
-//! in order, the socket, the session, the terminals and the canvases. Each terminal sends its
-//! PTY master, its record and a replay. Each canvas sends its record and the successor reads
-//! its document from disk. Until the successor says it serves, the old daemon keeps every
+//! in order, the socket, the session, the terminals and the panes that run no program. Each
+//! terminal sends its PTY master, its record and a replay. Any other pane sends its record, and
+//! the successor reads a canvas's document from disk and starts a type's code once it serves.
+//! Until the successor says it serves, the old daemon keeps every
 //! descriptor and holds its accept loop, its persister and the terminal readers.
 //!
 //! Connections are not carried over. Each one ends when the old daemon exits, and its client
@@ -28,8 +29,8 @@ use zeno_core::diagnostics::log;
 use zeno_core::fields;
 use zeno_core::telemetry::event::{ErrorCode, Subsystem};
 use zeno_daemon_proto::version::{
-    CANVASES, CONVERSATION_PANES, FLOATING_PANES, PLUGINS, PROGRAM_RESUME, PROTOCOL, TRAILING_LOGS,
-    compatible,
+    CANVASES, CONVERSATION_PANES, FLOATING_PANES, PANE_TYPES, PLUGINS, PROGRAM_RESUME, PROTOCOL,
+    TRAILING_LOGS, compatible,
 };
 use zeno_daemon_proto::{self as proto, connection, handoff};
 use zeno_lua::host::{PluginId, PluginIdentity};
@@ -45,7 +46,8 @@ use crate::persist::{self, Persister};
 use crate::pty::Grid;
 use crate::server::Socket;
 use crate::session::{
-    HandedPane, Handing, Places, Replacement, Reply, Resuming, Saved, SavedResumeLeft, Shared, Stop,
+    HANDING_OVER, HandedPane, Handing, Places, Programless, Replacement, Reply, Resuming, Saved,
+    SavedResumeLeft, Shared, Stop, saved_document,
 };
 use zeno_descriptors::Sealing;
 
@@ -240,6 +242,7 @@ pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Hand
     }
     // Before the new daemon starts, since ending an SSH forward can wait on ssh, and the new daemon
     // waits only so long for its session.
+    shared.copies.stop(HANDING_OVER);
     shared.machine_links.pause();
     if !shared.canvases.drain_for_handoff(STEP) {
         let why = "the daemon's canvas requests did not finish in time".to_string();
@@ -269,7 +272,7 @@ pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Hand
             let subscribers = shared.lock().replaced(pid, accepted.daemon_version.clone());
             shared.api.end_all(zeno_api::ended::Reason::Replaced);
             faults.pause("after-serving", &shared.socket.path);
-            let detaches = close_handed_panes(&handing.panes);
+            let detaches = close_handed_panes(&handing);
             // This daemon exits once it has answered, and a bridge whose detach was still
             // queued would read a hang-up rather than REPLACED, and end rather than attach again.
             // The detach goes ahead of queued output, so it is written within this bound unless
@@ -326,9 +329,12 @@ pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Hand
     }
 }
 
-fn close_handed_panes(panes: &[HandedPane]) -> Vec<crate::stream::Written> {
+fn close_handed_panes(handing: &Handing) -> Vec<crate::stream::Written> {
     let mut detaches = Vec::new();
-    for pane in panes {
+    for pane in &handing.rows {
+        detaches.extend(pane.screen.close(proto::DetachReason::Replaced));
+    }
+    for pane in &handing.panes {
         detaches.extend(pane.io.close(proto::DetachReason::Replaced));
         let dropped = pane.io.dropped_at_handoff();
         if !dropped.is_empty() {
@@ -369,6 +375,7 @@ fn resume_after_failure(shared: &Arc<Shared>) {
     shared.schedules.thaw();
     shared.workspace.thaw();
     MachineLinks::start(shared);
+    shared.copies.resume();
     shared.doorbell.nudge();
 }
 
@@ -423,10 +430,7 @@ fn handed(
         protocol: Some(PROTOCOL),
         daemon_version: env!("CARGO_PKG_VERSION").to_string(),
         pid: std::process::id(),
-        panes: u32::try_from(
-            handing.panes.len() + handing.canvases.len() + handing.conversations.len(),
-        )
-        .map_err(|error| error.to_string())?,
+        panes: u32::try_from(handing.pane_count()).map_err(|error| error.to_string())?,
     };
     send(&mut link, handoff::Message::Offer(offer))?;
     let accepted = match receive(&mut link, "an accept")? {
@@ -447,6 +451,7 @@ fn handed(
     // Plugins' intents stop before anything is captured, so none acts on a pane after its
     // record was taken: a pane closed or typed into then would be in neither daemon's state.
     shared.plugins.freeze().map_err(Failure::ThisDaemon)?;
+    shared.lock().stop_views();
     // The schedules too: a command started after this would be started again by the daemon
     // taking over, which reads the file as it stands now.
     if !shared.schedules.freeze() {
@@ -494,8 +499,9 @@ fn handed(
     for pane in &handing.panes {
         send_pane(&mut link, pane, protocol.minor >= PROGRAM_RESUME)?;
     }
-    for record in handing.canvases.iter().map(|canvas| &canvas.record).chain(&handing.conversations)
-    {
+    let canvases = handing.canvases.iter().map(|canvas| &canvas.record);
+    let rows = handing.rows.iter().map(|rows| &rows.record);
+    for record in canvases.chain(&handing.conversations).chain(rows) {
         send(
             &mut link,
             handoff::Message::Pane(Box::new(handoff::Pane {
@@ -678,6 +684,17 @@ fn check_document_protocol(state: &persist::State, protocol: proto::Version) -> 
             "a live or remembered conversation requires handoff protocol 1.{CONVERSATION_PANES}; the successor speaks {protocol}"
         ));
     }
+    let typed: Vec<&str> = state
+        .recorded_panes()
+        .filter(|pane| pane.needs_types())
+        .map(|pane| pane.name.as_str())
+        .collect();
+    if protocol.minor < PANE_TYPES && !typed.is_empty() {
+        return Err(format!(
+            "the types of panes {}, live or remembered, require handoff protocol 1.{PANE_TYPES}; the successor speaks {protocol}",
+            typed.join(", ")
+        ));
+    }
     if protocol.minor < CANVASES && state.canvas_names().next().is_some() {
         return Err(format!(
             "a live or remembered canvas requires handoff protocol 1.{CANVASES}; the successor speaks {protocol}"
@@ -857,6 +874,9 @@ pub(crate) fn take_over(
     if faults.has("accept-1.16") {
         protocol.minor = CANVASES - 1;
     }
+    if faults.has("accept-1.31") {
+        protocol.minor = PANE_TYPES - 1;
+    }
     let accept = handoff::Accept {
         protocol: Some(protocol),
         daemon_version: env!("CARGO_PKG_VERSION").to_string(),
@@ -885,6 +905,7 @@ pub(crate) fn take_over(
         let mut session = shared.lock();
         session.drop_resumes_left(clock::now());
         session.release_readers();
+        session.start_views();
     }
     shared.point_link();
     crate::serve(&shared, signals, stopping)?;
@@ -1207,7 +1228,7 @@ fn adopt_panes(
         adopt_terminal(link, shared, &mut remaining, live)?;
     }
     for _ in terminal_count..saved.len() {
-        adopt_document(link, shared, &mut remaining)?;
+        adopt_programless(link, shared, &mut remaining)?;
     }
     if terminal_count < saved.len() {
         shared.lock().order_handed_panes(saved);
@@ -1271,6 +1292,7 @@ fn adopt_terminal(
     let quiet_before_orphaned = saved.quiet_before_orphaned;
     let kept_after_parent_closed = saved.kept_after_parent_closed;
     let hidden_from = saved.hidden_from.as_ref();
+    let typed = saved.typed.as_ref();
     let adopted = shared.lock().adopt(
         record,
         grid,
@@ -1307,6 +1329,7 @@ fn adopt_terminal(
             quiet_before_orphaned,
             kept_after_parent_closed,
             hidden_from,
+            typed,
             episodes: &saved.episodes,
             delegations: &pane.delegations,
         },
@@ -1314,48 +1337,36 @@ fn adopt_terminal(
     adopted.or_else(|problem| refuse(link, problem))
 }
 
-fn adopt_document(
+fn adopt_programless(
     link: &mut UnixStream,
     shared: &Shared,
     remaining: &mut HashMap<&str, &persist::Pane>,
 ) -> Result<(), String> {
-    let mut pane = match receive(link, "a document pane record")? {
+    let mut pane = match receive(link, "the record of a pane with no program")? {
         handoff::Message::Pane(pane) => pane,
-        other => return Err(unexpected("a document pane record", &other)),
+        other => return Err(unexpected("the record of a pane with no program", &other)),
     };
-    let Some(record) = pane.record.take() else {
-        return refuse(link, "the document pane record is missing".to_string());
+    let Some(mut record) = pane.record.take() else {
+        return refuse(link, "the record of a pane with no program is missing".to_string());
     };
-    let name = &record.pane;
+    record.fill_type();
+    let name = record.pane.clone();
     if *pane != handoff::Pane::default() {
-        return refuse(link, format!("document pane {name} carries terminal state"));
+        return refuse(link, format!("pane {name} runs no program and carries terminal state"));
     }
     let Some(saved) = remaining.remove(name.as_str()) else {
-        return refuse(link, format!("document pane {name} does not match the handed session"));
+        return refuse(link, format!("pane {name} does not match the handed session"));
     };
-    if saved.conversation.is_some() {
-        let expected = proto::Pane {
-            former_names: record.former_names.clone(),
-            ..crate::session::saved_conversation_record(saved)
-        };
-        if record != expected {
-            return refuse(link, format!("conversation {name} does not match its handed record"));
-        }
-        shared.lock().adopt_document(record, saved.hidden_from.clone());
-        return Ok(());
-    }
-    let Some(canvas) = &saved.canvas else {
-        return refuse(link, format!("canvas {name} was a terminal in the handed session"));
-    };
-    let document = match shared.canvases.read(name) {
+    let document = match saved_document(saved, &shared.canvases) {
         Ok(document) => document,
         Err(error) => return refuse(link, format!("could not read canvas {name}: {error}")),
     };
-    if record.canvas() != Some(&document.metadata(canvas.opened_by.clone())) {
-        return refuse(link, format!("canvas {name}'s file does not match its handed record"));
+    let expected = Programless::saved(saved, document.as_ref());
+    if (&record.kind, &record.r#type) != (&expected.record.kind, &expected.record.r#type) {
+        return refuse(link, format!("pane {name} does not match its handed record"));
     }
-    shared.lock().adopt_document(record, saved.hidden_from.clone());
-    Ok(())
+    let adopted = shared.lock().adopt_programless(Programless { record, ..expected });
+    adopted.or_else(|problem| refuse(link, problem))
 }
 
 fn send_pane(link: &mut UnixStream, pane: &HandedPane, carries_resume: bool) -> Result<(), String> {

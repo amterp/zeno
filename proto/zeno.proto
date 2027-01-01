@@ -194,6 +194,9 @@ message Request {
     ConfirmOverlayEffect confirm_overlay_effect = 322;
     LinkMatchOverlay link_match_overlay = 323;
     BeginShellAction begin_shell_action = 324;
+    ResolvePaneFiles resolve_pane_files = 410;
+    FetchPaneFile fetch_pane_file = 411;
+    CancelCopy cancel_copy = 412;
   }
 
   // The window this request is for, by its name: `window-2`. Empty leaves it to the core, which
@@ -969,7 +972,8 @@ message PluginActionStrings {
 }
 
 message PluginActionWhen {
-  optional string kind = 1;
+  reserved 1;
+  reserved "kind";
   PluginActionStrings harness = 2;
   PluginActionStrings state = 3;
   optional bool floating = 4;
@@ -992,6 +996,10 @@ message PluginActionWhen {
   optional string tag = 14;
   // Whether text is selected in the pane.
   optional bool selection = 15;
+  // The names of the types it may have.
+  PluginActionStrings type = 16;
+  // What it holds: `shell`, `rows`, `web` or `conversation`.
+  optional string content = 17;
 }
 
 message OmniBarPane {
@@ -1994,6 +2002,13 @@ message SplitPane {
   string relative_cwd = 45;
   // Defaults to true. False excludes the pane from the sidebar.
   optional bool show_in_sidebar = 46;
+
+  // The new pane's type, by name, or empty for a shell. The daemon knows the types and refuses a
+  // name or an argument it does not.
+  string type = 47;
+
+  // What the type is made with: a JSON object keyed by argument name. Empty means none.
+  string args_json = 48;
 }
 
 enum CanvasKind {
@@ -3444,13 +3459,47 @@ message PaneLinkOpening {
   bool forwarding = 1;
 }
 
-// Files dropped on a terminal pane, by their absolute paths on this machine. Their escaped
-// paths are pasted into that pane; for a pane on an SSH machine each file is first copied
-// there, and the paths pasted are the copies'. FileDropChanged says how a copy is going.
+// Files dropped on a terminal pane. Their escaped paths are pasted into it. A file on another
+// machine than the pane's is first copied to the pane's, and the path pasted is the copy's.
+// FileDropChanged says how a copy is going. Names files by `paths` or by `files`, not both.
 message DropFiles {
   string daemon_id = 1;
   string pane_id = 2;
+  // Absolute, on this machine, as the Finder gives them.
   repeated string paths = 3;
+  // Dragged out of a pane.
+  repeated PaneFile files = 4;
+}
+
+// A file or folder on one of the machines a window shows.
+message PaneFile {
+  // The SSH machine it is on, or empty when it is on this one.
+  string machine = 1;
+  string path = 2;
+  bool folder = 3;
+  // This machine's end of the SSH link it was found over. The file is not copied once the
+  // machine's name leads anywhere else.
+  string link = 4;
+}
+
+// Finds the files that `file://` links in a pane name. PaneFilesResolved answers.
+message ResolvePaneFiles {
+  uint64 request_id = 1;
+  string daemon_id = 2;
+  repeated string urls = 3;
+}
+
+// Copies a file into a directory on this machine, under its own name. PaneFileFetched answers
+// once it is there.
+message FetchPaneFile {
+  uint64 fetch_id = 1;
+  PaneFile file = 2;
+  string directory = 3;
+}
+
+// Ends a running copy, leaving nothing of it at the target. Does nothing when it has ended.
+message CancelCopy {
+  string id = 1;
 }
 
 // Opens a TCP port a pane's process tree listens on in this window's browser. For a pane on an
@@ -4658,6 +4707,9 @@ message Event {
     TakeWindowScreenshot take_window_screenshot = 342;
     GiveInput give_input = 344;
     ScrollCanvasPage scroll_canvas_page = 346;
+    CopiesChanged copies_changed = 410;
+    PaneFilesResolved pane_files_resolved = 411;
+    PaneFileFetched pane_file_fetched = 412;
   }
 
   // The window this event is for, by its name, or empty for one about the whole app: what the
@@ -4775,6 +4827,42 @@ message FileDropChanged {
   string pane_id = 2;
   bool copying = 3;
   string error = 4;
+}
+
+message PaneFilesResolved {
+  uint64 request_id = 1;
+  // In the links' order. Empty when `error` is set.
+  repeated PaneFile files = 2;
+  string error = 3;
+}
+
+message PaneFileFetched {
+  uint64 fetch_id = 1;
+  // Where the copy is. Empty when there is none.
+  string path = 2;
+  string error = 3;
+  bool canceled = 4;
+}
+
+// Every copy between machines that has run for over a second, whoever asked for it. Sent at least
+// once a second while there is one, so a window opened during a copy need not ask, and once more,
+// empty, when the last has ended.
+message CopiesChanged {
+  repeated RunningCopy copies = 1;
+}
+
+message RunningCopy {
+  string id = 1;
+  // What is copied, to be shown: `shot.png`, or `shot.png +2` for three files.
+  string title = 2;
+  // The SSH machine it goes to, or comes from when it goes to this one.
+  string machine = 3;
+  // From 0 to 1. Absent while its size is not known yet.
+  optional double progress = 4;
+  // Nothing has moved for a while.
+  bool stalled = 5;
+  // Quitting the app ends it.
+  bool ends_with_app = 6;
 }
 
 // A program in a pane set the clipboard (OSC 52), and the config allows it. Only ever the
@@ -5370,12 +5458,19 @@ message RosterPane {
     CanvasInfo canvas = 22;
     ConversationTarget conversation = 25;
     Terminal terminal = 27;
+    Rows rows = 31;
   }
+  // The name of the type the pane was made with, and where that type came from.
+  string type = 32;
+  string type_source = 33;
   // Defaults to true. False excludes the pane from the sidebar.
   optional bool show_in_sidebar = 30;
 }
 
 message Terminal {}
+
+// A pane whose type draws rows on the terminal grid. No program runs in it.
+message Rows {}
 
 // Everything this window is showing, as one message.
 //

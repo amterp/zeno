@@ -1,7 +1,7 @@
 id = "ssh-file-copy"
 question = "How does Zeno copy files over a configured SSH link?"
 tags = ["ssh", "cli", "files"]
-paths = ["crates/zeno-cli/src/copy.rs", "docs/cli/ssh.md"]
+paths = ["crates/zeno-cli/src/copy.rs", "crates/zeno-daemon/src/copies.rs", "crates/zeno-ssh/src/copy.rs", "crates/zeno-ssh/src/traffic.rs", "docs/cli/ssh.md"]
 
 [[revisions]]
 id = "8vp2iodl"
@@ -22,3 +22,43 @@ file bytes out of the daemon control protocol. A staged copy avoids replacing an
 with a partial transfer.
 '''
 review = "Overnight design decision for morning review"
+
+[[revisions]]
+id = "m79pk9rt"
+base = "8vp2iodl"
+date = 2026-12-31
+recorded_by = "other"
+level = "owner-nodded"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+The coordinator's daemon runs every copy of files between machines: zeno cp, files dropped on a
+pane, and programs. Either end can be this machine or an SSH machine, and the bytes pass through the
+coordinator. tar at the source writes to tar at the target, so a folder keeps its links.
+
+Copies use a second SSH connection to the machine. It opens when first needed, is shared by
+everything that moves many bytes, and closes when idle. Where a second login fails, copies use the
+panes' connection.
+
+The target unpacks beside the destination, compares the size with the original's, and moves the
+copy into place only then. A taken name gets a number, except in zeno cp, which replaces the file at
+the path it is given. A canceled or failed copy leaves nothing under the real name. If the connection
+ends before the last step is confirmed, the copy is reported as unconfirmed and is not retried.
+
+A copy that lasts over a second is shown in Zeno with its name, machine, progress and a cancel
+button, and says so once nothing has moved for 5 seconds.
+'''
+why = '''
+Everything on one SSH connection shares a TCP stream, so a key typed during a copy waited behind the
+copy's bytes, over a second on a 2 MB/s link. The daemon holds the SSH connections, and zeno cp works
+with no window open, so the service is there and not in the window's core. Two SSH machines may not
+reach each other. SFTP dropped symlinks without an error and took 11 times as long as tar on many
+small files. A copy checked and renamed at the end never leaves a partial file under the real name.
+'''
+change = "One copy service in the coordinator's daemon runs every copy, with tar over an SSH connection of its own, progress and cancel. SFTP is gone."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-30
+  quote = "this all seems pretty reasonable. I approve it."
+  note = "Asked to approve the pane types design, which lists this among the recorded decisions it changes."

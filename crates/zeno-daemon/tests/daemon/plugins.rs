@@ -94,7 +94,7 @@ fn saved_once(daemon: &Daemon, key: &str, wanted: &Value) -> Value {
     })
 }
 
-fn plugins(control: &mut Control, request: S) -> proto::Plugins {
+pub(crate) fn plugins(control: &mut Control, request: S) -> proto::Plugins {
     match expect(control, session(request), proto::Outcome::Done).answer.detail {
         Some(proto::answer::Detail::Plugins(plugins)) => plugins,
         other => panic!("answered with {other:?} rather than the plugins"),
@@ -105,7 +105,7 @@ fn listed(control: &mut Control) -> proto::Plugins {
     plugins(control, S::ListPlugins(ListPlugins {}))
 }
 
-fn health(plugins: &proto::Plugins, name: &str) -> proto::PluginHealth {
+pub(crate) fn health(plugins: &proto::Plugins, name: &str) -> proto::PluginHealth {
     let report = plugins.plugins.iter().find(|report| report.name == name);
     report.unwrap_or_else(|| panic!("no plugin {name} in {plugins:?}")).health()
 }
@@ -616,11 +616,11 @@ zeno.on("msg.posted", function(ev)
   elseif verb == "cancel" then
     pane:cancel(op)
   elseif verb == "type" then
-    answered(op, pane:type("hello there", { operation = op }))
+    answered(op, pane:type_line("hello there", { operation = op }))
   elseif verb == "type-unrested" then
-    answered(op, pane:type("hello there", { operation = op, expect = { rest = false } }))
+    answered(op, pane:type_line("hello there", { operation = op, expect = { rest = false } }))
   elseif verb == "hurry" then
-    answered(op, pane:type("too late", { operation = op, give_up_after = "1s" }))
+    answered(op, pane:type_line("too late", { operation = op, give_up_after = "1s" }))
   elseif verb == "close" then
     answered(op, pane:close{ operation = op, with_parent = true })
   elseif verb == "close-plain" then
@@ -1108,6 +1108,8 @@ end
 zeno.on("msg.holding", function(ev)
   local held = ev.holding
   if ev.member ~= "worker" or not held or not held.revision or zeno.store:get("guard") then return end
+  -- The ring moves the revision once more.
+  if held.wake ~= "rung" then return end
   zeno.store:set("guard", { group = held.group, member = held.member, first = held.first,
     revision = held.revision })
 end)
@@ -2232,7 +2234,7 @@ end)
 zeno.action("unlisted", { menus = {} }, function() end)
 "#;
 
-fn run_action(
+pub(crate) fn run_action(
     action: &str,
     pane: Option<&str>,
     caller_pane: Option<&str>,
@@ -2247,7 +2249,7 @@ fn run_action(
     })
 }
 
-fn said_json(asked: &ApiAsked) -> Value {
+pub(crate) fn said_json(asked: &ApiAsked) -> Value {
     let Some(api::answer::Detail::PluginActionOutcome(outcome)) = &asked.answer.detail else {
         panic!("no outcome: {:?}", asked.answer);
     };
@@ -2441,7 +2443,10 @@ fn a_canvas_runs_a_plugin_action_as_itself() {
         run_for_canvas(Some("form"), "fixture.who", None, &args_of(64 * 1024)),
         proto::Outcome::Done,
     );
-    assert_eq!(outcome(largest.answer).stderr, "`fixture.who` takes no argument `filler`");
+    assert_eq!(
+        outcome(largest.answer).stderr,
+        "`fixture.who` takes no argument `filler`: it takes none"
+    );
 }
 
 /// Everything a page chose is held to what a canvas may do: Zeno's own actions, more
@@ -2989,7 +2994,7 @@ const WAITER_MANIFEST: &str = "name = \"waiter\"\nversion = \"1.0.0\"\napi = \"0
 /// An action and a command that each type a line into a pane and answer with how the try ended.
 const WAITER_INIT: &str = r#"
 local function typed(ctx, text)
-  local ended = ctx.pane:type(text, { await = true })
+  local ended = ctx.pane:type_line(text, { await = true })
   return ended.outcome .. " " .. ended.step
 end
 zeno.action("say", { title = "Say", pane = "required" }, function(ctx)
@@ -3263,21 +3268,29 @@ fn exec_wait_leaves_control_responsive_and_disable_reaps_the_child() {
     let reply = next_exec_answer(&mut control);
     assert_eq!(reply.id, ping);
     assert_eq!(exec_outcome(reply).stdout, "pong");
-    let limit = control.send(exec_action("long"));
-    let reply = next_exec_answer(&mut control);
-    assert_eq!(reply.id, limit);
-    assert_eq!(exec_json(reply)["reason"], "exec_limit");
-    let report = exec_status(&mut control);
-    assert_eq!(report.exec_active, 1);
-    assert_eq!(report.exec_total, 1);
+    std::fs::remove_file(daemon.root().join("home/child.pid")).unwrap();
+    let waiting = control.send(exec_action("long"));
+    let report = until_some("the second exec to be taken", || {
+        Some(exec_status(&mut control)).filter(|report| report.exec_total == 2)
+    });
+    assert_eq!(report.exec_active, 2);
+    assert!(!daemon.root().join("home/child.pid").exists(), "the second did not wait its turn");
 
     let _ = control
         .send(session(S::DisablePlugin(DisablePlugin { name: "fixture".into(), all_user: false })));
-    let result = until_some("the cancelled caller's reply", || {
-        let reply = next_exec_answer(&mut control);
-        (reply.id == running).then_some(reply)
-    });
-    assert_eq!(exec_json(result)["reason"], "cancelled");
+    let mut callers = vec![running, waiting];
+    until(
+        "both cancelled callers' replies",
+        || {
+            let reply = next_exec_answer(&mut control);
+            if let Some(caller) = callers.iter().position(|caller| *caller == reply.id) {
+                callers.remove(caller);
+                assert_eq!(exec_json(reply)["reason"], "cancelled");
+            }
+            callers.is_empty()
+        },
+        || "one never came".to_string(),
+    );
     until_some("the cancelled process to be reaped", || {
         // SAFETY: signal zero only checks whether the fixture's PID exists.
         let gone = unsafe { libc::kill(pid, 0) } == -1;
@@ -3952,7 +3965,7 @@ fn spawn_stop_reaps_the_process_group_and_suppresses_exit() {
     assert!(fixture_action(&mut control, "status")["ended"].is_null());
 }
 
-fn push_spawn_settings(control: &mut Control, settings_json: &str) {
+pub(crate) fn push_settings(control: &mut Control, settings_json: &str) {
     expect(
         control,
         session(S::SetPlugins(proto::session_request::SetPlugins {
@@ -3983,7 +3996,7 @@ printf 'ok after %s\n' "$$"
         let status = fixture_action(&mut control, "status");
         status["lines"][0].as_str().map(str::to_owned)
     });
-    push_spawn_settings(&mut control, r#"{"plugins":{"fixture":{"marker":"new"}}}"#);
+    push_settings(&mut control, r#"{"plugins":{"fixture":{"marker":"new"}}}"#);
     let configured = fixture_action(&mut control, "status");
     assert_eq!(configured["marker"], "new");
     assert_eq!(configured["lines"][0], before);
@@ -4000,11 +4013,11 @@ printf 'ok after %s\n' "$$"
 fn spawn_limit_change_reaps_running_children_and_sets_admission() {
     let daemon = with_spawn_plugin(&[]);
     let mut control = daemon.connect();
-    push_spawn_settings(&mut control, r#"{"max_spawns":1}"#);
+    push_settings(&mut control, r#"{"max_spawns":1}"#);
     let loads = fixture_action(&mut control, "status")["loads"].as_u64().unwrap();
     let (leader, child) = start_long_spawn(&daemon, &mut control);
     assert_eq!(fixture_action(&mut control, "long")["reason"], "spawn_limit");
-    push_spawn_settings(&mut control, r#"{"max_spawns":0}"#);
+    push_settings(&mut control, r#"{"max_spawns":0}"#);
     assert_eq!(fixture_action(&mut control, "status")["loads"], loads + 1);
     until_some("the old limit's process group to be terminated", || {
         (process_exiting(leader) && process_exiting(child)).then_some(())
@@ -4101,7 +4114,7 @@ zeno.action("pid-exits", {title = "Exits"}, function() return {json = ended} end
 fn spawn_can_restart_while_the_old_process_group_is_still_stopping() {
     let daemon = with_spawn_plugin(&[]);
     let mut control = daemon.connect();
-    push_spawn_settings(&mut control, r#"{"max_spawns":1}"#);
+    push_settings(&mut control, r#"{"max_spawns":1}"#);
     let (leader, child) = start_long_spawn(&daemon, &mut control);
 
     expect(

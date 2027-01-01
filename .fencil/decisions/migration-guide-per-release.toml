@@ -1,0 +1,25 @@
+id = "migration-guide-per-release"
+question = "How does Zeno tell people what a breaking change asks of them?"
+tags = ["docs", "release", "cli"]
+paths = ["docs/cli/migrate.md", "AGENTS.md", "release"]
+
+[[revisions]]
+id = "6ec09ooe"
+date = 2026-12-31
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "owner"
+reversibility = "two-way"
+answer = '''
+The CLI's docs hold a migration guide that says, for each release, what broke and what to do about it.
+Whoever makes a breaking change writes its entry with the change, and a release with breaking changes
+needs its entries.'''
+why = '''
+Zeno breaks its interfaces freely before 1.0 and carries no compatibility code, so the people and
+agents affected need to be told what to change.'''
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-30
+  quote = "inside the CLI docs, we can have a migration guide that explains all the breaking changes and what you need to do in order to migrate. ... this should become a regular expectation from agents that work in the repository if they make breaking changes and we make a new release"
+  note = "Asking for an official approach to migrations, alongside the pane types work."

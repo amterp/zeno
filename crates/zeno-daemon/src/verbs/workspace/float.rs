@@ -1204,6 +1204,8 @@ fn create(
         quiet: work.quiet.unwrap_or(false),
         show_in_sidebar: work.show_in_sidebar,
         env: work.env.clone().into_iter().collect(),
+        r#type: work.typed.name.clone(),
+        args_json: work.typed.args_json(),
         ..Default::default()
     };
     let made = owner.send(

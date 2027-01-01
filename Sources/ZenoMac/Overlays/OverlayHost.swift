@@ -740,10 +740,9 @@ final class OverlayHost {
     else { return }
     var response = response(to: card)
     response.submit = submit
-    if send(response, input: Self.input(of: NSApp.currentEvent)) != nil {
-      draft.orphan()
-      if let drawn = drawn[id] { returnKeyboard(from: drawn.chrome) }
-    }
+    if send(response, input: Self.input(of: NSApp.currentEvent)) != nil { draft.orphan() }
+    // The field is disabled from here on, which would leave the keyboard with nothing.
+    if focusedCard == id { leaveCard() }
     setNeedsLayout()
   }
 

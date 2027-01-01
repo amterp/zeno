@@ -477,7 +477,7 @@ the program gives the terminal back.
 
 **`copy_mode` moves a cursor through a pane's screen and scrollback and copies text without the
 mouse.** `cmd+shift+c` (or **Pane → Copy Mode**, the omni bar, or `zeno action run
-core.copy_mode`) enters or leaves copy mode on the focused terminal pane, whether local, SSH,
+core.copy_mode`) enters or leaves copy mode on the focused terminal pane or pane of rows, whether local, SSH,
 floating, on the alternate screen, or running a program that captures the mouse. Inside copy
 mode, `hjkl` and the arrow keys move a cell at a time, `w`/`b`/`e` move by word, `0`/`^`/`$`
 jump within a line, `ctrl+u`/`ctrl+d` and `ctrl+b`/`ctrl+f` (or Page Up/Down) scroll by half and
@@ -1169,6 +1169,10 @@ every plugin again, with its store.
 default is 32. Zero refuses all new spawns. Changing this limit reloads plugins and stops their
 old spawns. An ordinary settings edit keeps a plugin's children running.
 
+`[plugins].threads` is how many plugins each daemon runs at once, from 1 to 64. The default is half the
+machine's cores, at least 2 and at most 4. A plugin that waits on a disk or a window does not count, so
+few people need to change this. A change applies at once and loads no plugin again.
+
 The built-in `watch` plugin reads its settings at the root of `[plugins.watch]`.
 `zeno docs watch` describes the command. Set `enabled = false` in that table to disable it.
 
@@ -1482,7 +1486,7 @@ ssh connection; nothing is downloaded. Linux on x86_64 or aarch64 and macOS on A
 machines it carries a daemon for, and the run log says so for any other. A daemon Zeno would
 start this way that stops answering - a devenv that rebooted, a daemon that was killed - is started
 again by the open window, and its panes come back from what it saved. The window needs daemon
-protocol 1.20 or later to identify each pane's kind. A managed daemon that speaks an earlier
+protocol 1.20 or later to learn what each pane holds. A managed daemon that speaks an earlier
 protocol hands its panes over before the window attaches. When a `[[daemon]]` block names a
 `socket`, you manage that daemon yourself. Update it if the window reports an earlier protocol.
 

@@ -189,7 +189,7 @@ pub(crate) fn control_identity(path: &str) -> Option<MasterIdentity> {
 /// `sockaddr_un.sun_path` is 104 bytes on macOS and 108 on Linux, and the shorter one is what
 /// has to fit. Checked here rather than discovered at connect time, because the failure is an
 /// `EINVAL` from a bind nobody can trace back to a name in a config file.
-const SUN_PATH_LIMIT: usize = 100;
+pub(crate) const SUN_PATH_LIMIT: usize = 100;
 
 /// What ssh is told, before whatever the user adds.
 ///
@@ -1392,14 +1392,45 @@ impl Drop for Tunnel {
 }
 
 #[derive(Debug)]
-struct Master {
-    process: Child,
+pub(crate) struct Master {
+    pub(crate) process: Child,
     stderr: Arc<Mutex<String>>,
     drained: Option<std::sync::mpsc::Receiver<()>>,
 }
 
 impl Master {
-    fn failure(&mut self) -> Option<Failure> {
+    pub(crate) fn start(
+        arguments: &[String],
+        host: &str,
+        stdin: Stdio,
+        stdout: Stdio,
+    ) -> Result<Master, Failure> {
+        let mut process = crate::sealed_command("ssh")
+            .args(arguments)
+            .env("LC_ALL", "C")
+            .stdin(stdin)
+            .stdout(stdout)
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|error| Failure::new(format!("could not run ssh to {host} ({error})")))?;
+        let stderr = Arc::new(Mutex::new(String::new()));
+        let last_line = Arc::clone(&stderr);
+        let (done, drained) = std::sync::mpsc::channel();
+        if let Some(pipe) = process.stderr.take() {
+            std::thread::spawn(move || {
+                for line in BufReader::new(pipe).lines().map_while(Result::ok) {
+                    let line = line.trim();
+                    if !line.is_empty() {
+                        *poison::lock(&last_line, "ssh-stderr") = line.to_string();
+                    }
+                }
+                let _ = done.send(());
+            });
+        }
+        Ok(Master { process, stderr, drained: Some(drained) })
+    }
+
+    pub(crate) fn failure(&mut self) -> Option<Failure> {
         let status = self.process.try_wait().ok()??;
         if let Some(drained) = self.drained.take() {
             let _ = drained.recv_timeout(Duration::from_millis(100));
@@ -1414,31 +1445,7 @@ impl Master {
 }
 
 fn spawn(forward: &Forward) -> Result<Master, Failure> {
-    let mut process = crate::sealed_command("ssh")
-        .args(master_arguments(forward))
-        .env("LC_ALL", "C")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| {
-            Failure::new(format!("could not run ssh to {} ({error})", forward.host))
-        })?;
-    let stderr = Arc::new(Mutex::new(String::new()));
-    let last_line = Arc::clone(&stderr);
-    let (done, drained) = std::sync::mpsc::channel();
-    if let Some(pipe) = process.stderr.take() {
-        std::thread::spawn(move || {
-            for line in BufReader::new(pipe).lines().map_while(Result::ok) {
-                let line = line.trim();
-                if !line.is_empty() {
-                    *poison::lock(&last_line, "ssh-stderr") = line.to_string();
-                }
-            }
-            let _ = done.send(());
-        });
-    }
-    Ok(Master { process, stderr, drained: Some(drained) })
+    Master::start(&master_arguments(forward), &forward.host, Stdio::null(), Stdio::null())
 }
 
 /// What the environment looks like on the far end.

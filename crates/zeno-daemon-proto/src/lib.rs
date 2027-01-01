@@ -28,6 +28,7 @@ pub mod since;
 pub mod version;
 
 pub use pane_state::{COMMAND_STATUS_ID, PaneState};
+use zeno_core::pane_type::Content;
 
 /// The most closed panes a daemon remembers for a reopen. A close past it forgets the oldest and
 /// sends no event for it, so a client keeping the list keeps no more than this either.
@@ -149,6 +150,23 @@ impl Pane {
         }
     }
 
+    /// What the pane holds. None for something this build does not know.
+    pub fn content(&self) -> Option<Content> {
+        Some(match self.kind.as_ref()? {
+            pane::Kind::Terminal(_) => Content::Shell,
+            pane::Kind::Rows(_) => Content::Rows,
+            pane::Kind::Canvas(_) => Content::Web,
+            pane::Kind::Conversation(_) => Content::Conversation,
+        })
+    }
+
+    /// Gives a record from a daemon before types the built-in type of what it holds.
+    pub fn fill_type(&mut self) {
+        if self.r#type.is_none() {
+            self.r#type = self.content().and_then(PaneType::builtin);
+        }
+    }
+
     pub fn is_terminal(&self) -> bool {
         matches!(self.kind, Some(pane::Kind::Terminal(_)))
     }
@@ -175,6 +193,21 @@ impl Pane {
             .map(str::trim)
             .filter(|label| !label.is_empty())
             .or_else(|| self.callsign.as_deref().filter(|word| !word.is_empty()))
+    }
+}
+
+impl PaneType {
+    /// The source of a type Zeno ships.
+    pub const BUILTIN: &str = zeno_core::pane_type::PaneType::BUILTIN;
+
+    /// The type Zeno ships for a content, which for rows is none.
+    pub fn builtin(content: Content) -> Option<PaneType> {
+        let zeno_core::pane_type::PaneType { name, source } = content.builtin_type()?;
+        Some(PaneType { name, source })
+    }
+
+    pub fn is_builtin(&self) -> bool {
+        self.source == PaneType::BUILTIN
     }
 }
 
@@ -273,6 +306,8 @@ fn session_service_name(request: Option<&session_request::Request>) -> &'static 
         Some(session_request::Request::SetConfigSchedules(_)) => "session.set_config_schedules",
         Some(session_request::Request::Forward(_)) => "session.forward",
         Some(session_request::Request::ForwardLease(_)) => "session.forward_lease",
+        Some(session_request::Request::RunCopy(_)) => "session.run_copy",
+        Some(session_request::Request::CancelCopy(_)) => "session.cancel_copy",
         Some(session_request::Request::CoreActionRan(_)) => "session.core_action_ran",
         Some(session_request::Request::CanvasScreenshotTaken(_)) => {
             "session.canvas_screenshot_taken"

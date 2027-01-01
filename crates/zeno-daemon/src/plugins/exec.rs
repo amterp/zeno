@@ -20,6 +20,12 @@ use super::{ToWorker, WorkerSender};
 use crate::kill::kill_groups;
 use crate::{clock, pty};
 
+/// How many of the workers are kept for plugins that have no program running, so that one plugin's
+/// stuck programs leave the others room.
+const KEPT_FOR_IDLE: usize = 2;
+/// How many programs of one plugin may wait their turn.
+const MAX_WAITING: usize = 256;
+
 pub(super) const POLL_INTERVAL: Duration = Duration::from_millis(25);
 const TERM_GRACE: Duration = Duration::from_secs(2);
 const KILL_WITHIN: Duration = Duration::from_secs(1);
@@ -86,12 +92,14 @@ struct Shared {
 
 #[derive(Default)]
 struct State {
-    queued: VecDeque<(PluginIdentity, Job)>,
-    active: HashMap<ExecId, Active>,
+    /// What waits its turn, oldest first.
+    waiting: VecDeque<(PluginIdentity, Job)>,
+    running: HashMap<ExecId, Running>,
+    workers: usize,
     stopping: bool,
 }
 
-struct Active {
+struct Running {
     plugin: PluginIdentity,
     cancelled: Arc<AtomicBool>,
 }
@@ -101,7 +109,7 @@ struct Job {
     request: Exec,
     matcher: Option<StdoutMatch>,
     environment: Arc<Environment>,
-    accepted: Instant,
+    started: Instant,
     cancelled: Arc<AtomicBool>,
 }
 
@@ -127,7 +135,10 @@ impl Pool {
                 while let Some((plugin, mut job)) = shared.next() {
                     log::info("plugin.exec.started", exec_fields(&plugin, job.id));
                     job.environment = login.environment();
+                    // Neither the wait for its turn nor the login shell's counts toward its limit.
+                    job.started = clock::machine_now();
                     let result = execute(&mut job);
+                    shared.ended(job.id);
                     log_exec_ended(&plugin, job.id, &result);
                     let _ = sender.send(ToWorker::ExecFinished { id: job.id, result });
                 }
@@ -139,6 +150,8 @@ impl Pool {
                 }
             }
         }
+        poison::lock(&shared.state, "plugin.exec").workers = workers.len();
+        shared.ready.notify_all();
         Self { shared, workers, login, probe }
     }
 
@@ -160,62 +173,84 @@ impl Pool {
         if self.workers.is_empty() {
             return Err(IoFailure::new("exec_unavailable"));
         }
-        let mut state = poison::lock(&self.shared.state, "plugin.exec");
-        if !state.has_room(plugin, request.concurrency, self.workers.len()) {
-            return Err(IoFailure::new("exec_limit"));
-        }
-        let cancelled = Arc::new(AtomicBool::new(false));
-        state
-            .active
-            .insert(id, Active { plugin: plugin.clone(), cancelled: Arc::clone(&cancelled) });
-        state.queued.push_back((
-            plugin.clone(),
-            Job {
-                id,
-                request,
-                matcher,
-                // The worker fills it in, once the login probe has answered.
-                environment: Arc::default(),
-                accepted: clock::machine_now(),
-                cancelled,
-            },
-        ));
+        let job = Job {
+            id,
+            request,
+            matcher,
+            // The worker fills it in, once the login probe has answered.
+            environment: Arc::default(),
+            started: clock::machine_now(),
+            cancelled: Arc::default(),
+        };
+        poison::lock(&self.shared.state, "plugin.exec").add(plugin, job)?;
         self.shared.ready.notify_one();
         Ok(())
     }
 
-    pub(super) fn cancel(&self, id: ExecId) {
-        let state = poison::lock(&self.shared.state, "plugin.exec");
-        if let Some(job) = state.active.get(&id) {
-            job.cancelled.store(true, Ordering::Release);
-        }
-    }
-
-    pub(super) fn finished(&self, id: ExecId) {
-        poison::lock(&self.shared.state, "plugin.exec").active.remove(&id);
+    pub(super) fn cancel(&self, ids: &[ExecId]) {
+        poison::lock(&self.shared.state, "plugin.exec").cancel(ids);
+        // A plugin may run others at once, before those of its that were cancelled have ended.
+        self.shared.ready.notify_all();
     }
 }
 
 impl State {
-    fn has_room(&self, plugin: &PluginIdentity, concurrency: usize, workers: usize) -> bool {
-        self.active.len() < workers
-            && self
-                .active
-                .values()
-                .filter(|job| &job.plugin == plugin && !job.cancelled.load(Ordering::Acquire))
-                .count()
-                < concurrency
+    fn add(&mut self, plugin: &PluginIdentity, job: Job) -> Result<(), IoFailure> {
+        if self.waiting.iter().filter(|(waits, _)| waits == plugin).count() >= MAX_WAITING {
+            return Err(IoFailure::new("exec_limit"));
+        }
+        self.waiting.push_back((plugin.clone(), job));
+        Ok(())
+    }
+
+    /// Forgets those that wait and marks those that run, in one step: a plugin turned off must not
+    /// have one that waits start in the place of one just cancelled.
+    fn cancel(&mut self, ids: &[ExecId]) {
+        self.waiting.retain(|(_, job)| !ids.contains(&job.id));
+        for id in ids {
+            if let Some(job) = self.running.get(id) {
+                job.cancelled.store(true, Ordering::Release);
+            }
+        }
+    }
+
+    /// Whether a program of `plugin`, which may run `concurrency` at once, may start now.
+    fn has_room(&self, plugin: &PluginIdentity, concurrency: usize) -> bool {
+        let own = || self.running.values().filter(|job| &job.plugin == plugin);
+        let not_cancelled = own().filter(|job| !job.cancelled.load(Ordering::Acquire)).count();
+        let kept = if own().next().is_some() { KEPT_FOR_IDLE } else { 0 };
+        self.running.len() + kept < self.workers && not_cancelled < concurrency
+    }
+
+    /// Starts the program that has waited longest among those with room.
+    fn start(&mut self) -> Option<(PluginIdentity, Job)> {
+        let at = self
+            .waiting
+            .iter()
+            .position(|(plugin, job)| self.has_room(plugin, job.request.concurrency))?;
+        let (plugin, job) = self.waiting.remove(at)?;
+        let running = Running { plugin: plugin.clone(), cancelled: Arc::clone(&job.cancelled) };
+        self.running.insert(job.id, running);
+        Some((plugin, job))
     }
 }
 
 impl Shared {
     fn next(&self) -> Option<(PluginIdentity, Job)> {
-        let state = poison::lock(&self.state, "plugin.exec");
-        let mut state = self
-            .ready
-            .wait_while(state, |state| state.queued.is_empty() && !state.stopping)
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        state.queued.pop_front()
+        let mut state = poison::lock(&self.state, "plugin.exec");
+        while !state.stopping {
+            if let Some(started) = state.start() {
+                return Some(started);
+            }
+            state = poison::recover(self.ready.wait(state), "plugin.exec");
+        }
+        None
+    }
+
+    fn ended(&self, id: ExecId) {
+        poison::lock(&self.state, "plugin.exec").running.remove(&id);
+        // Whichever worker is free may be asked for what waited behind this one.
+        self.ready.notify_all();
     }
 }
 
@@ -253,8 +288,8 @@ impl Drop for Pool {
         {
             let mut state = poison::lock(&self.shared.state, "plugin.exec");
             state.stopping = true;
-            state.queued.clear();
-            for job in state.active.values() {
+            state.waiting.clear();
+            for job in state.running.values() {
                 job.cancelled.store(true, Ordering::Release);
             }
         }
@@ -425,7 +460,7 @@ fn resolve_login(
         },
         matcher: None,
         environment: Arc::new(inherited.to_vec()),
-        accepted: clock::machine_now(),
+        started: clock::machine_now(),
         cancelled,
     };
     let result = execute(&mut capture);
@@ -461,7 +496,7 @@ fn execute(job: &mut Job) -> ExecResult {
         Err(error) => result.failure = Some(IoFailure::from(error)),
     }
     result.matched = job.matcher.as_ref().map(StdoutMatch::matched);
-    result.duration_ms = u64::try_from(job.accepted.elapsed().as_millis()).unwrap_or(u64::MAX);
+    result.duration_ms = u64::try_from(job.started.elapsed().as_millis()).unwrap_or(u64::MAX);
     result
 }
 
@@ -489,7 +524,7 @@ fn run(job: &mut Job, result: &mut ExecResult) -> io::Result<Option<ExitStatus>>
         result.failure = Some(IoFailure::new("cancelled"));
         return Ok(None);
     }
-    let deadline = job.accepted + job.request.timeout;
+    let deadline = job.started + job.request.timeout;
     if clock::machine_now() >= deadline {
         result.timed_out = true;
         return Ok(None);
@@ -697,26 +732,32 @@ mod tests {
     use crate::kill::testing;
     use zeno_lua::host::PluginId;
 
-    #[test]
-    fn a_command_that_runs_out_of_time_takes_a_child_its_first_kill_missed_with_it() {
-        testing::first_kill_reaches_the_leader_alone();
-        let mut job = Job {
-            id: 0,
+    fn job(id: ExecId) -> Job {
+        Job {
+            id,
             request: Exec {
-                argv: ["/bin/sh", "-c", testing::STUBBORN].map(str::to_owned).to_vec(),
+                argv: vec!["/usr/bin/true".to_owned()],
                 cwd: None,
                 env: BTreeMap::new(),
                 stdin: Vec::new(),
                 pattern: None,
                 timeout: Duration::from_secs(1),
                 max_output_bytes: 64,
-                concurrency: 1,
+                concurrency: 2,
             },
             matcher: None,
-            environment: Arc::new(std::env::vars_os().collect()),
-            accepted: clock::machine_now(),
+            environment: Arc::default(),
+            started: clock::machine_now(),
             cancelled: Arc::default(),
-        };
+        }
+    }
+
+    #[test]
+    fn a_command_that_runs_out_of_time_takes_a_child_its_first_kill_missed_with_it() {
+        testing::first_kill_reaches_the_leader_alone();
+        let mut job = job(0);
+        job.request.argv = ["/bin/sh", "-c", testing::STUBBORN].map(str::to_owned).to_vec();
+        job.environment = Arc::new(std::env::vars_os().collect());
         let result = execute(&mut job);
         assert!(result.timed_out);
         let child = String::from_utf8(result.stdout).expect("a pid").trim().parse();
@@ -836,17 +877,74 @@ mod tests {
         );
     }
 
+    /// The state of eight workers, with `running` programs of each plugin named.
+    fn busy_with(running: &[(&str, usize)]) -> State {
+        let mut state = State { workers: 8, ..State::default() };
+        for (plugin, count) in running {
+            for _ in 0..*count {
+                let id = state.running.len() as ExecId;
+                let running = Running { plugin: named(plugin), cancelled: Arc::default() };
+                state.running.insert(id, running);
+            }
+        }
+        state
+    }
+
+    fn named(plugin: &str) -> PluginIdentity {
+        PluginIdentity::named(PluginId::new(plugin).unwrap())
+    }
+
     #[test]
     fn exec_cancellation_releases_plugin_capacity_before_the_worker() {
-        let plugin = PluginIdentity::named(PluginId::new("subject").unwrap());
-        let cancelled = Arc::new(AtomicBool::new(false));
+        let state = busy_with(&[("subject", 1)]);
+        assert!(!state.has_room(&named("subject"), 1));
+        state.running[&0].cancelled.store(true, Ordering::Release);
+        assert!(state.has_room(&named("subject"), 1));
+        assert!(!busy_with(&[("other", 8)]).has_room(&named("subject"), 1));
+    }
+
+    #[test]
+    fn two_exec_workers_are_kept_for_plugins_with_nothing_running() {
+        assert!(busy_with(&[("greedy", 5)]).has_room(&named("greedy"), 8));
+        let state = busy_with(&[("greedy", 6)]);
+        assert!(!state.has_room(&named("greedy"), 8));
+        assert!(state.has_room(&named("other"), 8));
+        assert!(busy_with(&[("greedy", 6), ("other", 1)]).has_room(&named("third"), 8));
+    }
+
+    #[test]
+    fn programs_start_in_the_order_they_were_asked_for_past_a_plugin_that_has_to_wait() {
+        let mut state = State { workers: 8, ..State::default() };
+        for (id, plugin) in (0..).zip(["busy", "busy", "busy", "busy", "other"]) {
+            state.add(&named(plugin), job(id)).unwrap();
+        }
+        let started = |state: &mut State| state.start().map(|(_, job)| job.id);
+        assert_eq!([(); 4].map(|()| started(&mut state)), [Some(0), Some(1), Some(4), None]);
+        state.running.remove(&1);
+        assert_eq!([(); 2].map(|()| started(&mut state)), [Some(2), None]);
+    }
+
+    #[test]
+    fn a_program_cancelled_with_the_one_it_waits_for_never_starts() {
+        let mut state = State { workers: 8, ..State::default() };
+        for id in [0, 1] {
+            let mut one_at_a_time = job(id);
+            one_at_a_time.request.concurrency = 1;
+            state.add(&named("off"), one_at_a_time).unwrap();
+        }
+        assert_eq!(state.start().map(|(_, job)| job.id), Some(0));
+        state.cancel(&[0, 1]);
+        assert!(state.running[&0].cancelled.load(Ordering::Acquire));
+        assert!(state.start().is_none());
+    }
+
+    #[test]
+    fn a_plugin_with_too_many_programs_waiting_is_refused_and_another_is_not() {
         let mut state = State::default();
-        state
-            .active
-            .insert(0, Active { plugin: plugin.clone(), cancelled: Arc::clone(&cancelled) });
-        assert!(!state.has_room(&plugin, 1, 2));
-        cancelled.store(true, Ordering::Release);
-        assert!(state.has_room(&plugin, 1, 2));
-        assert!(!state.has_room(&plugin, 1, 1));
+        for id in 0..MAX_WAITING as ExecId {
+            state.add(&named("endless"), job(id)).unwrap();
+        }
+        assert_eq!(state.add(&named("endless"), job(1_000)).unwrap_err().reason, "exec_limit");
+        assert!(state.add(&named("other"), job(1_001)).is_ok());
     }
 }

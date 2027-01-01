@@ -168,6 +168,9 @@ public final class ZenoWindow: NSObject {
   /// Transient notice shown when a program asks Zeno to open a URL (`zeno open`).
   let openUrlNotice = OpenUrlNoticeView(frame: .zero)
 
+  /// The running copies, where no sidebar shows them.
+  let floatingCopies = FloatingCopiesView(frame: .zero)
+
   /// External URL launcher, overridable by tests so they never launch a real browser.
   var openExternalURL: (URL) -> Bool = { NSWorkspace.shared.open($0) }
 
@@ -286,7 +289,10 @@ public final class ZenoWindow: NSObject {
       self?.speaking { Core.focusHistory(forward: forward) }
     }
     // A window narrowed until the roster will not fit takes the problems area with it.
-    split.onSidebarVisibilityChanged = { [weak self] in self?.applyTitle() }
+    split.onSidebarVisibilityChanged = { [weak self] in
+      self?.applyTitle()
+      self?.placeCopies()
+    }
     split.onSidebarDragged = { [weak self] width in
       self?.speaking { self?.sidebarWidths.send(Core.setSidebarWidth(width)) }
     }
@@ -323,6 +329,11 @@ public final class ZenoWindow: NSObject {
       self?.speaking { Core.changeFloating(.bounds(bounds), pane: pane, then: then) }
     }
     split.attach(openUrlNotice: openUrlNotice)
+    split.attach(floatingCopies: floatingCopies)
+    for copies in [sidebar.copies, floatingCopies.copies] {
+      copies.onCancel = { Core.cancelCopy(id: $0) }
+    }
+    apply(copies: Copies.running)
     split.attach(overlays: overlays.view)
     attachOverlays()
     banners.overlays = overlays
@@ -1065,12 +1076,7 @@ public final class ZenoWindow: NSObject {
     }
     terminal.pane = key
     terminal.onLinkMatchChanged = { [weak self] in self?.overlays.refresh() }
-    terminal.onFilesDropped = { [weak self] paths in
-      guard let failure = Core.dropFiles(paths, on: key) else { return }
-      Beep.play()
-      failure.show(
-        title: "Dropped files were not pasted", in: self?.window, loggedAs: "file_drop.refused")
-    }
+    terminal.takeFiles(for: key, alertsOver: { [weak self] in self?.window })
     TerminalBridge.start(
       terminal, on: machine, pane: pane, renderer: renderer, executable: executable)
   }
@@ -1137,6 +1143,16 @@ public final class ZenoWindow: NSObject {
 
   public func apply(asking: [AskingEntry]) {
     sidebar.asking = asking
+  }
+
+  public func apply(copies: [RunningCopy]) {
+    sidebar.apply(copies: copies)
+    floatingCopies.copies.show(copies)
+    placeCopies()
+  }
+
+  private func placeCopies() {
+    floatingCopies.isHidden = split.sidebarVisible || floatingCopies.copies.rows.isEmpty
   }
 
   /// Everything wrong with the window, for the roster to say properly and the title to count.
@@ -2793,6 +2809,8 @@ extension ZenoWindow {
       // window's bridges are still alive, which is the same reason quitting is synchronous
       // at all.
       Core.closeSessionsOnQuit()
+      // Canceling now would leave a later, ordinary quit ending every session.
+      Copies.quitAgreed = true
       NSApp.terminate(nil)
     }
   }
@@ -3138,6 +3156,17 @@ final class WindowLayout: NSView {
       openUrlNotice.bottomAnchor.constraint(equalTo: strip.bottomAnchor, constant: -12),
       openUrlNotice.leadingAnchor.constraint(
         greaterThanOrEqualTo: strip.leadingAnchor, constant: 12),
+    ])
+  }
+
+  /// At the bottom left of the panes, above where a hovered link is shown.
+  func attach(floatingCopies: NSView) {
+    guard let strip else { return }
+    floatingCopies.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(floatingCopies)
+    NSLayoutConstraint.activate([
+      floatingCopies.leadingAnchor.constraint(equalTo: strip.leadingAnchor, constant: 12),
+      floatingCopies.bottomAnchor.constraint(equalTo: strip.bottomAnchor, constant: -36),
     ])
   }
 

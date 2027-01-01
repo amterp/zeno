@@ -12,7 +12,11 @@ use crate::msg_request::{self, Request as Asked};
 /// Bump `minor` with any change to the schema once a release has shipped the daemon, and `major`
 /// when a message stops meaning what it meant. `proto/zeno_daemon.proto`'s header says how the
 /// baseline follows, and the `compatible` test holds the two together.
-pub const PROTOCOL: Version = Version { major: 1, minor: 31 };
+pub const PROTOCOL: Version = Version { major: 1, minor: 32 };
+
+/// The first minor whose panes have a type and may hold rows. A daemon before it reads a pane of
+/// rows as one with nothing in it.
+pub const PANE_TYPES: u32 = 32;
 
 /// The first minor whose window shows a `ui.confirm` (`PluginPrompt.confirm`). An older one would
 /// tell the person that the action failed and leave its handler waiting.
@@ -22,8 +26,9 @@ pub const PLUGIN_CONFIRMS: u32 = 30;
 /// one than its name (`PluginPick.choices`).
 pub const PLUGIN_PICK_CHOICES: u32 = 30;
 
-/// The first minor whose window knows every field of `PluginActionWhen`. An older one passes over
-/// those it does not know, and so would offer the action where its plugin said not to.
+/// The first minor whose window knows the fields of `PluginActionWhen` up to `selection`. An older
+/// one passes over those it does not know, and so would offer the action where its plugin said not
+/// to.
 pub const PANE_FILTERS: u32 = 30;
 
 /// An app subscribed as running `core.` actions scrolls canvases (`ControlMessage.ScrollCanvas`)
@@ -82,6 +87,9 @@ pub const WORKSTATION_ACTIONS: u32 = 23;
 
 /// The first minor that reads the global `max_spawns` in pushed plugin settings.
 pub const PLUGIN_SPAWN: u32 = 23;
+
+/// The first minor that reads the global `threads` in pushed plugin settings.
+pub const PLUGIN_THREADS: u32 = 32;
 
 /// The first minor whose workstation daemon publishes custom terminal link rules.
 pub const PLUGIN_LINK_RULES: u32 = 23;
@@ -142,30 +150,11 @@ pub const SSH_FORWARDS: u32 = 20;
 /// drops such frames unread, so none is sent to it.
 pub const VERBS: u32 = 20;
 
-/// The first minor that carries the newer pane and canvas verbs, workstation verbs, and
-/// owner-side tab part requests.
-pub const WORKSPACE_VERBS: u32 = 23;
-
-/// The first minor whose tab owners check and close idle shells for `window.forget`.
-pub const WINDOW_FORGET: u32 = 30;
-
 /// The first minor that accepts a close to carry out when an agent's turn ends.
 pub const CLOSE_AFTER_TURN: u32 = 30;
 
 /// The first minor whose daemon checks the exact member set of an implicit addressed post.
 pub const EXACT_POST_MEMBERS: u32 = 30;
-
-/// The first minor whose daemon hides its part of a tab when its workstation asks
-/// (`TabPartRequest.tab_write` holding a `SetHidden`). An older one answers it as unsupported.
-pub const TAB_PART_HIDES: u32 = 28;
-
-/// The first minor whose daemon reopens a pane when its workstation asks
-/// (`TabPartRequest.reopen`). An older one drops the unknown request and answers it as unsupported.
-pub const TAB_PART_REOPENS: u32 = 28;
-
-/// The first minor whose daemon gives a helper a new parent when its workstation asks
-/// (`TabPartRequest.adopt`). An older one drops the unknown request and answers it as unsupported.
-pub const TAB_PART_ADOPTS: u32 = 28;
 
 /// The first minor whose daemon answers `PeerCall.read_canvas` for a plugin reading a canvas on
 /// another machine. An older one drops the unknown oneof unread, so none is sent to it.
@@ -200,10 +189,10 @@ pub const BANNER_ANSWER_SOURCE: u32 = 21;
 /// then in `PeerFrame.home_attended`. An older one says neither and drops the frame unread.
 pub const HOME_ATTENDED: u32 = 20;
 
-/// The first minor whose daemon serves its API over a link to another machine's daemon
-/// (`PeerFrame.api`), so the daemon at the other end reads its panes and acts on them. An older
-/// one drops such frames unread, so neither side opens a channel to it.
-pub const API_OVER_LINK: u32 = 20;
+/// The oldest minor a linked daemon may speak to share its panes and groups with this one, over
+/// the API each serves the other (`PeerFrame.api`). An older one is shown as too old: it cannot say
+/// a pane's type, so this daemon would take a pane of rows or of a plugin's type for a terminal.
+pub const OLDEST_LINKED: u32 = PANE_TYPES;
 
 /// The first minor whose daemon mints, revokes, and authenticates delegated attachment tokens
 /// (`ZENO_PANE_TOKEN`). An older daemon drops the token field unread and would act on

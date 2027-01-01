@@ -24,7 +24,7 @@ pub(crate) struct Step {
 /// Who asked for a line, which decides what is said when it is not typed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Asker {
-    /// A plugin's `pane:type`, or a program's `TypeText`, which hears how it ended.
+    /// A plugin's `pane:type_line`, or a program's `TypeText`, which hears how it ended.
     Verb,
     /// `zeno pane send --when-idle`, which was answered once the line was held.
     Send,

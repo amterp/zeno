@@ -19,6 +19,7 @@ const V10: &str = "0.10";
 const V11: &str = "0.11";
 const V12: &str = "0.12";
 const V13: &str = "0.13";
+const V14: &str = "0.14";
 
 struct Item {
     name: &'static str,
@@ -113,6 +114,7 @@ const FUNCTIONS: &[Item] = items![
     V10 "zeno.pane.read" "(pane, [opts])" "Read a terminal pane's text, as `zeno pane read` does. With no options it is the newest page, up to 4 MiB. Or give one of: `rows` (also `newest`), the newest that many rows; `from`, a row number to start at, with an optional `count`; `turn = true`, what the pane's agent printed since it last went to work; or `find`, literal text to search for, ignoring ASCII case. Rows are numbered from the start of the pane's history and keep their numbers as older ones are trimmed. A page is `{ text, first_row, rows, oldest_row, end_row, turn_row, turn_moved }`, where `rows` counts the rows in `text`, `end_row` is the row after the last one held, and `turn_row` is nil unless `turn` was asked for. `find` returns `{ rows, alternate }`: the number of each row where a match starts, and whether they number the alternate screen. Returns nil and a reason on failure: `no_pane`, `invalid` for a pane with no terminal, `cannot` when no turn has started, a search matches too much or the result is more than the plugin's memory holds, `unreachable` when the link is down or does not answer within 2 seconds, or `peer_too_old`. Options that do not go together raise an error.";
     V05 "zeno.pane.new" "{ operation, [run | command], [directory], [env], [name], [helper_of], [hidden], [quiet], [show_in_sidebar], [machine], [tab], [window], [split], [floating], [scope], [rect], [minimized] }" "Make a pane, as `zeno pane new` does with no window. `operation` is required. `run` is a shell line, and `command` a list of words quoted into one. `helper_of` is the pane it is a helper of, and the pane its guards are about. `machine` is the daemon to make it on, as a pane's `source.daemon` or a machine's `daemon` names it. `tab`, `window`, `split`, `floating`, `scope` (\"tab\" or \"window\"), `rect` ({x, y, w, h}) and `minimized` place the new pane in the workspace. `tab` is a tab's id, or a pane's id for the tab that pane is in, and with `scope` \"window\" it means the window holding that tab. With neither `tab` nor `window` the pane goes to the focused window. Since 0.6, `show_in_sidebar = false` leaves the pane out of the sidebar. The intent that ended `done` has the new pane's `pane` and `callsign`.";
     V10 "zeno.pane.new" "{ ..., [beside], [ratio] }" "`beside` names the tiled pane to split, by record, ID or callsign, where `split` alone splits the selected pane of `tab`. It needs `split` and takes no `tab` or `window`. `ratio` is the share of the split the existing pane keeps, between 0 and 1, and half without it. It needs `split` too.";
+    V14 "zeno.pane.new" "{ ..., [type], [args] }" "`type` names the pane's type, `terminal` when left out, and `args` is a table of the arguments the type declares, by name. Both are checked before anything is made. A type that draws rows runs no program, so it takes no `run`, `command`, `directory`, `env` or `helper_of`.";
     V10 "zeno.pane.reopenable" "()" "Read the closed panes that can still be reopened, here and on linked machines, the last to close first. Each is a `ReopenablePane`, which `zeno.pane.reopen` takes. A field its machine did not say, as one on an older Zeno does not, is absent, and a pane with no `closed_at_ms` is listed last. While a link is down, its machine's panes are listed as last known.";
     V10 "zeno.pane.reopen" "(pane, [opts])" "Bring back a closed pane, as `zeno pane reopen` does: under its id and callsign, where it was in its tab, with its agent's session started again. `pane` is its id, its callsign as it closed, or a record of it, such as one `zeno.pane.reopenable` returned. It reopens on the daemon a record names as its `source.daemon`, else on the one that remembers closing it; `machine` names another. A pane closed out of a tab that still holds panes on other machines gets a tab of its own. The keyboard stays where it is unless `focus` is true, which also shows the pane's tab if it was hidden. Takes no guards, since they read a live pane. The answer can take a few seconds, while what ran in the pane ends. The intent that ended `done` has the `pane` and the `callsign` it came back with. Refused `no_pane` when no daemon remembers the pane: its time is up, or it is open already.";
     V10 "zeno.pane.adopt" "(target, parent, [opts])" "Make a helper the helper of another pane, as `zeno pane adopt` does. `target` is the helper, or `{ helpers_of = pane }` for every helper of a pane but `parent` itself. The panes may be on any linked machine, and a pane in `helpers_of` that has closed is named by its id. A helper in a hidden tab its old parent's helpers had to themselves moves to the new parent's helpers' tab. The intent that ended `done` has `helpers`, the IDs of those that changed parent, and is `already` when none did. Nothing changes when it is refused: `no_pane` for a pane that is not open, and `cannot`, with a `message`, for a pane that is no helper, a pane with no helpers, or a parent that is one of the helpers or below one. It ends `unknown` when only some were handed over, and `message` names them. Guards are about the one helper, so `helpers_of` takes none.";
@@ -170,6 +172,7 @@ const FUNCTIONS: &[Item] = items![
     V01 "zeno.log.error" "(event, [fields])" "Write at error level.";
     V01 "store:get" "(key)" "Read a stored value.";
     V01 "store:set" "(key, value)" "Set a stored value.";
+    V14 "store:update" "(key, fn)" "Change a stored value with nothing written between the read and the write. `fn` gets the value, or nil, and returns the one to store, or nil to delete it. Use it when a plugin and its panes both write a key. `fn` may not call Zeno: any call in it raises. Returns true, or nil and a reason, as `store:set` does, and stores nothing when `fn` raises.";
     V01 "store:delete" "(key)" "Delete a stored value.";
     V01 "store:keys" "()" "List stored keys.";
     V01 "timer.cancel" "()" "Cancel a timer returned by zeno.after, zeno.every or zeno.at.";
@@ -253,7 +256,7 @@ const TEST_FUNCTIONS: &[Item] = items![
 const PANE_METHODS: &[Item] = items![
     V02 "compact" "(opts)" "Compact this pane's agent context. Returns an intent.";
     V02 "clear" "(opts)" "Clear this pane's agent context. Returns an intent.";
-    V02 "type" "(text, opts)" "Type a line when the pane's agent is ready. Returns an intent.";
+    V14 "type_line" "(text, opts)" "Type a line when the pane's agent is ready. Returns an intent.";
     V02 "cancel" "(operation)" "Cancel queued work for an operation.";
     V02 "forget" "(operation)" "Cancel and forget an operation. Operation names are shared across the plugin.";
     V02 "intent" "(operation)" "Read how an operation stands, as `zeno.intent` does.";
@@ -301,7 +304,7 @@ const VERBS: &[Verb] = &[
         ],
     },
     Verb {
-        call: "pane:type",
+        call: "pane:type_line",
         options: items![
             V01 "text" "string" "The line to type, as the first argument.";
             V02 "turn_by" "message or chore" "Count the turn as a message by default. A chore is a line nobody waits on an answer to.";
@@ -430,6 +433,11 @@ const SCHEMA_SINCE: &[(&str, &str)] = &[
     ("PaneDecoration.color", V03),
     ("Facts.context_window_tokens", V03),
     ("Pane.parent", V03),
+    ("Pane.type", V14),
+    ("Pane.type_source", V14),
+    ("Pane.content", V14),
+    ("Pane.body", V14),
+    ("Pane.rows", V14),
     ("PaneOrphan.parent", V03),
     ("PaneOrphan.parent_label", V03),
     ("PaneOrphan.parent_closing", V03),
@@ -450,6 +458,10 @@ const SCHEMA_SINCE: &[(&str, &str)] = &[
     ("Participant.pane", V08),
     ("Participant.daemon", V08),
 ];
+
+fn schema_since(path: &str) -> &'static str {
+    SCHEMA_SINCE.iter().find(|(name, _)| *name == path).map_or(V02, |(_, since)| since)
+}
 
 /// Events newer than the first Lua API release.
 const EVENT_SINCE: &[(&str, &str)] = &[
@@ -649,7 +661,8 @@ const RECORDS: &[Record] = &[
     Record {
         name: "Pane filter",
         fields: items![
-            V05 "kind" "string" "Pane kind, terminal, canvas, or conversation.";
+            V14 "type" "string or list of strings" "Match any of these pane types by name: terminal, canvas, conversation, or a plugin's, such as files.browser.";
+            V14 "content" "string" "What the pane holds: shell, rows, web or conversation.";
             V05 "harness" "string or list of strings" "Match any of these harness IDs.";
             V05 "state" "string or list of strings" "Match any of these displayed pane states.";
             V05 "floating" "boolean" "Whether the pane floats.";
@@ -785,11 +798,12 @@ fn schema_record(out: &mut String, seen: &mut BTreeSet<String>, descriptor: &Mes
         };
         let list = if field.is_list() { "list of " } else { "" };
         let path = format!("{record}.{}", field.name());
-        let since = SCHEMA_SINCE.iter().find(|(name, _)| *name == path).map_or(V02, |(_, v)| v);
+        let since = schema_since(&path);
         writeln!(out, "| `{}` | {list}{kind} | {since} |", field.name()).unwrap();
     }
     for oneof in descriptor.oneofs().filter(|oneof| !oneof.is_synthetic()) {
-        writeln!(out, "| `{}` | selected arm's name | {V02} |", oneof.name()).unwrap();
+        let since = schema_since(&format!("{record}.{}", oneof.name()));
+        writeln!(out, "| `{}` | selected arm's name | {since} |", oneof.name()).unwrap();
     }
     if API_RECORDS[..3].contains(&record) {
         writeln!(out, "| `owned` | boolean (Lua) | {V02} |").unwrap();
