@@ -78,6 +78,7 @@ mod plugin_isolation;
 mod plugin_messages;
 mod plugin_pane_io;
 mod plugins;
+mod program_panes;
 mod program_resume;
 mod program_status;
 mod prompts;
