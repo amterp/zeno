@@ -1159,7 +1159,8 @@ impl Session {
             | P::Delegate(_)
             | P::RevokeDelegation(_)
             | P::FindInList(_)
-            | P::FileAt(_) => Reply::unsupported(),
+            | P::FileAt(_)
+            | P::DropFiles(_) => Reply::unsupported(),
         };
         Handled::Reply(reply)
     }

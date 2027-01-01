@@ -3,6 +3,7 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use zeno_core::file_ref::FileRef;
 use zeno_core::input::Chord;
 use zeno_core::pane_type::Content;
 use zeno_lua::command::Param;
@@ -105,6 +106,17 @@ impl Run {
         self.driver.read(message.to_string().as_bytes()).expect_err("it is not valid")
     }
 
+    /// Drops a file on a row, counted from 0.
+    fn takes_a_file_on(&mut self, row: u16) {
+        let frame = self.driver.update_pane().and_then(|update| update.frame);
+        let size = Size { cols: 20, rows: 6 };
+        let dropped = frame.and_then(|frame| {
+            frame.dropped(a_file(), frame.under((row, 0), size, zeno_vt::clusters))
+        });
+        let input = RowsInput::Drop(dropped.expect("the item is there"));
+        self.driver.tell(Told::Input(input.into())).expect("the type is right");
+    }
+
     fn presses(&mut self, chord: &str) {
         let key = Chord::parse(chord).expect("a chord").pressed();
         self.driver.tell(Told::Input(RowsInput::Key(key).into())).expect("the type is right");
@@ -121,6 +133,10 @@ impl Run {
         })
         .collect()
     }
+}
+
+fn a_file() -> Vec<FileRef> {
+    vec![FileRef { daemon: "d9".into(), path: "/srv/a".into(), ..FileRef::default() }]
 }
 
 fn list(more: Json) -> Json {
@@ -668,4 +684,22 @@ fn a_list_is_read_by_the_number_that_opened_it_until_it_is_closed() {
     run.says(reads(4));
     assert_eq!(run.hears_one()["reason"], "invalid");
     run.asks(opens);
+}
+
+#[test]
+fn a_program_hears_of_dropped_files_and_the_item_under_them() {
+    let files = json!([{ "daemon": "d9", "machine": "", "path": "/srv/a" }]);
+    let mut run = Run::opened();
+    run.says(showing(1, &["fig", "plum"]));
+    run.takes_a_file_on(1);
+    let heard = run.hears().pop().expect("a drop");
+    let drop = json!({
+        "type": "drop", "seq": heard["seq"], "files": files, "list": "fruit", "item": "plum",
+    });
+    assert_eq!(heard, drop);
+
+    let (mut shell, _) = Run::of(Content::Shell, opening(json!({}), None));
+    shell.hears();
+    shell.driver.tell(Told::Drop { files: a_file() }).unwrap();
+    assert_eq!(shell.hears(), [json!({ "type": "drop", "seq": 2, "files": files })]);
 }

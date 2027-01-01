@@ -11,8 +11,8 @@ use zeno_lua::host::{IoFailure, OutputStream, SpawnBatch};
 use zeno_lua::pane_code::{Answer, Call, CallEnd, Emitted, Queued, Told, Update};
 use zeno_lua::program_type::CONTRACT;
 use zeno_rows::{
-    Bindings, Board, Bound, Clusters, JsonMap, Kept, ListOf, ListSource, MemoryList, Outcome,
-    Piece, Room, Size,
+    Bindings, Board, Bound, Clusters, Dropped, JsonMap, Kept, ListOf, ListSource, MemoryList,
+    Outcome, Piece, Room, Size,
 };
 
 use crate::asking::{Answered, AskedList};
@@ -196,6 +196,10 @@ impl Driver {
                     self.waiting.push(ToProgram::Key { name, chord, queued: None });
                 }
             }
+            Told::Drop { files } => {
+                let drop = ToProgram::Drop { files, list: None, item: None, queued: None };
+                self.waiting.push(drop);
+            }
             Told::Resized(size) => {
                 self.waiting.push(ToProgram::Resize(size));
                 return self.changing(|state| {
@@ -252,6 +256,10 @@ impl Driver {
             }
             Outcome::Cancel { id } => {
                 self.waiting.push(ToProgram::InputCanceled { input: id, queued });
+            }
+            Outcome::Drop(Dropped { files, list, item }) => {
+                let item = item.map(|item| item.key());
+                self.waiting.push(ToProgram::Drop { files, list, item, queued: Some(queued) });
             }
         }
         Ok(())

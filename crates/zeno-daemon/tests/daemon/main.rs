@@ -66,6 +66,7 @@ mod own_app;
 mod own_arguments;
 mod own_plugins;
 mod pane_calls;
+mod pane_drops;
 mod pane_names;
 mod pane_programs;
 mod pane_questions;

@@ -3,9 +3,10 @@
 use std::collections::VecDeque;
 
 use serde_json::{Value as Json, json};
+use zeno_core::file_ref::FileRef;
 use zeno_lua::host::OutputStream;
 use zeno_lua::pane_code::{Call, Queued};
-use zeno_rows::{JsonMap, Size};
+use zeno_rows::{JsonMap, Key, Size};
 
 use crate::reply::Reply;
 
@@ -31,6 +32,13 @@ pub(crate) enum ToProgram {
         input: String,
         #[expect(dead_code, reason = "dropping it frees its place")]
         queued: Queued,
+    },
+    Drop {
+        files: Vec<FileRef>,
+        list: Option<String>,
+        item: Option<Key>,
+        #[expect(dead_code, reason = "dropping it frees its place")]
+        queued: Option<Queued>,
     },
     Call {
         id: u64,
@@ -197,6 +205,16 @@ impl ToProgram {
             }
             ToProgram::InputCanceled { input, .. } => {
                 json!({ "type": "input_canceled", "seq": seq, "input": input })
+            }
+            ToProgram::Drop { files, list, item, .. } => {
+                let mut message = json!({ "type": "drop", "seq": seq, "files": files });
+                if let Some(list) = list {
+                    message["list"] = list.as_str().into();
+                }
+                if let Some(item) = item {
+                    message["item"] = item.to_json();
+                }
+                message
             }
             ToProgram::Call { call: Call { method, args, caller, .. }, .. } => {
                 let mut message =

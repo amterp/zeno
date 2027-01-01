@@ -247,10 +247,34 @@ struct FileDragTests {
     #expect(asked.rows.isEmpty)
   }
 
+  @Test("rows take files for their type, with the cell, and not back onto the row they left")
+  func rowsTakeFilesForTheirType() {
+    var dropped: [SurfaceView.Cell?] = []
+    view.onPaneFilesDropped = { dropped.append($1) }
+    view.holdsRows = true
+    let carried = board([near])
+    let onItsRow = FakeDrop(pasteboard: carried, from: view, at: NSPoint(x: 5, y: 85))
+    let below = FakeDrop(pasteboard: carried, from: view, at: NSPoint(x: 5, y: 75))
+    #expect(view.draggingEntered(onItsRow) == [])
+    #expect(!view.performDragOperation(onItsRow))
+
+    view.takesDrops = true
+    #expect(view.draggingEntered(onItsRow) == .copy)
+    #expect(view.performDragOperation(onItsRow))
+    #expect(dropped == [SurfaceView.Cell(row: 1, column: 0)])
+
+    view.mouseDown(with: plain(.leftMouseDown, 5, 15))
+    asked.answer?(.success([near]))
+    view.mouseDragged(with: plain(.leftMouseDragged, 30, 15))
+    #expect(asked.drags.count == 1)
+    #expect(view.draggingEntered(onItsRow) == [])
+    #expect(view.draggingEntered(below) == .copy)
+  }
+
   @Test("a pane takes files dragged from this app, and not back onto the link they came from")
   func aPaneTakesFilesFromThisApp() {
     var dropped: [[PaneFile]] = []
-    view.onPaneFilesDropped = { dropped.append($0) }
+    view.onPaneFilesDropped = { files, _ in dropped.append(files) }
     let carried = board([far, near])
     let other = NSView()
 

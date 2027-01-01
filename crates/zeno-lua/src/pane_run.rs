@@ -14,8 +14,9 @@ use std::time::Duration;
 
 use mlua::{Function, Lua, MultiValue, Table, Value};
 use zeno_core::diagnostics::{LogLevel, poison};
+use zeno_core::file_ref::FileRef;
 use zeno_core::names::{Mint, Minter};
-use zeno_rows::{Board, Frame, List, Outcome, Piece, Room, RowsInput, Size};
+use zeno_rows::{Board, Dropped, Frame, Item, List, Outcome, Piece, Room, RowsInput, Size};
 
 use crate::breaker::Breaker;
 use crate::convert::{json_to_lua, lua_to_json, map_to_lua};
@@ -30,6 +31,7 @@ use crate::pane_source::{KeptLists, Lists};
 use crate::pane_type::{self, Functions};
 use crate::pane_ui::{self, Made};
 use crate::plugin::{self, Role, Shared, Ticker, located};
+use crate::plugin_io::files_value;
 use crate::runtime::{describe, is_memory_error};
 
 /// How often `changed` may set fields that `changed` then runs for again.
@@ -39,6 +41,7 @@ const MOST_ROUNDS: usize = 8;
 /// since a pane shows neither without the other.
 const TITLE: &str = "title";
 const DRAW: &str = "draw";
+const DROP: &str = "drop";
 
 /// Of a pane that nothing shows yet.
 const NO_SIZE: Size = Size { cols: 80, rows: 24 };
@@ -150,7 +153,11 @@ impl std::fmt::Debug for PaneCode {
 impl Behavior for PaneCode {
     fn tell(&self, told: Told) {
         let lane = match &told {
-            Told::Open { .. } | Told::Key { .. } | Told::Input(_) | Told::Focused => Lane::Input,
+            Told::Open { .. }
+            | Told::Key { .. }
+            | Told::Drop { .. }
+            | Told::Input(_)
+            | Told::Focused => Lane::Input,
             Told::Call { .. } => Lane::Call,
             Told::SourceChanged => return source_changed(&self.shared),
             Told::OnScreen(_) => Lane::Event,
@@ -733,6 +740,13 @@ pub(crate) enum Doing<'a> {
     Stretch(&'a mut Stretch),
 }
 
+/// What a handler that an input runs gets besides the view.
+enum Given {
+    Nothing,
+    Text(String),
+    Files(Vec<FileRef>, Option<Item>),
+}
+
 /// How a transaction went once its handler had run.
 struct Settled {
     values: MultiValue,
@@ -767,6 +781,7 @@ impl Instance {
             }
             Told::CancelCall { id } => self.cancel_call(id),
             Told::Key { chord } if stopped.is_none() => self.pane_key(&chord),
+            Told::Drop { files } if stopped.is_none() => self.pane_drop(&files),
             Told::Input(queued) if stopped.is_none() => self.pane_input(queued),
             Told::Input(queued) => queued.ignored(),
             Told::Focused => {
@@ -780,7 +795,7 @@ impl Instance {
                     self.redraw();
                 }
             }
-            Told::Key { .. } | Told::OnScreen(_) | Told::Closing { .. } => {}
+            Told::Key { .. } | Told::Drop { .. } | Told::OnScreen(_) | Told::Closing { .. } => {}
         }
     }
 
@@ -943,7 +958,10 @@ impl Instance {
             let outcome = board.input(input, &run.functions.bindings, fields);
             let runs = matches!(
                 outcome,
-                Ok(Outcome::Run { .. } | Outcome::Submit { .. } | Outcome::Cancel { .. })
+                Ok(Outcome::Run { .. }
+                    | Outcome::Submit { .. }
+                    | Outcome::Cancel { .. }
+                    | Outcome::Drop(_))
             );
             if runs && board.is_moving() {
                 run.kept_inputs.push_back(queued);
@@ -954,7 +972,7 @@ impl Instance {
         };
         let of_input = |id: &str| run.made.get(id).cloned();
         let nothing = || Ok(MultiValue::new());
-        let (handler, function, text) = match outcome {
+        let (handler, function, given) = match outcome {
             Ok(Outcome::Ignored) => return queued.ignored(),
             Ok(Outcome::Done) => {
                 let Some(handler) = run.functions.draws() else { return };
@@ -966,13 +984,18 @@ impl Instance {
                 return;
             }
             Ok(Outcome::Run { chord }) => {
-                (format!("key {chord}"), run.functions.keys.get(&chord).cloned(), None)
+                (format!("key {chord}"), run.functions.keys.get(&chord).cloned(), Given::Nothing)
             }
             Ok(Outcome::Submit { id, text }) => {
-                (format!("submit of {id}"), of_input(&id).and_then(|made| made.submit), Some(text))
+                let submit = of_input(&id).and_then(|made| made.submit);
+                (format!("submit of {id}"), submit, Given::Text(text))
             }
             Ok(Outcome::Cancel { id }) => {
-                (format!("cancel of {id}"), of_input(&id).and_then(|made| made.cancel), None)
+                let cancel = of_input(&id).and_then(|made| made.cancel);
+                (format!("cancel of {id}"), cancel, Given::Nothing)
+            }
+            Ok(Outcome::Drop(Dropped { files, item, .. })) => {
+                (DROP.to_string(), run.functions.drop.clone(), Given::Files(files, item))
             }
             Err(why) => {
                 let handler = Handler::of_pane("keys".to_string(), None);
@@ -988,10 +1011,15 @@ impl Instance {
         if self.is_off(&handler) {
             return;
         }
+        let lua = self.lua.clone();
         pane.begin_stretch(None, true);
-        let ran = self.transact_from(before, &handler, Doing::Handler, |view| match text {
-            Some(text) => function.call((view, text)),
-            None => function.call(view),
+        let ran = self.transact_from(before, &handler, Doing::Handler, |view| match given {
+            Given::Nothing => function.call(view),
+            Given::Text(text) => function.call((view, text)),
+            Given::Files(files, item) => {
+                let target = item.map(|item| pane_ui::item_value(&lua, &item)).transpose()?;
+                function.call((view, files_value(&lua, &files)?, target))
+            }
         });
         pane.end_stretch();
         if let Err(fault) = ran {
@@ -1009,13 +1037,35 @@ impl Instance {
         pane.end_stretch();
     }
 
-    /// Runs one handler of the pane, and says in the pane when it fails. Not one that is off.
+    /// Files were dropped on a pane that holds no rows.
+    fn pane_drop(&mut self, files: &[FileRef]) {
+        let Some(run) = &self.pane else { return };
+        // A reload may have taken it away meanwhile.
+        let Some(function) = run.functions.drop.clone() else { return };
+        let (pane, lua) = (Arc::clone(&run.shared), self.lua.clone());
+        pane.begin_stretch(None, true);
+        self.run_in_pane_with(DROP.to_string(), &function, |view| {
+            function.call((view, files_value(&lua, files)?))
+        });
+        pane.end_stretch();
+    }
+
     fn run_in_pane(&mut self, label: String, function: &Function) {
+        self.run_in_pane_with(label, function, |view| function.call(view));
+    }
+
+    /// Runs one handler of the pane, and says in the pane when it fails. Not one that is off.
+    fn run_in_pane_with(
+        &mut self,
+        label: String,
+        function: &Function,
+        call: impl FnOnce(&Table) -> mlua::Result<MultiValue>,
+    ) {
         let handler = Handler::of_pane(label, Some(function));
         if self.is_off(&handler) {
             return;
         }
-        if let Err(fault) = self.transact(&handler, Doing::Handler, |view| function.call(view)) {
+        if let Err(fault) = self.transact(&handler, Doing::Handler, call) {
             self.say_in_pane(&fault);
         }
     }

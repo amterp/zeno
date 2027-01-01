@@ -598,6 +598,10 @@ fn file_value(lua: &Lua, file: &FileRef) -> mlua::Result<Value> {
     json_to_lua(lua, &serde_json::to_value(file).map_err(mlua::Error::external)?)
 }
 
+pub(crate) fn files_value(lua: &Lua, files: &[FileRef]) -> mlua::Result<Value> {
+    json_to_lua(lua, &serde_json::to_value(files).map_err(mlua::Error::external)?)
+}
+
 /// An absolute path without its `.` and `..`, which does not read the disk.
 fn normalized(path: &str) -> Option<String> {
     let mut kept = Vec::new();

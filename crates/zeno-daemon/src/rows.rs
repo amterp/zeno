@@ -10,8 +10,8 @@ use zeno_core::diagnostics::log;
 use zeno_core::fields;
 use zeno_core::file_ref::FileRef;
 use zeno_rows::{
-    Color, Frame, Laid, LaidRow, ListSource, NamedColor, Part, Placed, Row, Size, Span, Style,
-    Under,
+    Color, Dropped, Frame, Laid, LaidRow, ListSource, NamedColor, Part, Placed, Row, Size, Span,
+    Style, Under,
 };
 use zeno_vt::Rgb;
 
@@ -193,6 +193,17 @@ impl Drawing {
             return None;
         }
         self.frame.under(cell, grid.into(), zeno_vt::clusters)
+    }
+
+    /// `files` dropped at a cell, and what is there. None when its item has left the list since it
+    /// was drawn.
+    pub(crate) fn dropped(
+        &self,
+        files: Vec<FileRef>,
+        at: Option<(u16, u16)>,
+        grid: Grid,
+    ) -> Option<Dropped> {
+        self.frame.dropped(files, at.and_then(|cell| self.under(cell, grid)))
     }
 
     /// The file that the whole of a row stands for, counted from 0.

@@ -1,5 +1,5 @@
 //! `test.list`: a line that counts, an input and a list, which a [`Board`] runs. Its second item
-//! stands for the file it is given.
+//! stands for the file it is given. It says what files it took, and on which item.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -13,11 +13,11 @@ use zeno_core::pane_type::Content;
 use zeno_lua::command::{Param, ParamType};
 use zeno_lua::declaration::Declaration;
 use zeno_rows::{
-    Bindings, Board, Bound, Color, Input, Item, List, ListOf, ListSource, MemoryList, NamedColor,
-    Outcome, Piece, Room, Row, RowsInput, Size, Span, Style,
+    Bindings, Board, Bound, Color, Dropped, Input, Item, List, ListOf, ListSource, MemoryList,
+    NamedColor, Outcome, Piece, Room, Row, RowsInput, Size, Span, Style,
 };
 
-use super::{param, test_type};
+use super::{param, places, test_type};
 use crate::pane_types::PaneType;
 use crate::pane_view::{JsonMap, Sink as _, Told, Update, ViewHandle};
 
@@ -45,6 +45,7 @@ pub(super) fn list() -> PaneType {
             param("note", ParamType::String),
         ],
         keys: KEYS.map(String::from).to_vec(),
+        takes_drops: true,
         ..Declaration::plain(Content::Rows)
     };
     test_type("test.list", declaration, |hears, view| {
@@ -139,6 +140,11 @@ impl Pane {
                             notice = Some(format!("selected {}", self.fields["selected"]));
                         }
                         Outcome::Submit { text, .. } => notice = Some(format!("submitted {text}")),
+                        Outcome::Drop(Dropped { files, item, .. }) => {
+                            let onto =
+                                item.map_or(Json::from("nothing"), |item| item.key().to_json());
+                            notice = Some(format!("took {} on {onto}", places(&files)));
+                        }
                         Outcome::Done | Outcome::Cancel { .. } => {}
                     }
                 }
@@ -150,6 +156,7 @@ impl Pane {
                 Told::Closing { .. } => return,
                 Told::Open { .. }
                 | Told::Key { .. }
+                | Told::Drop { .. }
                 | Told::SourceChanged
                 | Told::OnScreen(_)
                 | Told::Call { .. }

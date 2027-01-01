@@ -2,6 +2,10 @@
 
 use std::sync::Arc;
 
+use zeno_core::file_ref::FileRef;
+
+use crate::board::Dropped;
+use crate::layout::Under;
 use crate::piece::Column;
 use crate::row::Row;
 use crate::source::{Key, ListSource};
@@ -71,6 +75,25 @@ pub struct Cursor {
     pub at_byte: usize,
     /// How many of those stay when the text is too long for the pane and scrolls under them.
     pub prompt_bytes: usize,
+}
+
+impl Frame {
+    /// `files` dropped on what is at a cell. None when the list has lost the item there since it was
+    /// drawn.
+    pub fn dropped(&self, files: Vec<FileRef>, under: Option<Under>) -> Option<Dropped> {
+        let nowhere = Dropped { files, list: None, item: None };
+        let Some(Under { piece, item: key, .. }) = under else { return Some(nowhere) };
+        let part = self.parts.iter().find(|part| part.id.as_ref() == Some(&piece));
+        let Some(listed) = part.and_then(|part| part.listed.as_ref()) else { return Some(nowhere) };
+        let item = match key {
+            Some(key) => {
+                let shown = listed.source.shown();
+                Some(shown.page.items.iter().find(|item| item.key() == key)?.clone())
+            }
+            None => None,
+        };
+        Some(Dropped { list: Some(piece), item, ..nowhere })
+    }
 }
 
 impl From<Row> for FrameRow {

@@ -4,15 +4,16 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::json;
+use zeno_core::file_ref::FileRef;
 use zeno_lua::Limits;
 use zeno_lua::host::{Host, JsonMap, OutputStream, SpawnExit, WriteFile};
 use zeno_lua::pane_code::{Behavior, Sink, Told, Update};
 use zeno_lua::testing::{RecordingHost, SpawnFixtureEvent};
 use zeno_lua::workspace::Window;
-use zeno_rows::{Color, NamedColor, RowsInput, Size, Under};
+use zeno_rows::{Color, Dropped, Frame, NamedColor, RowsInput, Size, Under, one_cell_each};
 
 use crate::bench::Bench;
-use crate::pane_code::{Recorder, Typed, source, start_with_focus};
+use crate::pane_code::{Recorder, SIZE, Typed, source, start_with_focus};
 
 /// A type with a list of three files. `more` is of its table, and `drawn` of what it draws, before
 /// the list.
@@ -822,4 +823,54 @@ fn the_type_in_the_guide_goes_through_directories() {
 
     resize(40);
     assert!(typed.rows()[1].ends_with("  0 B"), "{:?}", typed.rows());
+}
+
+fn files(paths: &[&str]) -> Vec<FileRef> {
+    let file = |path: &&str| FileRef {
+        daemon: "d9".to_string(),
+        path: (*path).to_string(),
+        ..FileRef::default()
+    };
+    paths.iter().map(file).collect()
+}
+
+/// What files dropped on a row of `frame` are told as, if its item is still there.
+fn on_row(frame: &Frame, row: u16) -> Option<Dropped> {
+    frame.dropped(files(&["/one"]), frame.under((row, 0), SIZE, one_cell_each))
+}
+
+const SAYS_WHAT_IT_TOOK: &str = "drop = function(view, files, target)
+    local on = target and target.path or 'nothing'
+    view.fields.said = view.fields.said .. files[1].daemon .. files[1].path .. ' on ' .. on .. '; '
+    if on == 'c.md' then view:fail('c.md takes none') end
+  end,
+  keys = { x = function(view) view.fields.said = view.fields.said .. 'x; ' end },";
+
+#[test]
+fn files_dropped_on_rows_come_with_the_item_under_them() {
+    let typed = Typed::new(&picker(SAYS_WHAT_IT_TOOK, ""));
+    let drop_on = |row| {
+        let dropped = on_row(&typed.shown().frame, row).expect("the item is there");
+        typed.input(RowsInput::Drop(dropped))
+    };
+    assert_eq!(drop_on(1), None);
+    typed.press("x");
+    assert_eq!(drop_on(20), None);
+    assert_eq!(typed.fields()["said"], "d9/one on b.rs; x; d9/one on nothing; ");
+    assert_eq!(typed.fields()["file"], "a.rs", "the selection stays where it was");
+
+    assert_eq!(drop_on(2).as_deref(), Some("c.md takes none"));
+    assert_eq!(typed.fields()["said"], "d9/one on b.rs; x; d9/one on nothing; ", "it is undone");
+    assert_eq!(typed.fault(), None);
+}
+
+#[test]
+fn files_dropped_on_an_item_that_has_just_gone_are_nobody_s() {
+    let more = "keys = { r = function(view) fill(view, { 'b.rs' }) end },";
+    let typed = Typed::new(&picker(more, ""));
+    let drawn = typed.shown().frame.clone();
+    typed.press("r");
+    assert_eq!(on_row(&drawn, 0), None);
+    let item = on_row(&drawn, 1).expect("b.rs is still there").item.expect("an item");
+    assert_eq!(item.key().to_json(), "b.rs");
 }

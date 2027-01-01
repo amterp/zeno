@@ -3473,6 +3473,9 @@ message PaneLinkOpening {
 // Files dropped on a terminal pane. Their escaped paths are pasted into it. A file on another
 // machine than the pane's is first copied to the pane's, and the path pasted is the copy's.
 // FileDropChanged says how a copy is going. Names files by `paths` or by `files`, not both.
+//
+// On a pane whose `takes_drops` is set the files go to its type instead, and nothing is copied or
+// typed. FileDropRefused says so when it does not take them.
 message DropFiles {
   string daemon_id = 1;
   string pane_id = 2;
@@ -3480,6 +3483,9 @@ message DropFiles {
   repeated string paths = 3;
   // Dragged out of a pane.
   repeated PaneFile files = 4;
+  // The cell under the pointer in a pane that holds rows, counted from 0.
+  optional uint32 row = 5;
+  optional uint32 col = 6;
 }
 
 // A file or folder on one of the machines a window shows.
@@ -4750,6 +4756,7 @@ message Event {
     PaneFilesResolved pane_files_resolved = 411;
     PaneFileFetched pane_file_fetched = 412;
     ListSearched list_searched = 413;
+    FileDropRefused file_drop_refused = 414;
   }
 
   // The window this event is for, by its name, or empty for one about the whole app: what the
@@ -4884,6 +4891,13 @@ message FileDropChanged {
   string pane_id = 2;
   bool copying = 3;
   string error = 4;
+}
+
+// The type of a pane did not take the files that were dropped on it, and `error` is why.
+message FileDropRefused {
+  string daemon_id = 1;
+  string pane_id = 2;
+  string error = 3;
 }
 
 message PaneFilesResolved {
@@ -5543,6 +5557,8 @@ message RosterPane {
   bool type_restarts = 36;
   // What the pane's type calls it, whether or not `beside_callsign` says so.
   string type_title = 37;
+  // Whether files dropped on the pane are for its type.
+  bool takes_drops = 38;
 }
 
 message TypeNotice {

@@ -49,16 +49,25 @@ private func pasteboard() -> NSPasteboard {
     return nil
   }
   seam(recorder)
-  #expect(Core.dropFiles(["/tmp/a.png", "/tmp/b c.txt"], on: devenv) == nil)
-  let sent = recorder.requests.compactMap { request -> Zeno_DropFiles? in
-    if case .dropFiles(let dropped) = request.payload { return dropped }
-    return nil
+  #expect(Core.dropFiles(["/tmp/a.png", "/tmp/b c.txt"], on: devenv, at: nil) == nil)
+  let drops = {
+    recorder.requests.compactMap { request -> Zeno_DropFiles? in
+      if case .dropFiles(let dropped) = request.payload { return dropped }
+      return nil
+    }
   }
+  let sent = drops()
   #expect(sent.count == 1)
   #expect(sent.first?.daemonID == "devenv")
   #expect(sent.first?.paneID == "p9")
   #expect(sent.first?.paths == ["/tmp/a.png", "/tmp/b c.txt"])
-  #expect(Core.dropFiles(["/refused"], on: devenv)?.reason.contains("disconnected") == true)
+  #expect(sent.first?.hasRow == false)
+
+  let cell = SurfaceView.Cell(row: 2, column: 3)
+  let refused = Core.dropFiles(["/refused"], on: devenv, at: cell)
+  #expect(refused?.reason.contains("disconnected") == true)
+  #expect(drops().last?.row == 2)
+  #expect(drops().last?.col == 3)
 }
 
 @Test(.ownsTheSeam) @MainActor func aLinkIsForwardedOnlyWhenTheCoreSaysSo() {

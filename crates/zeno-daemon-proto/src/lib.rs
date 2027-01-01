@@ -411,6 +411,7 @@ fn pane_service_name(request: Option<&pane_request::Request>) -> &'static str {
         Some(pane_request::Request::RestartType(_)) => "pane.restart_type",
         Some(pane_request::Request::FindInList(_)) => "pane.find_in_list",
         Some(pane_request::Request::FileAt(_)) => "pane.file_at",
+        Some(pane_request::Request::DropFiles(_)) => "pane.drop_files",
         Some(pane_request::Request::StoreImage(_)) => "pane.store_image",
         Some(pane_request::Request::Reopen(_)) => "pane.reopen",
         Some(pane_request::Request::Send(_)) => "pane.send",

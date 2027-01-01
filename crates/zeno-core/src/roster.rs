@@ -293,6 +293,8 @@ pub struct RosterPane {
     pub type_restarts: bool,
     /// What its type calls it, whether or not `beside_callsign` says so.
     pub type_title: Option<String>,
+    /// Whether files dropped on it are for its type.
+    pub takes_drops: bool,
 }
 
 fn roster_kind(pane: &Pane) -> PaneKind<crate::canvas::CanvasInfo> {
@@ -963,6 +965,7 @@ fn pane_row(daemon: &DaemonId, pane: &Pane, place_in_tab: usize, on_screen: bool
         helpers_open: false,
         zoom_selected: false,
         has_type_keys: pane.type_facts.takes_all_keys || !pane.type_facts.keys.is_empty(),
+        takes_drops: pane.type_facts.takes_drops,
         type_notice: pane.type_facts.notice.clone(),
         type_restarts: pane.type_facts.restarts,
         type_title: type_title(pane).map(str::to_string),

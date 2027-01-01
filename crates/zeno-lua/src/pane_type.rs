@@ -28,9 +28,9 @@ use crate::program_type::{self, ProgramFile};
 use crate::runtime::describe;
 
 /// What a type's table may hold.
-pub(crate) const TAKES: [&str; 13] = [
+pub(crate) const TAKES: [&str; 14] = [
     "content", "title", "args", "run", "fields", "open", "changed", "resized", "methods", "events",
-    "keys", "draw", "run_on",
+    "keys", "draw", "drop", "run_on",
 ];
 
 /// What Lua may ask of Zeno while a type's file runs. The file runs again for each pane and once
@@ -92,6 +92,8 @@ pub(crate) struct Functions {
     pub(crate) bindings: Bindings,
     /// A type that holds rows has one, and no other does.
     pub(crate) draw: Option<Function>,
+    /// Takes the files that are dropped on the pane.
+    pub(crate) drop: Option<Function>,
 }
 
 impl Functions {
@@ -103,6 +105,7 @@ impl Functions {
             && self.methods.is_empty()
             && self.keys.is_empty()
             && self.draw.is_none()
+            && self.drop.is_none()
     }
 }
 
@@ -324,6 +327,7 @@ fn take_apart(table: &Table) -> Result<TypeTable, String> {
         open: function(given.remove("open"), "`open`")?,
         resized: function(given.remove("resized"), "`resized`")?,
         draw: function(given.remove("draw"), "`draw`")?,
+        drop: function(given.remove("drop"), "`drop`")?,
         ..Functions::default()
     };
     let holds_rows = content == Content::Rows;
@@ -394,7 +398,16 @@ fn take_apart(table: &Table) -> Result<TypeTable, String> {
         functions.keys = key_functions(keys)?;
     }
     Ok(TypeTable {
-        declaration: Declaration { content, run_on, args, fields, methods, events, keys: names },
+        declaration: Declaration {
+            content,
+            run_on,
+            args,
+            fields,
+            methods,
+            events,
+            keys: names,
+            takes_drops: functions.drop.is_some(),
+        },
         functions,
         run,
     })

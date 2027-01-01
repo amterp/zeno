@@ -25,6 +25,8 @@ pub struct Declaration {
     pub events: Vec<Event>,
     /// The chords the type takes, as a keymap writes them.
     pub keys: Vec<String>,
+    /// Whether files dropped on the pane are for the type. Otherwise a shell gets their paths.
+    pub takes_drops: bool,
 }
 
 /// What another pane can call.
@@ -68,6 +70,7 @@ impl Declaration {
             methods: Vec::new(),
             events: Vec::new(),
             keys: Vec::new(),
+            takes_drops: false,
         }
     }
 

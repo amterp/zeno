@@ -1138,10 +1138,12 @@ public final class ZenoWindow: NSObject {
 
   public func apply(pane: PaneKey, fileCopying: Bool, error: String) {
     surfaces.chrome(for: pane)?.showFileCopy(fileCopying)
-    if !error.isEmpty {
-      PaneActionFailure(error).show(
-        title: "Dropped files were not copied", in: window, loggedAs: "file_drop.refused")
-    }
+    if !error.isEmpty { refuseDrop(error) }
+  }
+
+  public func refuseDrop(_ error: String) {
+    PaneActionFailure(error).show(
+      title: FileDrag.notDropped, in: window, loggedAs: "file_drop.refused")
   }
 
   public func openForwarded(link url: String, error: String) {

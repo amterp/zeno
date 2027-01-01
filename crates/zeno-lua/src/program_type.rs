@@ -26,8 +26,6 @@ pub struct ProgramFile {
     pub command: Vec<String>,
     /// Each chord with the name of a list's command, or one that the program is told.
     pub keys: BTreeMap<String, String>,
-    /// Whether it takes files that are dropped on its pane.
-    pub drops: bool,
 }
 
 /// Reads the text of the file at `path` in a plugin.
@@ -102,8 +100,17 @@ fn take_apart(mut given: JsonMap) -> Result<(Declaration, ProgramFile), String> 
     let run_on = run_on.ok_or("`run_on` is \"pane\" or \"workstation\"")?;
     let chords = keys.keys().cloned().collect();
     Ok((
-        Declaration { content, run_on, args, fields, methods, events, keys: chords },
-        ProgramFile { command, keys, drops },
+        Declaration {
+            content,
+            run_on,
+            args,
+            fields,
+            methods,
+            events,
+            keys: chords,
+            takes_drops: drops,
+        },
+        ProgramFile { command, keys },
     ))
 }
 
@@ -195,7 +202,7 @@ mod tests {
         assert_eq!(program.command, ["fruit-pane", "--fresh"]);
         assert_eq!(program.keys["J"], "page_down");
         assert_eq!(declaration.run_on, ActionRunOn::Workstation);
-        assert!(program.drops);
+        assert!(declaration.takes_drops);
     }
 
     #[test]

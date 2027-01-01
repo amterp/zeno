@@ -159,6 +159,15 @@ fn fields(lua: &Lua, what: &str, value: &Value) -> mlua::Result<JsonMap> {
     }
 }
 
+/// A file as a test writes it: a path, or what is known of it.
+fn file_given(lua: &Lua, what: &str, file: Value) -> mlua::Result<FileRef> {
+    match file {
+        Value::String(path) => Ok(FileRef { path: path.to_string_lossy(), ..FileRef::default() }),
+        other => serde_json::from_value(Json::Object(fields(lua, what, &other)?))
+            .map_err(|error| failed(lua, format!("{what}: {error}"))),
+    }
+}
+
 fn list(lua: &Lua, items: impl IntoIterator<Item = Json>) -> mlua::Result<Table> {
     let table = lua.create_table()?;
     for item in items {
@@ -227,52 +236,12 @@ fn register_types(lua: &Lua, shared: &Shared, t: &Table) -> mlua::Result<()> {
 
     let this = Arc::clone(shared);
     t.set(
-        "key",
-        lua.create_function(move |lua, (pane, chord): (Value, String)| {
-            let pane = reference(lua, "t.key", &pane)?;
-            with(lua, &this, |harness| harness.type_key(&pane, &chord))
-        })?,
-    )?;
-
-    let this = Arc::clone(shared);
-    t.set(
-        "type_text",
-        lua.create_function(move |lua, (pane, text): (Value, String)| {
-            let pane = reference(lua, "t.type_text", &pane)?;
-            with(lua, &this, |harness| harness.type_text(&pane, text))
-        })?,
-    )?;
-
-    let this = Arc::clone(shared);
-    t.set(
-        "click",
-        lua.create_function(move |lua, (pane, at): (Value, Value)| {
-            let pane = reference(lua, "t.click", &pane)?;
-            let at = serde_json::from_value(Json::Object(fields(lua, "t.click", &at)?))
-                .map_err(|error| failed(lua, format!("t.click: {error}")))?;
-            with(lua, &this, |harness| harness.click(&pane, at))
-        })?,
-    )?;
-
-    let this = Arc::clone(shared);
-    t.set(
         "rows",
         lua.create_function(move |lua, pane: Value| {
             let pane = reference(lua, "t.rows", &pane)?;
             let rows = with(lua, &this, |harness| harness.rows_of_type("t.rows", &pane))?;
             let rows = rows.iter().map(|row| row_table(lua, row));
             lua.create_sequence_from(rows.collect::<mlua::Result<Vec<_>>>()?)
-        })?,
-    )?;
-
-    let this = Arc::clone(shared);
-    t.set(
-        "resize",
-        lua.create_function(move |lua, (pane, size): (Value, Value)| {
-            let pane = reference(lua, "t.resize", &pane)?;
-            let size = serde_json::from_value(Json::Object(fields(lua, "t.resize", &size)?))
-                .map_err(|error| failed(lua, format!("t.resize: {error}")))?;
-            with(lua, &this, |harness| harness.resize(&pane, size))
         })?,
     )?;
 
@@ -315,6 +284,68 @@ fn register_types(lua: &Lua, shared: &Shared, t: &Table) -> mlua::Result<()> {
         lua.create_function(move |lua, pane: Value| {
             let pane = reference(lua, "t.view", &pane)?;
             json_to_lua(lua, &with(lua, &this, |harness| harness.view_of_type(&pane))?)
+        })?,
+    )?;
+
+    register_hands(lua, shared, t)
+}
+
+/// What a person does in a pane whose type the plugin defines.
+fn register_hands(lua: &Lua, shared: &Shared, t: &Table) -> mlua::Result<()> {
+    let this = Arc::clone(shared);
+    t.set(
+        "key",
+        lua.create_function(move |lua, (pane, chord): (Value, String)| {
+            let pane = reference(lua, "t.key", &pane)?;
+            with(lua, &this, |harness| harness.type_key(&pane, &chord))
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "type_text",
+        lua.create_function(move |lua, (pane, text): (Value, String)| {
+            let pane = reference(lua, "t.type_text", &pane)?;
+            with(lua, &this, |harness| harness.type_text(&pane, text))
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "click",
+        lua.create_function(move |lua, (pane, at): (Value, Value)| {
+            let pane = reference(lua, "t.click", &pane)?;
+            let at = serde_json::from_value(Json::Object(fields(lua, "t.click", &at)?))
+                .map_err(|error| failed(lua, format!("t.click: {error}")))?;
+            with(lua, &this, |harness| harness.click(&pane, at))
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "drop",
+        lua.create_function(move |lua, (pane, files, at): (Value, Vec<Value>, Option<Value>)| {
+            const WHAT: &str = "t.drop";
+            let pane = reference(lua, WHAT, &pane)?;
+            let files = files.into_iter().map(|file| file_given(lua, WHAT, file));
+            let files = files.collect::<mlua::Result<_>>()?;
+            let at = at.map(|at| {
+                serde_json::from_value(Json::Object(fields(lua, WHAT, &at)?))
+                    .map_err(|error| failed(lua, format!("{WHAT}: {error}")))
+            });
+            let at = at.transpose()?;
+            with(lua, &this, |harness| harness.drop_files(&pane, files, at))
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "resize",
+        lua.create_function(move |lua, (pane, size): (Value, Value)| {
+            let pane = reference(lua, "t.resize", &pane)?;
+            let size = serde_json::from_value(Json::Object(fields(lua, "t.resize", &size)?))
+                .map_err(|error| failed(lua, format!("t.resize: {error}")))?;
+            with(lua, &this, |harness| harness.resize(&pane, size))
         })?,
     )?;
 
@@ -943,16 +974,7 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
     t.set(
         "file_fixture",
         lua.create_function(move |lua, (file, content): (Value, Option<mlua::LuaString>)| {
-            let file = match file {
-                Value::String(path) => {
-                    FileRef { path: path.to_string_lossy(), ..FileRef::default() }
-                }
-                other => {
-                    let file = fields(lua, "t.file_fixture", &other)?;
-                    serde_json::from_value(Json::Object(file))
-                        .map_err(|error| failed(lua, format!("t.file_fixture: {error}")))?
-                }
-            };
+            let file = file_given(lua, "t.file_fixture", file)?;
             let content = content.as_ref().map(mlua::LuaString::as_bytes);
             with(lua, &this, |harness| {
                 harness

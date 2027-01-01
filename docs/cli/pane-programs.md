@@ -146,8 +146,8 @@ edits, and a `list` scrolls.
     Program: {"type": "update", "handled": 4, "pieces": [{"type": "line", "row": {"spans": [{"text": "basket", "bold": true}], "right": [{"text": "4", "dim": true}]}}, {"type": "input", "id": "add", "field": "draft", "prompt": [{"text": "Add: ", "fg": "blue"}]}, {"type": "list", "id": "fruit", "source": "/srv/basket", "asks": true, "selected": "selected", "filter": "filter", "columns": [{"min": 20}, {"width": 8, "align": "right", "drop": 1}]}]}
 
 A row has `spans`, each with a `text` and optionally `fg`, `bg`, `bold`, `dim`, a `link` and a `file`. A
-color is one of the theme's, such as `blue` or `bright_red`, or a hex value. A row with a `file` can be
-dragged out of the pane.
+color is one of the theme's, such as `blue` or `bright_red`, or a hex value. A row with a `file` of its
+own, beside `spans`, can be dragged out of the pane.
 
 **A list is bound to fields by name.** With `"selected": "selected"`, Zeno sets the field `selected` to
 the key of the item the person moves to and sends you `changed`. Set the field yourself, and the list
@@ -211,6 +211,10 @@ the few that it needs, and the program answers with a `page`:
 
 Messages come in the order things happened. A `changed` for a list that moved comes before the key that
 was pressed after it, so your copy of the fields is right for each key.
+
+**A `drop` has the files that a person dropped on the pane**, when the type's `.toml` says `drops = true`.
+Each file is on the machine it was dragged from, and nothing has been copied. `list` and `item` name what
+was under the pointer, and are left out where there was no list or no item.
 
 **A method is a `call`, and an `update` answers it** by its `seq`, at once or later. An answer has a
 `result`, or `refused` when nothing happened, or `unknown` when part of the work may be done. An agent

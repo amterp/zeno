@@ -323,7 +323,7 @@ struct CopyModeTests {
 
     // 4. Dropped file leaves copy mode and invokes onFilesDropped.
     var dropped: [[String]] = []
-    view.onFilesDropped = { dropped.append($0) }
+    view.onFilesDropped = { paths, _ in dropped.append(paths) }
     view.enterCopyMode()
     let dragBoard = NSPasteboard(name: NSPasteboard.Name("drag-\(UUID().uuidString)"))
     dragBoard.clearContents()

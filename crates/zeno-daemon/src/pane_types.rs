@@ -229,15 +229,30 @@ impl Types {
     /// Code that fails keeps them, so that a broken type's key is not typed into the shell. Nothing
     /// while the plugins have not said yet which types they have.
     fn keys_for(&self, identity: &TypeIdentity, content: Content) -> Option<Vec<String>> {
+        self.declared(identity, content, |declaration| match content {
+            Content::Rows => Vec::new(),
+            _ => declaration.keys.clone(),
+        })
+    }
+
+    /// Whether files dropped on the pane are for its type, whose code may have stopped. None where
+    /// nobody can say, as in [`Types::keys_for`].
+    fn takes_drops(&self, identity: &TypeIdentity, content: Content) -> Option<bool> {
+        self.declared(identity, content, |declaration| declaration.takes_drops)
+    }
+
+    fn declared<T: Default>(
+        &self,
+        identity: &TypeIdentity,
+        content: Content,
+        read: impl FnOnce(&Declaration) -> T,
+    ) -> Option<T> {
         let is_unread = |unread: &Unread| unread.running_source.as_ref() == Some(&identity.source);
         match self.provides(identity, content) {
-            Ok(known) => known.map(|known| match content {
-                Content::Rows => Vec::new(),
-                _ => known.declaration.keys.clone(),
-            }),
+            Ok(known) => known.map(|known| read(&known.declaration)),
             // A daemon that took the pane over never read the type, and the last one did.
             Err(_) if self.refused.get(&identity.name).is_some_and(is_unread) => None,
-            Err(_) => Some(Vec::new()),
+            Err(_) => Some(T::default()),
         }
     }
 
@@ -247,8 +262,8 @@ impl Types {
         !self.listed && self.find(name).is_none() && !self.refused.contains_key(name)
     }
 
-    /// Writes in `record` which chords its type takes and whether its code can be restarted, and
-    /// says whether that changed. Until the plugins have said which types they have, a pane keeps
+    /// Writes in `record` what its type takes and whether its code can be restarted, and says
+    /// whether that changed. Until the plugins have said which types they have, a pane keeps
     /// what the daemon before this one handed over with it.
     pub(crate) fn describe(&self, record: &mut proto::Pane) -> bool {
         let Some((named, content)) = record.r#type.clone().zip(record.content()) else {
@@ -260,8 +275,12 @@ impl Types {
         }
         let keys = self.keys_for(&identity, content).unwrap_or_else(|| record.type_keys.clone());
         let restarts = matches!(self.code_for(&identity, content), Ok(Some(_)));
-        let changed = record.type_keys != keys || record.type_restarts != restarts;
+        let takes_drops = self.takes_drops(&identity, content).unwrap_or(record.takes_drops);
+        let changed = record.type_keys != keys
+            || record.type_restarts != restarts
+            || record.takes_drops != takes_drops;
         record.type_keys = keys;
+        record.takes_drops = takes_drops;
         record.type_restarts = restarts;
         changed
     }

@@ -949,6 +949,8 @@ message PaneRequest {
     FindInList find_in_list = 41;
     // Since 1.32. Answered with RowFile.
     FileAt file_at = 42;
+    // Since 1.32.
+    DropFiles drop_files = 43;
   }
   // A pane's own compaction thresholds until 1.20, which made them its own settings of the
   // `compaction` plugin (`SetPluginSettings`).
@@ -974,6 +976,17 @@ message PaneRequest {
     string pane = 1;
     // Counted from 0.
     uint32 row = 2;
+  }
+
+  // Hands files that a person dropped on a pane to its type, which `Pane.takes_drops` says it
+  // takes. DONE once they wait for its code. REFUSED, saying why, when its code does not run, and
+  // when the item under the pointer has left its list since it was drawn.
+  message DropFiles {
+    string pane = 1;
+    repeated FileRef files = 2;
+    // The cell under the pointer in a pane that holds rows, counted from 0.
+    optional uint32 row = 3;
+    optional uint32 col = 4;
   }
 
   // Starts what a pane's type runs again, with the fields it saved. What the pane holds stays: a
@@ -4725,6 +4738,9 @@ message Pane {
   // nothing does, a client sends each key without asking an input method first, so that `j` moves
   // in a list whatever language the person writes.
   bool takes_text = 71;
+  // Since 1.32. Whether files dropped on the pane are for its type, as `PaneRequest.drop_files`.
+  // Otherwise a client types their paths into a shell, and a pane that holds rows takes none.
+  bool takes_drops = 72;
   // Since 1.32. What the pane's type calls the pane, kept while its code does not run. `title` is
   // only what the program in the pane says.
   string type_title = 73;

@@ -7,6 +7,7 @@ use std::fmt::{self, Debug};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use zeno_core::diagnostics::poison;
+use zeno_core::file_ref::FileRef;
 use zeno_rows::{Frame, RowsInput, Size};
 
 use crate::host::{Json, JsonMap};
@@ -48,6 +49,8 @@ pub enum Told {
     /// A key the type declares was pressed in the pane, or repeated. Spelled as declared, by a
     /// declaration that a reload may have replaced since.
     Key { chord: String },
+    /// Files were dropped on a pane that holds no rows. In one that does they are an input.
+    Drop { files: Vec<FileRef> },
     /// What a person or a program did in a pane that holds rows, for its [`zeno_rows::Board`].
     Input(Queued),
     /// The pane has the keyboard, so its lists read again what may have changed.

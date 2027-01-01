@@ -28,7 +28,7 @@ pub(crate) use zeno_lua::pane_code::{
     Answer, Behavior, Call, CallEnd, Emitted, Ended, Sink, Told, Update,
 };
 use zeno_lua::pane_run::TypeCode;
-use zeno_rows::{ListSource, Row, RowsInput, Size, Under};
+use zeno_rows::{ListSource, Row, RowsInput, Size};
 
 use crate::effects::{Reported, Reports};
 use crate::list_find::Searched;
@@ -502,10 +502,31 @@ impl View {
         self.held().drawing.file_of(row, self.screen.as_ref()?.grid())
     }
 
-    /// The piece, and in a list the item, at a cell counted from 0.
-    #[expect(dead_code, reason = "a drag and a drop ask it")]
-    pub(crate) fn item_at(&self, row: u16, col: u16) -> Option<Under> {
-        self.held().drawing.under((row, col), self.screen.as_ref()?.grid())
+    /// Hands the code files that were dropped on the pane, and in one that holds rows what is at
+    /// the cell `at`. They do not wait for code that is still to start: the person is there to drop
+    /// them again, and may think by then that nothing came of it.
+    pub(crate) fn drop_files(
+        &self,
+        files: Vec<FileRef>,
+        at: Option<(u16, u16)>,
+    ) -> Result<(), String> {
+        self.key_pressed();
+        let mut held = self.held();
+        if held.fault.is_some() {
+            return Err("the pane's type is broken, and takes files once it is restarted".into());
+        }
+        let running = held.code.clone().filter(|_| held.waiting.is_none());
+        let code = running.ok_or("the pane's type is not running yet, so drop them again")?;
+        let Some(screen) = &self.screen else {
+            code.tell(Told::Drop { files });
+            return Ok(());
+        };
+        let dropped = held
+            .drawing
+            .dropped(files, at, screen.grid())
+            .ok_or("the list has changed under the pointer, so drop them again")?;
+        self.enter(&mut held, &*code, vec![RowsInput::Drop(dropped)], None)
+            .map_err(|_| "the pane's type is behind, so drop them again in a moment".into())
     }
 
     /// Takes away what the pane says of dropped input, once the code has done all that waited.

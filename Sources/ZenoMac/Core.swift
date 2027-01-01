@@ -737,22 +737,32 @@ public enum Core {
   }
 
   /// Files dropped on a pane, by their paths on this Mac. The core types their escaped paths
-  /// into it, copying them to the pane's machine first when that is an SSH machine.
-  static func dropFiles(_ paths: [String], on pane: PaneKey) -> PaneActionFailure? {
-    var request = Zeno_Request()
-    request.dropFiles.daemonID = pane.daemon
-    request.dropFiles.paneID = pane.pane
-    request.dropFiles.paths = paths
-    if case .failure(let failure) = send(request) { return PaneActionFailure(failure.reason) }
-    return nil
+  /// into it, copying them to the pane's machine first when that is an SSH machine, or hands the
+  /// files to the pane's type when it takes them.
+  static func dropFiles(_ paths: [String], on pane: PaneKey, at cell: SurfaceView.Cell?)
+    -> PaneActionFailure?
+  {
+    dropFiles(on: pane, at: cell) { $0.paths = paths }
   }
 
   /// Files dragged out of a pane onto this one, from any machine a window shows.
-  static func dropFiles(_ files: [PaneFile], on pane: PaneKey) -> PaneActionFailure? {
+  static func dropFiles(_ files: [PaneFile], on pane: PaneKey, at cell: SurfaceView.Cell?)
+    -> PaneActionFailure?
+  {
+    dropFiles(on: pane, at: cell) { $0.files = files.map(\.message) }
+  }
+
+  private static func dropFiles(
+    on pane: PaneKey, at cell: SurfaceView.Cell?, naming: (inout Zeno_DropFiles) -> Void
+  ) -> PaneActionFailure? {
     var request = Zeno_Request()
     request.dropFiles.daemonID = pane.daemon
     request.dropFiles.paneID = pane.pane
-    request.dropFiles.files = files.map(\.message)
+    if let cell {
+      request.dropFiles.row = UInt32(cell.row)
+      request.dropFiles.col = UInt32(cell.column)
+    }
+    naming(&request.dropFiles)
     if case .failure(let failure) = send(request) { return PaneActionFailure(failure.reason) }
     return nil
   }
@@ -4077,6 +4087,8 @@ public enum Core {
       window(for: event)?.apply(
         pane: PaneKey(daemon: changed.daemonID, pane: changed.paneID),
         fileCopying: changed.copying, error: changed.error)
+    case .fileDropRefused(let refused):
+      window(for: event)?.refuseDrop(refused.error)
     case .paneLinkOpened(let opened):
       window(for: event)?.openForwarded(link: opened.url, error: opened.error)
     case .pasteHeld(let held):

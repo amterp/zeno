@@ -828,8 +828,12 @@ selects text, and ⌘-click still opens. **Out of rows:** a plain drag on a row 
 **Into a pane:** a shell gets the file's path typed, and the file is copied to that machine first if
 it is elsewhere, as a Finder drop is today. A type that wants drops has `drop = function(view, files,
 target)`, and `target` is the item under the pointer. `zeno.fs.copy(files, directory)` waits, and has
-the copy service bring them there from any machine.
+the copy service bring them there from any machine. A pane of rows whose type has no `drop` takes none.
 
+- **A drag on a row with a modifier held, or from a second click, selects text.** So does one on a row
+  with no `file`.
+- **A drop on a type that is stopped, starting or behind is refused**, and the person is told why. A shell
+  whose type is gone or turned off gets the paths typed.
 - **A drag copies, and never moves.** A name that is taken in the target folder gets a number: `notes
   2.txt`. `zeno cp` still replaces a file at the path it is given.
 - **The drag shows the file's real name and machine**, because a program can print one name and link to

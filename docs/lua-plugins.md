@@ -654,6 +654,27 @@ panes on the person's own machine instead, for a type that needs a program insta
 for `view:open_pane`, `zeno.pane.new`, the API and `zeno pane new --type`. A helper opens on its parent's
 machine all the same.
 
+**`drop(view, files, target)` takes files that a person drops on the pane**, from the Finder or out of another pane.
+Each is a file, `{ daemon, path }`, on the machine it was dragged from. Nothing has been copied, so a type that wants a
+file somewhere else copies it:
+
+```lua
+drop = function(view, files, target)
+  local into = target and target.directory and target.file or view.fields.root
+  view:task("copy", function()
+    local copied = zeno.fs.copy(files, into)
+    if not copied.ok then view:fail(copied.error) end
+  end)
+end,
+```
+
+In a pane of rows `target` is the item under the pointer, as its source gives it, and nil anywhere else. In a shell it
+is always nil. `drop` is a handler, so it may not wait itself.
+
+A shell whose type has no `drop` gets the paths typed, as a shell of no type does, and a pane of rows without one takes
+no files. While a type with a `drop` is stopped, starting or behind with its input, a drop is refused and the person is
+told why. When no plugin provides the type any more, or its plugin is off, a shell gets the paths typed again.
+
 #### What a type does in its pane
 
 **Each pane whose type has code or fields has a Lua state of its own**, made when the pane opens and ended when
@@ -833,6 +854,11 @@ A part takes `fg`, `bg`, `bold`, `dim`, `link` and `file`. A color is one of the
 `"bright_red"`, or a hex value. The row itself takes `file` and `link` for what all of it stands for, and `right`,
 a list of parts at the right edge. Any of these may be `false`, as in the example, and is then left out. A part of a row that is `nil` or `false` is empty, so the parts after it keep
 their columns.
+
+**A row with a `file` can be dragged by the mouse**: onto another pane, which takes it as it takes a file from the
+Finder, or to the Finder, which copies it from whatever machine it is on. The `file` has to be the row's own and not
+only a part's. On such a row a plain drag no longer selects text. A drag with a modifier held, such as Shift, still
+does, and so does one that starts with a second click.
 
 | Option of `ui.list` | |
 |---|---|

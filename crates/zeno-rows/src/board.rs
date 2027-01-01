@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use serde_json::Value as Json;
+use zeno_core::file_ref::FileRef;
 use zeno_core::input::KeyEvent;
 
 use crate::JsonMap;
@@ -85,6 +86,17 @@ pub enum RowsInput {
         list: String,
         index: usize,
     },
+    Drop(Dropped),
+}
+
+/// Files that were dropped on a pane, and what was under the pointer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Dropped {
+    pub files: Vec<FileRef>,
+    /// The id of the list there.
+    pub list: Option<String>,
+    /// The item there, as the person saw it.
+    pub item: Option<Item>,
 }
 
 /// What is left to do after an input.
@@ -100,6 +112,8 @@ pub enum Outcome {
     Submit { id: String, text: String },
     /// The `cancel` of the input with this id is to run.
     Cancel { id: String },
+    /// The type is to hear of these files.
+    Drop(Dropped),
 }
 
 /// An item on screen that needs a row.
@@ -402,6 +416,7 @@ impl Board {
             RowsInput::Click(under) => Ok(self.click(&under, fields)),
             RowsInput::Wheel { piece, rows } => Ok(self.wheel(&piece, rows, fields)),
             RowsInput::Reveal { list, index } => Ok(self.reveal(&list, index, fields)),
+            RowsInput::Drop(dropped) => Ok(Outcome::Drop(dropped)),
         }
     }
 

@@ -4,9 +4,9 @@ use std::sync::Mutex;
 
 use prost::Message;
 use zeno::proto::{
-    CopyMode, CreateTab, Event, FindInList, FindPane, FocusPane, ListSearched, PaneFilesResolved,
-    ReadPane, ReadWindow, ReattachPane, ResolvePaneFiles, SendToPane, SplitPane, ViewChanged,
-    WatchPanes, event, request, response,
+    CopyMode, CreateTab, DropFiles, Event, FileDropRefused, FindInList, FindPane, FocusPane,
+    ListSearched, PaneFile, PaneFilesResolved, ReadPane, ReadWindow, ReattachPane,
+    ResolvePaneFiles, SendToPane, SplitPane, ViewChanged, WatchPanes, event, request, response,
 };
 use zeno_harness::{Daemon, built_daemon, until, until_some};
 
@@ -78,6 +78,7 @@ fn what_a_pane_of_rows_shows_is_read_and_searched() {
 }
 
 static SEARCHED: Mutex<Vec<ListSearched>> = Mutex::new(Vec::new());
+static REFUSED: Mutex<Vec<FileDropRefused>> = Mutex::new(Vec::new());
 static RESOLVED: Mutex<Vec<PaneFilesResolved>> = Mutex::new(Vec::new());
 
 extern "C" fn note(bytes: *const u8, len: usize) {
@@ -87,6 +88,7 @@ extern "C" fn note(bytes: *const u8, len: usize) {
     let event = Event::decode(bytes).expect("the core emits events this build can decode");
     match event.payload {
         Some(event::Payload::ListSearched(searched)) => SEARCHED.lock().unwrap().push(searched),
+        Some(event::Payload::FileDropRefused(refused)) => REFUSED.lock().unwrap().push(refused),
         Some(event::Payload::PaneFilesResolved(found)) => RESOLVED.lock().unwrap().push(found),
         _ => {}
     }
@@ -152,6 +154,62 @@ fn a_row_is_dragged_by_the_file_it_stands_for_on_whatever_machine() {
         Some(file_at(&far, 3)).filter(|found| !found.error.is_empty())
     });
     assert!(refused.error.contains("devbox, which is not attached"), "{}", refused.error);
+}
+
+#[test]
+fn files_dropped_on_rows_go_to_their_type_with_their_machine() {
+    let _turn = zeno::testing::fresh_session();
+    let daemon = Daemon::start_with(built_daemon(), &[("ZENO_DAEMON_TEST_TYPES", "1")]);
+    let opener = start(&daemon.zeno_config());
+    zeno::ffi::zeno_set_event_callback(Some(note));
+    let split = SplitPane {
+        pane_id: opener.clone(),
+        side: "right".into(),
+        r#type: "test.list".into(),
+        ..SplitPane::default()
+    };
+    let list = made(answer(request::Payload::SplitPane(split), &opener)).pane_id;
+    let read = || {
+        let read = ReadPane { pane_id: list.clone(), rows: 24, ..ReadPane::default() };
+        match answer(request::Payload::ReadPane(read), "") {
+            response::Payload::PaneText(read) => read.text,
+            refused => format!("{refused:?}"),
+        }
+    };
+    let drop_on = |row, paths: &[&str], files: &[PaneFile]| {
+        let dropped = DropFiles {
+            daemon_id: "local".into(),
+            pane_id: list.clone(),
+            paths: paths.iter().map(ToString::to_string).collect(),
+            files: files.to_vec(),
+            row: Some(row),
+            col: Some(0),
+        };
+        answer(request::Payload::DropFiles(dropped), "")
+    };
+    until("the list to be drawn", || read().contains("item 2"), read);
+    // The daemon says who it is some time after it is attached.
+    let until_took = |row, paths: &[&str], files: &[PaneFile], says: [&str; 2]| {
+        let took = || {
+            let dropped = drop_on(row, paths, files);
+            assert!(matches!(dropped, response::Payload::Ok(_)), "{dropped:?}");
+            let text = read();
+            says.iter().all(|said| text.contains(said))
+        };
+        until("the type to say what it took", took, read);
+    };
+    until_took(3, &["/etc/hosts"], &[], ["took file ", ":/etc/hosts on 2"]);
+    let folder = PaneFile { path: "/usr".into(), folder: true, ..PaneFile::default() };
+    until_took(0, &[], &[folder], ["took directory ", ":/usr on \"nothing\""]);
+
+    let relative = drop_on(3, &["hosts"], &[]);
+    assert!(matches!(relative, response::Payload::Failure(_)), "{relative:?}");
+    REFUSED.lock().unwrap().clear();
+    let far = PaneFile { machine: "devbox".into(), path: "/a".into(), ..PaneFile::default() };
+    drop_on(3, &[], &[far]);
+    let refused = until_some("the file elsewhere to be refused", || REFUSED.lock().unwrap().pop());
+    assert_eq!((&*refused.pane_id, &*refused.daemon_id), (&*list, "local"));
+    assert!(refused.error.contains("devbox"), "{}", refused.error);
 }
 
 #[test]

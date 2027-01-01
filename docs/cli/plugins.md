@@ -471,6 +471,18 @@ t.case("a narrow pane leaves out the sizes", function()
 end)
 ```
 
+`t.drop` drops files on a pane, at a place in one that draws rows. A file is a path or a `{ daemon, path }`:
+
+```lua
+t.case("a file dropped on a directory is copied into it", function()
+  t.file_fixture("/work/src/main.rs", "fn main() {}")
+  t.file_fixture("/home/new.txt", "new")
+  local pane = t.open_type(".files", { args = { directory = { daemon = "local", path = "/work" } } })
+  t.drop(pane, { "/home/new.txt" }, { row = 2 })
+  t.eq(t.view(pane).notice, nil)
+end)
+```
+
 `t.reload`, `t.restart` and `t.handoff` start the code again with the fields the pane has saved, as a
 daemon does.
 

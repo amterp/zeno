@@ -553,6 +553,9 @@ pub(crate) fn serve(
             Some(Service::Pane(proto::PaneRequest {
                 request: Some(pane_request::Request::FileAt(asked)),
             })) => Handled::Reply(pane_files::file_at(shared, &asked)),
+            Some(Service::Pane(proto::PaneRequest {
+                request: Some(pane_request::Request::DropFiles(asked)),
+            })) => Handled::Reply(pane_files::drop_files(shared, asked)),
             Some(Service::Session(proto::SessionRequest {
                 request: Some(session_request::Request::CancelCopy(asked)),
             })) => Handled::Reply(shared.copies.cancel(&asked.id)),

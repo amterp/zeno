@@ -40,6 +40,7 @@ extension PaneFile {
 @MainActor
 enum FileDrag {
   nonisolated static let type = NSPasteboard.PasteboardType("dev.zeno.file")
+  static let notDropped = "These files could not be dropped"
 
   static func writer(for file: PaneFile) -> any NSPasteboardWriting {
     let own = (try? JSONEncoder().encode(file)) ?? Data()
@@ -356,9 +357,9 @@ extension SurfaceView {
       guard let failure else { return }
       Beep.play()
       failure.show(
-        title: "Dropped files were not pasted", in: window(), loggedAs: "file_drop.refused")
+        title: FileDrag.notDropped, in: window(), loggedAs: "file_drop.refused")
     }
-    onFilesDropped = { refused(Core.dropFiles($0, on: pane)) }
-    onPaneFilesDropped = { refused(Core.dropFiles($0, on: pane)) }
+    onFilesDropped = { refused(Core.dropFiles($0, on: pane, at: $1)) }
+    onPaneFilesDropped = { refused(Core.dropFiles($0, on: pane, at: $1)) }
   }
 }

@@ -1330,6 +1330,23 @@ impl BackendChannel for DaemonBackend {
         Ok(file.map(Into::into))
     }
 
+    fn drop_files(
+        &self,
+        pane: &PaneId,
+        files: Vec<FileRef>,
+        cell: Option<(u16, u16)>,
+    ) -> Result<(), Refusal> {
+        self.speaks_since(proto::version::PANE_TYPES, "hand dropped files to a pane's type")?;
+        let asked = pane_request::DropFiles {
+            pane: pane.to_string(),
+            files: files.into_iter().map(Into::into).collect(),
+            row: cell.map(|(row, _)| row.into()),
+            col: cell.map(|(_, col)| col.into()),
+        };
+        let request = Some(pane_request::Request::DropFiles(asked));
+        self.ask(Service::Pane(proto::PaneRequest { request })).map(drop)
+    }
+
     fn grids(&self) -> Result<BTreeMap<PaneId, Grid>, Refusal> {
         let answer = self.ask(Service::Session(proto::SessionRequest {
             request: Some(session_request::Request::ReadGrids(session_request::ReadGrids {})),

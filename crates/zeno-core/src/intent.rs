@@ -1042,6 +1042,17 @@ pub trait BackendChannel: Send + Sync + std::fmt::Debug {
         Ok(None)
     }
 
+    /// Hands files that were dropped on a pane to its type. `cell` is the row and the column under
+    /// the pointer, counted from 0, in a pane of rows.
+    fn drop_files(
+        &self,
+        _pane: &PaneId,
+        _files: Vec<FileRef>,
+        _cell: Option<(u16, u16)>,
+    ) -> Result<(), Refusal> {
+        Err(Refusal::Declined("this backend hands no files to a pane".to_string()))
+    }
+
     /// How big every pane's terminal is, by pane. A read, for the reason [`Self::read`] is.
     ///
     /// Only the daemon can answer for a pane nobody is drawing: it holds each terminal at the

@@ -353,6 +353,7 @@ private final class Placeable: ShellWindow, PlacedWindow {
   func hold(_ held: HeldPaste) {}
   func apply(pane: PaneKey, imagePasting: Bool, error: String) {}
   func apply(pane: PaneKey, fileCopying: Bool, error: String) {}
+  func refuseDrop(_ error: String) {}
   func openForwarded(link url: String, error: String) {}
   var drawsBanners: Bool { false }
   func lists(_ pane: PaneKey) -> Bool { false }
