@@ -741,6 +741,9 @@ message SessionRequest {
     // gives it, with `#` and the package's directory after it for a package in a directory of
     // its repository.
     string repository = 15;
+    // Since 1.32. The plugin's own directory on this daemon's machine, where the program of a pane
+    // type may be. Empty for a daemon on another machine than the app's.
+    string directory = 16;
   }
 
   message PluginFile {

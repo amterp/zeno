@@ -802,10 +802,11 @@ impl Control {
         code: &zeno_core::plugin_code::PluginCode,
         settings_json: &str,
         link_rules_generation: &str,
+        remote: bool,
         report: bool,
     ) -> (Pending, Option<Pending>) {
         let minor = self.welcome().protocol.unwrap_or_default().minor;
-        let mut request = crate::config::set_plugins(code, settings_json);
+        let mut request = crate::config::set_plugins(code, settings_json, remote);
         if minor >= proto::version::PLUGIN_LINK_RULES
             && let session_request::Request::SetPlugins(plugins) = &mut request
         {

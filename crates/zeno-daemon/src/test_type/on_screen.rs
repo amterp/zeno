@@ -65,7 +65,7 @@ fn run(hears: &Receiver<Told>, view: &ViewHandle) {
                 Ok(is_on_screen) => so_far.push(is_on_screen),
                 Err(_) => continue,
             },
-            Ok(Told::Closing) | Err(RecvTimeoutError::Disconnected) => return,
+            Ok(Told::Closing { .. }) | Err(RecvTimeoutError::Disconnected) => return,
             Ok(_) => continue,
         }
         let mut pieces = vec![Piece::Line(Row::plain(format!("told {so_far:?}")))];

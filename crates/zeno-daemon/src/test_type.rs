@@ -145,11 +145,12 @@ fn run_row(hears: &Receiver<Told>, view: &ViewHandle) {
             Told::Resized(_) => {
                 view.update(row.clone());
             }
-            Told::Closing => return,
+            Told::Closing { .. } => return,
             Told::Input(queued) => queued.ignored(),
             Told::Key { .. }
             | Told::Focused
             | Told::SourceChanged
+            | Told::OnScreen(_)
             | Told::Call { .. }
             | Told::CancelCall { .. } => {}
         }
@@ -250,8 +251,9 @@ fn run_counter(hears: &Receiver<Told>, view: &ViewHandle) {
             | Told::Input(_)
             | Told::Focused
             | Told::SourceChanged
+            | Told::OnScreen(_)
             | Told::Resized(_) => continue,
-            Told::Closing => return,
+            Told::Closing { .. } => return,
         };
         view.update(update);
     }
@@ -313,10 +315,11 @@ fn take_keys(hears: &Receiver<Told>, view: &ViewHandle) {
             | Told::Input(_)
             | Told::Focused
             | Told::SourceChanged
+            | Told::OnScreen(_)
             | Told::Resized(_)
             | Told::Call { .. }
             | Told::CancelCall { .. } => {}
-            Told::Closing => return,
+            Told::Closing { .. } => return,
         }
     }
 }
@@ -335,7 +338,7 @@ fn add_one(fields: &mut JsonMap, name: &str) -> u64 {
 /// `test.terminal`: the built-in terminal over again, as a plugin would write it.
 fn copied_terminal() -> PaneType {
     test_type(COPY, Declaration::plain(Content::Shell), |hears, _| {
-        hears.iter().find(|told| matches!(told, Told::Closing));
+        hears.iter().find(|told| matches!(told, Told::Closing { .. }));
     })
 }
 
@@ -398,7 +401,7 @@ fn ask(hears: &Receiver<Told>, view: &ViewHandle) {
                 }
                 view.update(refused(id, "Canceled."));
             }
-            Told::Closing => {
+            Told::Closing { .. } => {
                 let mut session = shared.lock();
                 for question in open.into_values() {
                     session.withdraw_question(question);
@@ -410,6 +413,7 @@ fn ask(hears: &Receiver<Told>, view: &ViewHandle) {
             | Told::Input(_)
             | Told::Focused
             | Told::SourceChanged
+            | Told::OnScreen(_)
             | Told::Resized(_) => {}
         }
     }

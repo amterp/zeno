@@ -17,7 +17,7 @@ use zeno_rows::{
 use crate::asking::{Answered, AskedList};
 use crate::message::{self, Drawn, DrawnList, FromProgram, ItemsChange, PageOf};
 use crate::read::Unknown;
-use crate::waiting::{Changed, CloseReason, ToProgram, Waiting, size_json};
+use crate::waiting::{Changed, ToProgram, Waiting, size_json};
 
 /// Has the driver looked at again, since somebody asked a list of the program's for items. It may
 /// be called from any thread, and neither waits nor calls the driver.
@@ -196,19 +196,11 @@ impl Driver {
             Told::SourceChanged => return self.changing(|_| Ok(())),
             Told::Call { id, call } => self.waiting.push(ToProgram::Call { id, call }),
             Told::CancelCall { id } => self.cancel(id),
-            Told::Open { .. } | Told::Closing => {}
+            Told::OnScreen(on_screen) => self.waiting.push(ToProgram::Shown { on_screen }),
+            Told::Closing { restarts } => self.waiting.push(ToProgram::Close { restarts }),
+            Told::Open { .. } => {}
         }
         Ok(())
-    }
-
-    /// The pane is on some window's screen now, or on none.
-    pub fn shown(&mut self, on_screen: bool) {
-        self.waiting.push(ToProgram::Shown { on_screen });
-    }
-
-    /// Has the program told to end, as the last thing it hears.
-    pub fn close(&mut self, reason: CloseReason) {
-        self.waiting.push(ToProgram::Close(reason));
     }
 
     fn cancel(&mut self, id: u64) {
@@ -547,11 +539,22 @@ impl Driver {
         !self.news.events.is_empty() || !self.news.answers.is_empty()
     }
 
+    /// Whether [`Driver::update_pane`] has anything to give.
+    pub fn is_changed(&self) -> bool {
+        self.is_changed || self.has_news()
+    }
+
+    /// Has the next [`Driver::update_pane`] give what the pane holds, changed or not.
+    pub fn draw_again(&mut self) {
+        self.is_changed = true;
+    }
+
     /// What the pane should now hold, if that changed.
     pub fn update_pane(&mut self) -> Option<Update> {
-        if !std::mem::take(&mut self.is_changed) && !self.has_news() {
+        if !self.is_changed() {
             return None;
         }
+        self.is_changed = false;
         let mut update = std::mem::take(&mut self.news);
         let Pane { board, fields, .. } = &mut self.state;
         update.fields = Some(fields.clone());

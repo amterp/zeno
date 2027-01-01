@@ -34,7 +34,15 @@ pub trait Sink: Send + Sync {
 pub enum Told {
     /// First, at every start: the arguments the pane was made with and the fields as last saved,
     /// which are empty in a new pane.
-    Open { args: JsonMap, fields: JsonMap, focus: Option<String>, size: Option<Size> },
+    Open {
+        args: JsonMap,
+        fields: JsonMap,
+        focus: Option<String>,
+        size: Option<Size>,
+        on_screen: bool,
+    },
+    /// Whether some window shows the pane has changed.
+    OnScreen(bool),
     /// The pane's grid has a new size, and its last rows are already laid out in it.
     Resized(Size),
     /// A key the type declares was pressed in the pane, or repeated. Spelled as declared, by a
@@ -53,8 +61,8 @@ pub enum Told {
     /// answer does not ask. The call still needs an answer.
     CancelCall { id: u64 },
     /// Nothing the code sends from here on is used. The pane is closing, or this daemon is handing
-    /// it over.
-    Closing,
+    /// it over. Code of the same type is to follow with the pane's fields when it `restarts`.
+    Closing { restarts: bool },
 }
 
 /// One input in the queue of a pane that holds rows. It has left the queue once the last copy is

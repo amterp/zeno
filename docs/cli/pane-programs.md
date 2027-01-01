@@ -300,6 +300,8 @@ printf '%s\n' "$open" "$key" | ./fruit-pane
   `reason` is `closed` when the pane is closed, which is the time to remove temporary files or tell a
   server. It is `restart` when Zeno is about to start the program again with its fields, as in an upgrade
   of Zeno, so leave alone what the next run will use. A program that crashes gets no `close`.
+- **After an upgrade of Zeno the next run may start before the last one has ended**, for up to 2 seconds.
+  Otherwise a pane never has two at once.
 - **Keep in fields what must outlast the process.** They may take 64 KiB in all.
 - **A line from the program may be 8 MiB long.** A longer one is dropped with an error. Lines from Zeno
   may be longer, when they answer a request for that much, so read them with something that has no limit.

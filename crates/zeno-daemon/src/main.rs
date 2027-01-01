@@ -46,6 +46,7 @@ mod own_app;
 mod pane;
 mod pane_history;
 mod pane_ports;
+mod pane_program;
 mod pane_screen;
 mod pane_types;
 mod pane_view;
@@ -469,6 +470,7 @@ fn wait(shared: &Shared, stop: &Receiver<Stop>, persister: &Persister) {
     let handed_off = || {
         pane::wait_for_kills(pane::KILL_GRACE + Duration::from_secs(1));
         shared.work.programs_ended();
+        shared.pane_programs.wait_until_ended();
         write_last_telemetry(shared);
     };
     loop {
@@ -505,6 +507,7 @@ fn wait(shared: &Shared, stop: &Receiver<Stop>, persister: &Persister) {
     shared.work.end_programs();
     shared.plugins.stop(true);
     shared.work.programs_ended();
+    shared.pane_programs.wait_until_ended();
     shared.schedules.stop();
     // For a change whose own write failed.
     shared.workspace.save();

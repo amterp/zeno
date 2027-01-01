@@ -184,6 +184,7 @@ pub(crate) fn start_with_focus(
         fields: object(saved),
         focus: focus.map(str::to_string),
         size: Some(SIZE),
+        on_screen: true,
     });
     (code, shown)
 }
@@ -256,7 +257,7 @@ fn of_several_sizes_in_a_row_only_the_newest_is_told() {
     dragged.code.set(Arc::downgrade(&code)).unwrap();
     let (args, fields) = (JsonMap::new(), JsonMap::new());
     let size = Some(Size { cols: 80, rows: 24 });
-    code.tell(Told::Open { args, fields, focus: None, size });
+    code.tell(Told::Open { args, fields, focus: None, size, on_screen: true });
     code.tell(Told::Key { chord: "cmd+j".to_string() });
     assert_eq!(dragged.shown.0.lock().unwrap().fields, json!({ "sizes": "begins;100;" }));
 }
@@ -797,7 +798,7 @@ fn the_code_of_a_plugin_that_loads_again_does_nothing_more() {
     assert_eq!(typed.fields(), json!({ "a": 0 }), "the pane waits for the new code");
     let late = before.start(&typed.pane.id, Arc::new(Recorder::default()));
     let (args, fields) = (JsonMap::new(), JsonMap::new());
-    late.tell(Told::Open { args, fields, focus: None, size: None });
+    late.tell(Told::Open { args, fields, focus: None, size: None, on_screen: true });
     assert_eq!(typed.bench.host.recorded().submissions.len(), 1, "the new code opens it");
 }
 

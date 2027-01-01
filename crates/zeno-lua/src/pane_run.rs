@@ -151,6 +151,7 @@ impl Behavior for PaneCode {
             Told::Open { .. } | Told::Key { .. } | Told::Input(_) | Told::Focused => Lane::Input,
             Told::Call { .. } => Lane::Call,
             Told::SourceChanged => return source_changed(&self.shared),
+            Told::OnScreen(_) => Lane::Event,
             Told::Resized(size) => {
                 let Some(pane) = self.shared.pane() else { return };
                 // While a divider is dragged only the newest size counts.
@@ -166,7 +167,7 @@ impl Behavior for PaneCode {
                 }
                 Lane::Call
             }
-            Told::Closing => {
+            Told::Closing { .. } => {
                 // At once, whatever the state is doing and whatever waits before this.
                 self.shared.gate.leave_behind();
                 Lane::Input
@@ -746,7 +747,9 @@ impl Instance {
         let Some(pane) = self.pane.as_ref().map(|run| Arc::clone(&run.shared)) else { return };
         let stopped = self.shared.state().stopped.clone();
         match told {
-            Told::Open { args, fields, focus, size } => self.open_pane(&args, fields, focus, size),
+            Told::Open { args, fields, focus, size, .. } => {
+                self.open_pane(&args, fields, focus, size);
+            }
             Told::Resized(_) => self.pane_resized(stopped.is_none()),
             Told::Call { id, call } => {
                 let Some(why) = stopped else { return self.pane_call(id, call) };
@@ -768,7 +771,7 @@ impl Instance {
                     self.redraw();
                 }
             }
-            Told::Key { .. } | Told::Closing => {}
+            Told::Key { .. } | Told::OnScreen(_) | Told::Closing { .. } => {}
         }
     }
 

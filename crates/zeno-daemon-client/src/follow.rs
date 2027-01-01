@@ -1299,6 +1299,7 @@ fn send_settings(
             &settings.plugin_code,
             &settings.plugin_settings,
             generation,
+            remote,
             reload_plugins,
         );
         sent.push(pushed);

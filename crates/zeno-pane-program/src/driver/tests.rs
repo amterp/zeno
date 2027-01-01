@@ -436,7 +436,7 @@ fn only_the_last_size_waits_and_a_key_waits_with_its_place_in_the_queue() {
     run.hears();
     for cols in [30, 40] {
         run.driver.tell(Told::Resized(Size { cols, rows: 6 })).unwrap();
-        run.driver.shown(cols == 30);
+        run.driver.tell(Told::OnScreen(cols == 30)).unwrap();
     }
     for chord in ["h", "i", "enter", "esc"] {
         run.presses(chord);

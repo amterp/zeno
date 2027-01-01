@@ -445,7 +445,7 @@ fn what_a_job_waits_for_ends_with_the_pane_and_a_stopped_type_refuses_calls() {
     );
     typed.call(1, "it", json!({}));
     assert!(typed.bench.host.next_exec().is_some());
-    typed.code.tell(Told::Closing);
+    typed.code.tell(Told::Closing { restarts: false });
     typed.bench.advance(Duration::from_secs(1));
     assert_eq!(typed.bench.host.next_exec(), None, "its program is stopped");
 

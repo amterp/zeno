@@ -514,7 +514,7 @@ impl Group {
     }
 
     /// Kills the group, whose leader is not reaped until this has sent its last signal.
-    fn kill(&self) {
+    pub(crate) fn kill(&self) {
         kill_groups(&[self.id()], KILL_WITHIN, "a plugin's command");
     }
 
@@ -522,6 +522,18 @@ impl Group {
         pty::terminate_group(self.id());
         thread::sleep(TERM_GRACE);
         self.kill();
+    }
+
+    /// Whether the leader has exited. It is not reaped, so its group can still be killed.
+    pub(crate) fn has_exited(&self) -> bool {
+        // SAFETY: a zeroed siginfo is a valid one, and its pid stays 0 when nothing has exited.
+        let mut exited = unsafe { std::mem::zeroed::<libc::siginfo_t>() };
+        let options = libc::WEXITED | libc::WNOHANG | libc::WNOWAIT;
+        // SAFETY: waitid fills the siginfo it is given, which outlives the call.
+        let looked =
+            unsafe { libc::waitid(libc::P_PID, self.child.id(), &raw mut exited, options) };
+        // SAFETY: waitid has filled it, for a child.
+        looked == 0 && unsafe { exited.si_pid() } != 0
     }
 
     pub(crate) fn wait(&mut self) -> io::Result<ExitStatus> {

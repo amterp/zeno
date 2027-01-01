@@ -74,6 +74,8 @@ pub struct PluginSource {
     /// For a package plugin, the repository its package is fetched from, with `#<directory>`
     /// for a package in a directory of it; empty when whoever pushed the plugin did not say.
     pub repository: String,
+    /// The plugin's own directory, where this machine has it.
+    pub directory: Option<PathBuf>,
 }
 
 /// Whether a plugin's file at `path` is one of [`PluginSource::files`].
@@ -128,6 +130,7 @@ impl PluginSource {
                 .collect(),
             replaces: Vec::new(),
             repository: String::new(),
+            directory: None,
         };
         source.checked()
     }
@@ -144,6 +147,7 @@ impl PluginSource {
                 .collect(),
             replaces: Vec::new(),
             repository: String::new(),
+            directory: None,
         };
         source.checked()
     }
@@ -164,6 +168,7 @@ impl PluginSource {
             files: read_lua_files(directory)?,
             replaces: Vec::new(),
             repository: String::new(),
+            directory: Some(directory.to_path_buf()),
         };
         source.checked()
     }
@@ -198,6 +203,7 @@ impl PluginSource {
             files: read_user_files(&init, path.is_dir())?,
             replaces: Vec::new(),
             repository: String::new(),
+            directory: init.parent().map(Path::to_path_buf),
         };
         source.checked()
     }

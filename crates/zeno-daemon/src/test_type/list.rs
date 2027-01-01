@@ -44,7 +44,7 @@ pub(super) fn list() -> PaneType {
         ..Declaration::plain(Content::Rows)
     };
     test_type("test.list", declaration, |hears, view| {
-        if let Ok(Told::Open { args, fields, focus, size }) = hears.recv() {
+        if let Ok(Told::Open { args, fields, focus, size, .. }) = hears.recv() {
             let gate = args.get("gate").and_then(Json::as_str).map(PathBuf::from);
             Pane::new(fields, focus, size.expect("rows have a size"), gate).run(hears, view);
         }
@@ -139,10 +139,11 @@ impl Pane {
                     self.focused += 1;
                     self.board.reload();
                 }
-                Told::Closing => return,
+                Told::Closing { .. } => return,
                 Told::Open { .. }
                 | Told::Key { .. }
                 | Told::SourceChanged
+                | Told::OnScreen(_)
                 | Told::Call { .. }
                 | Told::CancelCall { .. } => {}
             }

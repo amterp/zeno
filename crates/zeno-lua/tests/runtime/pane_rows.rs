@@ -302,7 +302,7 @@ fn a_saved_focus_whose_piece_is_gone_goes_to_the_first_list() {
         assert_eq!(shown.fault, None);
         assert_eq!(shown.focus.as_deref().unwrap_or(saved), has);
         drop(shown);
-        code.tell(Told::Closing);
+        code.tell(Told::Closing { restarts: false });
     }
 }
 
@@ -703,7 +703,13 @@ fn a_pane_draws_once_for_all_that_its_lists_have_new() {
     let code = types[0].code.as_ref().unwrap();
     let code = code.start(&pane.id, Arc::clone(&busy) as Arc<dyn Sink>);
     let size = Some(Size { cols: 80, rows: 24 });
-    code.tell(Told::Open { args: JsonMap::new(), fields: JsonMap::new(), focus: None, size });
+    code.tell(Told::Open {
+        args: JsonMap::new(),
+        fields: JsonMap::new(),
+        focus: None,
+        size,
+        on_screen: true,
+    });
     let shown = busy.shown.0.lock().unwrap();
     assert_eq!(shown.fault, None);
     assert_eq!(shown.frame.parts[0].rows.len(), 3);

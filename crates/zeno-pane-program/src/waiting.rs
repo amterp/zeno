@@ -16,7 +16,6 @@ pub(crate) enum ToProgram {
     Key {
         name: String,
         chord: String,
-        #[expect(dead_code, reason = "dropping it frees its place")]
         queued: Option<Queued>,
     },
     Submit {
@@ -42,7 +41,10 @@ pub(crate) enum ToProgram {
     Shown {
         on_screen: bool,
     },
-    Close(CloseReason),
+    /// The last one. The program `restarts` when it is to be started again with the pane's fields.
+    Close {
+        restarts: bool,
+    },
 }
 
 /// What Zeno changed since the program last heard.
@@ -53,14 +55,8 @@ pub(crate) struct Changed {
     pub(crate) focus: Option<String>,
 }
 
-/// Why the program is told to end.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CloseReason {
-    /// The pane is closed.
-    Closed,
-    /// The program starts again with the pane's fields.
-    Restart,
-}
+/// How many keys may wait that hold no place in the pane's queue, as those of a shell.
+const MOST_KEYS: usize = 1_000;
 
 /// The messages in the order things happened. How many there can be follows from what they are:
 /// inputs and calls have limits of their own, and the others are joined.
@@ -81,6 +77,12 @@ impl Waiting {
             }
             (ToProgram::Shown { .. }, _) => {
                 self.0.retain(|waits| !matches!(waits, ToProgram::Shown { .. }));
+            }
+            (ToProgram::Key { queued: None, .. }, _) => {
+                let is_key = |waits: &&ToProgram| matches!(waits, ToProgram::Key { .. });
+                if self.0.iter().filter(is_key).count() >= MOST_KEYS {
+                    return;
+                }
             }
             _ => {}
         }
@@ -163,11 +165,8 @@ impl ToProgram {
             ToProgram::Shown { on_screen } => {
                 json!({ "type": "shown", "seq": seq, "on_screen": on_screen })
             }
-            ToProgram::Close(reason) => {
-                let reason = match reason {
-                    CloseReason::Closed => "closed",
-                    CloseReason::Restart => "restart",
-                };
+            ToProgram::Close { restarts } => {
+                let reason = if *restarts { "restart" } else { "closed" };
                 json!({ "type": "close", "seq": seq, "reason": reason })
             }
         }

@@ -80,6 +80,13 @@ impl ViewHandle {
     pub(crate) fn pane(&self) -> String {
         self.view.upgrade().map_or_else(String::new, |view| view.pane.clone())
     }
+
+    /// Takes back what [`Sink::failed`] said. In a pane of rows, drawing does that.
+    pub(crate) fn works_again(&self) {
+        if let Some(view) = self.view.upgrade() {
+            view.works_again(self.run);
+        }
+    }
 }
 
 impl Sink for ViewHandle {
@@ -286,9 +293,9 @@ impl View {
         code: Result<Option<Arc<dyn Code>>, String>,
         over: bool,
     ) -> Result<(), String> {
-        self.pause();
         let run = {
             let mut held = self.held();
+            held.pause(matches!(code, Ok(Some(_))));
             // Before the code can say anything, which may be before its start returns.
             self.nothing_said(&mut held);
             held.run
@@ -312,7 +319,7 @@ impl View {
         if held.run != run {
             // Stopped or started again while this start was still under way.
             if let Ok(code) = started {
-                code.tell(Told::Closing);
+                code.tell(Told::Closing { restarts: false });
             }
             return Err("The type was stopped or started again meanwhile.".to_string());
         }
@@ -326,6 +333,7 @@ impl View {
                     fields: held.fields.clone(),
                     focus: held.focus.clone(),
                     size: held.size,
+                    on_screen: held.is_on_screen,
                 });
                 held.code = Some(code);
                 if !held.behind_predecessor {
@@ -613,20 +621,20 @@ impl View {
     /// Leaves the running code behind: nothing it sends from here on is applied, whether or not
     /// it ever hears so.
     pub(crate) fn stop(&self) {
-        self.held().stop();
+        self.held().stop(false);
     }
 
     /// Stops the running code, as [`View::stop`] does, for a start that is to follow. The type's
     /// keys wait for it.
     pub(crate) fn pause(&self) {
-        self.held().pause();
+        self.held().pause(true);
     }
 
     /// Pauses only code that runs: nothing is sure to start what is stopped or did not start.
     pub(crate) fn pause_running(&self) {
         let mut held = self.held();
         if held.code.is_some() {
-            held.pause();
+            held.pause(true);
         }
     }
 
@@ -756,6 +764,14 @@ impl View {
         changed
     }
 
+    fn works_again(&self, run: u64) {
+        if let Some(mut held) = self.held_by(run)
+            && held.fault.take().is_some()
+        {
+            self.say(&mut held);
+        }
+    }
+
     fn emit(&self, held: &mut Held, event: Emitted) {
         let Emitted { name, value } = &event;
         let checked = check_message(&format!("The event {name}"), &Json::Object(value.clone()));
@@ -816,6 +832,9 @@ impl View {
         }
         for (_, list) in held.drawing.lists() {
             list.on_screen(is_on_screen);
+        }
+        if let Some(code) = &held.code {
+            code.tell(Told::OnScreen(is_on_screen));
         }
     }
 
@@ -959,17 +978,17 @@ impl Held {
         self.drawing.set_notice(said);
     }
 
-    fn pause(&mut self) {
-        self.stop();
+    fn pause(&mut self, restarts: bool) {
+        self.stop(restarts);
         self.waiting.get_or_insert_default();
     }
 
-    fn stop(&mut self) {
+    fn stop(&mut self, restarts: bool) {
         self.run += 1;
         self.latest.running = None;
         self.queue = Arc::default();
         if let Some(code) = self.code.take() {
-            code.tell(Told::Closing);
+            code.tell(Told::Closing { restarts });
         }
         let revision = self.history.revision();
         for answered in std::mem::take(&mut self.calls.waiting).into_values() {
@@ -1331,7 +1350,7 @@ mod key_tests {
         shell.view.pause();
         shell.press("cmd+j").unwrap();
         shell.press("cmd+k").unwrap();
-        assert_eq!(shell.told(), [Told::Closing]);
+        assert_eq!(shell.told(), [Told::Closing { restarts: true }]);
 
         shell.start(false).unwrap();
         let told = shell.told();

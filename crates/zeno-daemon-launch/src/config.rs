@@ -26,7 +26,13 @@ pub fn plugins(config: &Config, directory: &Path, home: Option<&Path>) -> Plugin
     code
 }
 
-pub fn set_plugins(code: &PluginCode, settings_json: &str) -> session_request::Request {
+/// What has a daemon run these plugins. One on another machine, a `remote` one, is not told where
+/// they are on this one.
+pub fn set_plugins(
+    code: &PluginCode,
+    settings_json: &str,
+    remote: bool,
+) -> session_request::Request {
     let plugins = code
         .plugins
         .iter()
@@ -41,6 +47,7 @@ pub fn set_plugins(code: &PluginCode, settings_json: &str) -> session_request::R
             package: plugin.package.clone().unwrap_or_default(),
             repository: plugin.repository.clone().unwrap_or_default(),
             replaces: plugin.replaces.clone(),
+            directory: if remote { String::new() } else { plugin.directory.display().to_string() },
             files: plugin
                 .files
                 .iter()
@@ -213,7 +220,7 @@ mod tests {
             r#"{"max_spawns":5,"pane_limits":{"max_panes":9},"#,
             r#""plugins":{"fixture":{"enabled":true}},"threads":3}"#
         );
-        let request = set_plugins(&PluginCode::default(), settings);
+        let request = set_plugins(&PluginCode::default(), settings, false);
         let old = plugins_for_minor(request.clone(), proto::version::PLUGIN_SPAWN - 1);
         let session_request::Request::SetPlugins(old) = old else {
             panic!("expected a plugin push")

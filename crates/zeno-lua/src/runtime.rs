@@ -2,6 +2,7 @@
 //! (`docs/lua-plugins.md`, sections 4.2, 4.3, 5.3, 7 and 8).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -500,6 +501,8 @@ pub struct PluginType {
     pub first_command: Option<FirstCommand>,
     /// Whether the plugin runs, so that a type which cannot be read has a mistake in its own file.
     pub plugin_runs: bool,
+    /// The plugin's own directory, where this machine has it.
+    pub directory: Option<PathBuf>,
 }
 
 /// What the shell of a new pane runs first, for its type.
@@ -1694,6 +1697,7 @@ impl Runtime {
                     first_command: slot.first_command(name).filter(|_| read.is_ok()),
                     read,
                     plugin_runs: matches!(slot.report.outcome, LoadOutcome::Loaded { .. }),
+                    directory: slot.source.directory.clone(),
                 });
             }
         }
@@ -1826,7 +1830,7 @@ impl Runtime {
         // Read again: a pane may have started its code meanwhile.
         for pane in self.env.panes().into_iter().filter(of_it) {
             pane.gate.leave_behind();
-            self.post(pane.state_id(), Lane::Input, Task::Pane(Told::Closing));
+            self.post(pane.state_id(), Lane::Input, Task::Pane(Told::Closing { restarts: true }));
         }
     }
 

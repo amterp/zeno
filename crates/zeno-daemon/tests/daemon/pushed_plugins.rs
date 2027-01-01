@@ -838,6 +838,7 @@ fn packaged_compaction(replaces: &[&str]) -> PushedPlugin {
         repository: "https://example.com/widgets".to_string(),
         replaces: replaces.iter().map(ToString::to_string).collect(),
         files: vec![file("plugin.toml", MY_COMPACTION), file("init.lua", COUNTING)],
+        directory: String::new(),
     }
 }
 

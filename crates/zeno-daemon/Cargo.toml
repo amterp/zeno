@@ -26,6 +26,7 @@ zeno-daemon-proto = { workspace = true, features = ["serde"] }
 zeno-descriptors.workspace = true
 zeno-detect.workspace = true
 zeno-lua.workspace = true
+zeno-pane-program.workspace = true
 zeno-msg.workspace = true
 zeno-rows.workspace = true
 zeno-ssh.workspace = true

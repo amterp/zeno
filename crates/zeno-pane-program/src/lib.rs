@@ -12,4 +12,3 @@ mod read;
 mod waiting;
 
 pub use driver::{Driver, Limits, Machine, Opening, Program, Wake};
-pub use waiting::CloseReason;

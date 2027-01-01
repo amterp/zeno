@@ -67,6 +67,7 @@ mod own_arguments;
 mod own_plugins;
 mod pane_calls;
 mod pane_names;
+mod pane_programs;
 mod pane_questions;
 mod pane_types;
 mod panes;

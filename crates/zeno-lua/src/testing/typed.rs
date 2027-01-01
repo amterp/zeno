@@ -139,13 +139,19 @@ impl TypedPane {
         let (fields, focus) = (held.fields.clone(), held.focus.clone());
         let shown = Arc::new(Shown(Mutex::new(held)));
         let code = of.start(pane, Arc::clone(&shown) as Arc<dyn Sink>);
-        code.tell(Told::Open { args: args.clone(), fields, focus, size: Some(size) });
+        code.tell(Told::Open {
+            args: args.clone(),
+            fields,
+            focus,
+            size: Some(size),
+            on_screen: true,
+        });
         TypedPane { type_name, args, size, of, code, shown }
     }
 
     fn end(&self) {
         self.shown.held().gone = true;
-        self.code.tell(Told::Closing);
+        self.code.tell(Told::Closing { restarts: false });
     }
 }
 

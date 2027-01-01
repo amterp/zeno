@@ -79,7 +79,7 @@ fn timers_run_as_the_pane_s_other_handlers_do_and_end_with_the_pane() {
     typed.bench.advance(Duration::from_secs(16));
     assert_eq!(typed.fields(), json!({ "log": "after;every;every;" }));
     typed.key("cmd+j");
-    typed.code.tell(Told::Closing);
+    typed.code.tell(Told::Closing { restarts: false });
     typed.bench.advance(Duration::from_mins(1));
     assert_eq!(typed.fields(), json!({ "log": "after;every;every;" }));
 }
@@ -130,7 +130,7 @@ fn a_pane_hears_how_its_own_calls_ended_under_the_names_it_gave_them() {
     bench.finish(2, Ending::refused(Reason::Cannot));
     assert_eq!(log_of(&first_shown), "", "the call is the other pane's");
     assert_eq!(log_of(&second_shown), "shut refused;");
-    first.tell(Told::Closing);
+    first.tell(Told::Closing { restarts: false });
     bench.finish(1, Ending::refused(Reason::Cannot));
     assert!(bench.printed().is_empty(), "init.lua gave no call that name");
 }
@@ -153,7 +153,7 @@ fn a_program_with_on_exit_runs_beside_the_pane_and_ends_with_it() {
     assert_eq!(typed.fields(), json!({ "log": "slept;" }));
 
     typed.key("cmd+j");
-    typed.code.tell(Told::Closing);
+    typed.code.tell(Told::Closing { restarts: false });
     typed.bench.advance(Duration::from_secs(1));
     assert!(typed.bench.host.take_exec().is_none(), "it was stopped");
     assert_eq!(typed.fields(), json!({ "log": "slept;" }));

@@ -32,6 +32,8 @@ pub struct Plugin {
     /// For a package plugin, what `[packages.<name>] replaces` lists: without its name there,
     /// it does not take the place of a built-in plugin, nor its commands those of one.
     pub replaces: Vec<String>,
+    /// Where it was read, on this machine.
+    pub directory: PathBuf,
     /// Each file by its path inside the plugin, with `/` between parts.
     pub files: BTreeMap<String, Vec<u8>>,
 }
@@ -129,6 +131,7 @@ impl PluginCode {
             package: None,
             repository: None,
             replaces: Vec::new(),
+            directory: directory.to_path_buf(),
             files,
         });
     }
@@ -167,6 +170,7 @@ impl PluginCode {
                     package,
                     repository: None,
                     replaces: Vec::new(),
+                    directory: directory.to_path_buf(),
                     files,
                 });
             }
