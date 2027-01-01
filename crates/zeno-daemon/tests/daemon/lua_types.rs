@@ -157,7 +157,7 @@ fn the_program_in_a_shell_and_its_type_each_have_a_title() {
 }
 
 /// Presses a key in a pane that holds rows.
-fn press_in_rows(input: &mut Input, pane: &str, key: Key, text: &str) {
+pub(crate) fn press_in_rows(input: &mut Input, pane: &str, key: Key, text: &str) {
     let key = input_event::Key {
         action: proto::KeyAction::Press.into(),
         key: zeno_vt::key_code(key),

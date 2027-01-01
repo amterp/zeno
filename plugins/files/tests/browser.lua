@@ -1,0 +1,101 @@
+local t = require("zeno.test")
+
+local function file(path, kind) return { daemon = "devenv", path = path, kind = kind } end
+
+local function open(root)
+  for path, text in pairs({
+    ["/work/a.txt"] = "first\nsecond\n", ["/work/b.txt"] = "other\n", ["/work/src/main.rs"] = "fn main() {}\n",
+  }) do
+    t.file_fixture(file(path), text)
+  end
+  return t.open_type(".browser", { args = { root = file(root or "/work") } })
+end
+
+local function paths(pane)
+  local fields = t.view(pane).fields
+  return { fields.root.path, fields.selected and fields.selected.path }
+end
+
+local function shown()
+  local files = {}
+  for _, call in ipairs(t.latest_calls()) do
+    files[#files + 1] = call.method .. " " .. call.args.file.path
+  end
+  return files
+end
+
+local function reveal(pane, path) return t.call(pane, "reveal", { file = file(path) }) end
+
+t.case("it opens on the first entry, and directories come first", function()
+  local pane = open()
+  t.eq(paths(pane), { "/work", "/work/src" })
+  t.eq(t.view(pane).title, "work")
+end)
+
+t.case("Return goes into a directory, and h goes up to the directory it left", function()
+  local pane = open()
+  t.key(pane, "enter")
+  t.eq(paths(pane), { "/work/src", "/work/src/main.rs" })
+  t.key(pane, "h")
+  t.eq(paths(pane), { "/work", "/work/src" })
+end)
+
+t.case("h stays at the top directory", function()
+  local pane = open("/")
+  t.key(pane, "h")
+  t.eq(paths(pane)[1], "/")
+  t.eq(t.view(pane).notice, nil)
+end)
+
+t.case("Return opens a viewer beside the browser, which then follows the selection", function()
+  local pane = open()
+  reveal(pane, "/work/a.txt")
+  t.eq(shown(), {})
+
+  t.key(pane, "enter")
+  local viewer = t.view(pane).fields.viewer
+  t.expect_intent{
+    intent = "new", pane = viewer,
+    placement = { beside = pane.id, split = "right" },
+  }
+  local events = t.view(pane).events
+  t.eq({ #events, events[1].name, events[1].value.file.path }, { 1, "opened", "/work/a.txt" })
+
+  reveal(pane, "/work/b.txt")
+  t.eq(shown(), { "show /work/b.txt" })
+  t.key(pane, "enter")
+  t.eq(t.view(pane).fields.viewer, viewer)
+  t.expect_no_intent()
+end)
+
+t.case("a directory named without its kind is gone into and never shown", function()
+  local pane = open()
+  reveal(pane, "/work/a.txt")
+  t.key(pane, "enter")
+  t.eq(reveal(pane, "/work/src").ended, "done")
+  t.eq(paths(pane), { "/work", "/work/src" })
+  t.eq(shown(), {})
+  t.key(pane, "enter")
+  t.eq(paths(pane), { "/work/src", "/work/src/main.rs" })
+end)
+
+t.case("what is not there is not revealed", function()
+  local pane = open()
+  t.eq(reveal(pane, "/work/none"), { ended = "refused", error = "/work/none is not there" })
+  t.eq(paths(pane), { "/work", "/work/src" })
+end)
+
+t.case("a restart, a reload and a handoff keep the place", function()
+  local pane = open()
+  reveal(pane, "/work/src/main.rs")
+  for _, again in ipairs({ t.restart, t.reload, t.handoff }) do
+    again()
+    t.eq(paths(pane), { "/work/src", "/work/src/main.rs" })
+  end
+end)
+
+t.case("the action opens a browser in the directory of its pane", function()
+  local otter = t.pane{ callsign = "otter", directory = "/work" }
+  t.run_action("open", {}, { pane = otter.id })
+  t.expect_intent{ intent = "new", placement = { beside = otter.id, split = "right" } }
+end)

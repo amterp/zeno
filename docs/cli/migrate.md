@@ -174,6 +174,19 @@ to tidy up, and relied on it also running as the daemon stopped.
     -- after
     pane:compact({ operation = "tidy:" .. pane.id })
 
+### Zeno ships a plugin named `files`
+
+**What changed:** Zeno has a built-in plugin named `files`, with a file browser and a file viewer.
+
+**Who is affected:** anyone with a package whose plugin is named `files`. It no longer loads, since a
+package replaces a built-in plugin only when you say so. A `files` in your own `~/.zeno/plugins/` still
+loads, in place of Zeno's.
+
+**What to do:** list it under the package in `config.toml`, which turns Zeno's own off:
+
+    [packages.widgets]
+    replaces = ["files"]
+
 ## 0.40.0
 
 ### Fifteen harnesses are no longer recognized

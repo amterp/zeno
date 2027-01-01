@@ -9,6 +9,11 @@ Each daemon runs the built-in plugins in its data directory, in `plugins/<name>/
   `[plugins.conversation]`, `now` or `when_idle`. Left unset, groups start with the daemon's
   fallback. An explicit policy file takes precedence, and a running plugin can supply its own
   general or named defaults with `zeno.group_defaults` (section 11.8 of `docs/lua-plugins.md`).
+- `files` has a file browser and a file viewer, as the pane types `files.browser` and `files.viewer`.
+  `Open File Browser` in the omni bar, or `zeno action run files.open`, opens one beside the pane, in its
+  directory and on its machine. In it, Return goes into a directory or shows a file beside the browser,
+  `h` goes up and `/` filters. The viewer then follows the selection. To start somewhere else, use
+  `zeno pane new --type files.browser root=~/src`.
 - `helpers` tells a parent when its helper needs attention and closes orphaned helpers at rest.
   A disabled or failed plugin leaves orphaned helpers open.
 - `models` shows each agent's model and effort, such as `opus·XH`, under the context bar in the

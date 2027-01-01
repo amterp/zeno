@@ -5,9 +5,12 @@
 use proto::Outcome;
 use proto::input_event::{self, Input as Event};
 use proto::session_request::{DisablePlugin, EnablePlugin, PushedPlugin, Request as S};
-use serde_json::json;
+use serde_json::{Value, json};
+use zeno_core::input::Key;
 use zeno_harness::Input;
 
+use crate::lua_types::press_in_rows;
+use crate::pane_calls::call;
 use crate::pane_types::{FAULT, taken_over_with};
 use crate::persistence::{record, state_file, stop};
 use crate::plugins::run_action;
@@ -72,10 +75,11 @@ impl Provided {
         }
     }
 
-    fn open(&self, pane: &str, r#type: &str) {
+    fn open(&self, pane: &str, r#type: &str, args: &Value) {
         let what = format!("a pane of the type {}.{type}", self.plugin);
         let create = proto::pane_request::Create {
             r#type: Some(format!("{}.{type}", self.plugin)),
+            args_json: args.to_string(),
             ..create(pane, in_new_tab("t1"))
         };
         let mut control = self.daemon.connect();
@@ -222,7 +226,7 @@ const PAIR: &[(&str, &str)] = &[
 #[test]
 fn a_pane_and_the_one_that_it_drives_survive_in_a_shipped_plugin_and_in_a_copy() {
     shipped_and_copied("pair", PAIR, |mut provided| {
-        provided.open("leader", "leader");
+        provided.open("leader", "leader", &json!({}));
         provided.until_titled("leader", "leads 0, 0 new");
         provided.press("leader", "cmd+o");
         let follower = provided.opened("follower");
@@ -245,23 +249,185 @@ fn a_pane_and_the_one_that_it_drives_survive_in_a_shipped_plugin_and_in_a_copy()
     });
 }
 
+/// The plugin that Zeno ships.
+const FILES: &[(&str, &str)] = &[
+    ("plugin.toml", include_str!("../../../../plugins/files/plugin.toml")),
+    ("init.lua", include_str!("../../../../plugins/files/init.lua")),
+    ("panes/browser.lua", include_str!("../../../../plugins/files/panes/browser.lua")),
+    ("panes/viewer.lua", include_str!("../../../../plugins/files/panes/viewer.lua")),
+];
+
+/// A directory with `f01.txt` up to `count`, each of 200 lines, and the arguments of a browser of it.
+fn directory_of(provided: &Provided, count: usize) -> Value {
+    let directory = provided.daemon.root().join("browsed");
+    std::fs::create_dir_all(&directory).unwrap();
+    for number in 1..=count {
+        let lines: Vec<String> = (1..=200).map(|line| format!("{line} of f{number:02}")).collect();
+        std::fs::write(directory.join(format!("f{number:02}.txt")), lines.join("\n")).unwrap();
+    }
+    let daemon = crate::api_linked::identity(&provided.daemon);
+    json!({ "root": { "daemon": daemon, "machine": "", "path": directory } })
+}
+
+/// Opens a browser as `browser`, types `filter` into it, and opens a viewer of its first file beside
+/// it, whose id this returns.
+fn browsing(provided: &Provided, count: usize, filter: &[(Key, &str)]) -> String {
+    provided.open("browser", "browser", &directory_of(provided, count));
+    until_text(&mut provided.daemon.connect(), "browser", "f01.txt");
+    let mut input = Input::connect(provided.daemon.socket_path());
+    if !filter.is_empty() {
+        press_in_rows(&mut input, "browser", Key::Slash, "/");
+        for (key, text) in filter {
+            press_in_rows(&mut input, "browser", *key, text);
+        }
+        press_in_rows(&mut input, "browser", Key::Enter, "");
+    }
+    press_in_rows(&mut input, "browser", Key::Enter, "");
+    let viewer = provided.opened("viewer");
+    provided.until_titled(&viewer, "f01.txt");
+    viewer
+}
+
+#[test]
+fn a_file_browser_and_its_viewer_keep_their_place() {
+    shipped_and_copied("files", FILES, |mut provided| {
+        let viewer = browsing(&provided, 12, &[(Key::KeyF, "f"), (Key::Digit0, "0")]);
+        let mut round = 0;
+        provided.survives("browser", |provided, after, _| {
+            println!("after {after}");
+            let is_at = |file: usize, top: usize| {
+                let name = format!("f{file:02}.txt");
+                let held = || {
+                    let browser = fields(&provided.daemon, "browser");
+                    let shown = fields(&provided.daemon, &viewer);
+                    let path = |held: &Value| {
+                        held["path"]
+                            .as_str()
+                            .and_then(|path| path.rsplit('/').next().map(String::from))
+                    };
+                    json!([
+                        path(&browser["root"]),
+                        browser["filter"],
+                        path(&browser["selected"]),
+                        browser["viewer"],
+                        path(&shown["file"]),
+                        shown["top"],
+                    ])
+                };
+                let wanted = json!(["browsed", "f0", name, viewer, name, top]);
+                until(
+                    &format!("both to be at {wanted}"),
+                    || held() == wanted,
+                    || held().to_string(),
+                );
+                let first = format!("{top} of f{file:02}");
+                until_text(&mut provided.daemon.connect(), &viewer, &first);
+            };
+            is_at(round + 1, round + 1);
+            until_listed(&provided.daemon, "browser", &format!("{after} {round}"));
+            round += 1;
+            let mut input = Input::connect(provided.daemon.socket_path());
+            press_in_rows(&mut input, "browser", Key::KeyJ, "j");
+            is_at(round + 1, 1);
+            for _ in 0..round {
+                press_in_rows(&mut input, &viewer, Key::KeyJ, "j");
+            }
+            is_at(round + 1, round + 1);
+            (format!("\"top\": {}", round + 1), 1)
+        });
+    });
+}
+
+#[test]
+fn a_file_browser_opens_in_the_directory_of_the_pane_that_asks() {
+    shipped_and_copied("files", FILES, |provided| {
+        let root = directory_of(&provided, 1)["root"]["path"].clone();
+        let shell = proto::pane_request::Create {
+            directory: root.as_str().map(str::to_string),
+            ..create("shell", in_new_tab("t1"))
+        };
+        let mut control = provided.daemon.connect();
+        make(&mut control, shell);
+        put(&mut control, "window-1", &["t1"]);
+
+        let open = format!("{}.open", provided.plugin);
+        let ran = provided.daemon.api().ask(run_action(&open, None, Some("shell")));
+        assert_eq!(ran.outcome(), api::Outcome::Done, "{:?}", ran.answer);
+        let browser = provided.opened("browser");
+        until_text(&mut control, &browser, "f01.txt");
+        let shape = tab_shape(&mut control, "t1");
+        assert!(shape.contains("shell") && shape.contains(&browser), "{shape}");
+    });
+}
+
+#[test]
+fn a_viewer_ends_on_the_file_that_many_fast_keys_reach() {
+    shipped_and_copied("files", FILES, |provided| {
+        let viewer = browsing(&provided, 60, &[]);
+        let mut input = Input::connect(provided.daemon.socket_path());
+        for _ in 1..50 {
+            press_in_rows(&mut input, "browser", Key::KeyJ, "j");
+        }
+        until_text(&mut provided.daemon.connect(), &viewer, "1 of f50");
+        provided.until_titled(&viewer, "f50.txt");
+    });
+}
+
+/// Waits until the code that now runs in a browser has read its directory. A list takes no key before
+/// that, and the rows on screen may still be those of the code before it.
+fn until_listed(daemon: &Daemon, browser: &str, operation: &str) {
+    let mut client = daemon.api();
+    let machine = crate::api_linked::identity(daemon);
+    let none = json!({ "file": { "daemon": machine, "machine": "", "path": "/none" } });
+    let mut tries = 0;
+    let said = std::cell::RefCell::default();
+    let answers = || {
+        tries += 1;
+        let asked = call(browser, "reveal", &none, &format!("{operation} {tries}"), 10_000);
+        *said.borrow_mut() = format!("{:?}", client.ask(on_pane(asked)).answer);
+        said.borrow().contains("/none is not there")
+    };
+    until("the browser's code to answer", answers, || said.borrow().clone());
+    let listed = || {
+        let asked = api::ListPaneItems { pane: browser.to_string(), ..Default::default() };
+        let asked = api::pane_request::Request::Items(asked);
+        let answer = daemon.api().ask(on_pane(asked)).answer;
+        matches!(answer.detail, Some(api::answer::Detail::PaneItems(page)) if !page.loading)
+    };
+    until("the browser to list its directory", listed, ());
+}
+
+fn fields(daemon: &Daemon, pane: &str) -> Value {
+    let get = api::GetPaneFields { pane: pane.to_string(), field: None };
+    let answer = daemon.api().ask(on_pane(api::pane_request::Request::Get(get))).answer;
+    let Some(api::answer::Detail::PaneFields(held)) = answer.detail else { return Value::Null };
+    held.fields.map_or(Value::Null, Value::from)
+}
+
 #[test]
 fn turning_a_shipped_plugin_off_takes_its_types_and_actions_away() {
-    shipped_and_copied("pair", PAIR, |provided| {
-        let hello = format!("{}.hello", provided.plugin);
-        let ran = provided.daemon.api().ask(run_action(&hello, None, None));
-        assert_eq!(ran.outcome(), api::Outcome::Done, "{:?}", ran.answer);
+    for (name, files, action, types) in [
+        ("pair", PAIR, "hello", ["leader", "follower"]),
+        ("files", FILES, "open", ["browser", "viewer"]),
+    ] {
+        shipped_and_copied(name, files, |provided| {
+            let action = format!("{}.{action}", provided.plugin);
+            let ran = provided.daemon.api().ask(run_action(&action, None, None));
+            assert_eq!(ran.outcome(), api::Outcome::Done, "{:?}", ran.answer);
 
-        let mut control = provided.daemon.connect();
-        let off = DisablePlugin { name: provided.plugin.clone(), all_user: false };
-        expect(&mut control, session(S::DisablePlugin(off)), Outcome::Done);
-        let ran = provided.daemon.api().ask(run_action(&hello, None, None));
-        assert_eq!(ran.outcome(), api::Outcome::Refused, "{:?}", ran.answer);
-        let create = proto::pane_request::Create {
-            r#type: Some(format!("{}.leader", provided.plugin)),
-            ..create("none", in_new_tab("t1"))
-        };
-        let refused = expect(&mut control, create_request(create), Outcome::Refused).answer;
-        assert!(refused.reason.contains("It is turned off"), "{}", refused.reason);
-    });
+            let mut control = provided.daemon.connect();
+            let off = DisablePlugin { name: provided.plugin.clone(), all_user: false };
+            expect(&mut control, session(S::DisablePlugin(off)), Outcome::Done);
+            let ran = provided.daemon.api().ask(run_action(&action, None, None));
+            assert_eq!(ran.outcome(), api::Outcome::Refused, "{:?}", ran.answer);
+            for r#type in types {
+                let create = proto::pane_request::Create {
+                    r#type: Some(format!("{}.{type}", provided.plugin)),
+                    ..create("none", in_new_tab("t1"))
+                };
+                let refused = expect(&mut control, create_request(create), Outcome::Refused).answer;
+                assert!(refused.reason.contains("It is turned off"), "{}", refused.reason);
+            }
+        });
+    }
 }
