@@ -373,6 +373,20 @@ impl Copy {
         if matches!(target, Target::Replacing(_)) && sources.len() != 1 {
             return refused("only one file can replace another".into());
         }
+        let directory = match &target {
+            Target::Into(place) => Some((&place.machine, Path::new(&place.path))),
+            Target::Replacing(place) => {
+                Path::new(&place.path).parent().map(|parent| (&place.machine, parent))
+            }
+            Target::Drops(_) => None,
+        };
+        if let Some((machine, directory)) = directory
+            && let Some(source) = sources
+                .iter()
+                .find(|source| source.machine == *machine && directory.starts_with(&source.path))
+        {
+            return refused(format!("{} cannot be copied into itself", name_of(&source.path)));
+        }
         Ok(Copy { id, sources, target })
     }
 
