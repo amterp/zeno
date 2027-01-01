@@ -167,6 +167,9 @@ pub enum Ended {
     Done,
     /// Nothing took their text, so the ones after it were not done either.
     NoText,
+    /// What one of them led to could not be kept or shown, so it was undone. The ones after it were
+    /// not done, as they were meant for what it would have left.
+    Undone,
     /// One of them waited for a list, and was dropped with the ones after it. The list took too long
     /// to load, or the code gave the keys to something else.
     Dropped,
@@ -236,7 +239,8 @@ impl Queued {
 
     /// Whether it is a key that is still to be done. Asking does not count as coming to it.
     pub fn is_key(&self) -> bool {
-        let is_over = matches!(self.sent.state().ended, Ended::NoText | Ended::Dropped);
+        let is_over =
+            matches!(self.sent.state().ended, Ended::NoText | Ended::Undone | Ended::Dropped);
         !is_over && matches!(self.input, RowsInput::Key(_))
     }
 
@@ -270,6 +274,11 @@ impl Queued {
     /// It waited, and is not done.
     pub(crate) fn dropped(&self) {
         self.sent.state().ended = Ended::Dropped;
+    }
+
+    /// The pane is as it was before this input, and says why.
+    pub fn undone(&self) {
+        self.sent.state().ended = Ended::Undone;
     }
 
     /// Nothing in the pane took the input, and it changed nothing.

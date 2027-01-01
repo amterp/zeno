@@ -600,7 +600,9 @@ language a person writes. The pane's record says which it is, in `takes_text`.
 
 **`pane send` types its text as one paste, and presses its keys after that.** Where no input or filter has
 the keys, it is refused and nothing of it is done, its keys and Return included. The refusal names
-`--key`. That is decided once the send reaches the front of the pane's queue. When the type takes longer
+`--key`. When a part of it has to be undone, because the fields get too large or `draw` fails, what comes
+after that part is not done, and the sender is told. Return would otherwise act on the row that Down was
+to leave. All this is decided once the send reaches the front of the pane's queue. When the type takes longer
 than two seconds to come to it, the answer says that the send is still queued.
 
 ### 9.2 In a pane that holds a shell or a page
@@ -976,7 +978,7 @@ which no setting changes. One Lua table given a thousand times over would otherw
 times. So would a field that a thousand inputs show, so its text counts for each of them that is on the
 screen, and is left out of those that are not. For a program, the rows on screen have the same limit.
 Each list also keeps copies of its filter and of the keys in its `selected` and `top` fields, whether or
-not it is on the screen. Those may take 1 MiB for all lists of a pane together.
+not it is on the screen, so a pane has 64 lists at most.
 
 **The run log** gets an event when a type opens, fails, restarts or is stopped, and one for any key that
 takes over 50 ms, with the time of each step. It never holds a key, a row or a field's value. Usage

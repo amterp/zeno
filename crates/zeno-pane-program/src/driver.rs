@@ -349,8 +349,7 @@ impl Driver {
             Ok(())
         });
         if let Err(wrong) = done {
-            // So that a Return sent with a text that does not fit is not done either.
-            came.queued.ignored();
+            came.queued.undone();
             return Err(wrong);
         }
         match &self.state.board {
@@ -405,7 +404,7 @@ impl Driver {
     ) -> Result<(), String> {
         let was = self.state.clone();
         let done = change(&mut self.state).and_then(|()| {
-            self.state.settle()?;
+            self.state.settle();
             self.still_fits(&was.fields)
         });
         if let Err(wrong) = done {
@@ -455,7 +454,7 @@ impl Driver {
         self.state = was;
         // What an ask of the change replaced is asked again.
         if let Some(board) = &mut self.state.board {
-            let _ = board.settle(&mut self.state.fields.clone());
+            board.settle(&mut self.state.fields.clone());
         }
     }
 
@@ -723,13 +722,13 @@ impl Driver {
             board.set_focus(&focus).map_err(|wrong| format!("`focus`: {wrong}"))?;
             focus_known = Some(focus);
         }
-        self.state.settle()?;
+        self.state.settle();
         for (at, command) in act.iter().enumerate() {
             let Pane { board, fields, .. } = &mut self.state;
             let board = board.as_mut().ok_or(NO_ROWS)?;
             board.command(command, fields).map_err(|wrong| format!("`act[{at}]`: {wrong}"))?;
         }
-        self.state.settle()?;
+        self.state.settle();
         self.state.check_all_there(&self.program)?;
         self.check_values(&was)?;
         let events = self.events(update.events)?;
@@ -977,8 +976,10 @@ impl Pane {
     }
 
     /// Moves the lists to what the fields say.
-    fn settle(&mut self) -> Result<(), String> {
-        self.board.as_mut().map_or(Ok(()), |board| board.settle(&mut self.fields))
+    fn settle(&mut self) {
+        if let Some(board) = &mut self.board {
+            board.settle(&mut self.fields);
+        }
     }
 
     fn check_all_there(&self, program: &Program) -> Result<(), String> {

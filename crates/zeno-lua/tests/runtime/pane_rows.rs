@@ -613,7 +613,7 @@ fn a_return_sent_with_a_move_that_is_undone_is_not_done() {
     ));
     let became = typed.sends(vec![key("down"), key("enter")]);
     assert_eq!((&typed.fields()["file"], &typed.fields()["said"]), (&json!("a.rs"), &json!("")));
-    assert_ne!(*became.lock().unwrap(), Some(Ended::Done));
+    assert_eq!(*became.lock().unwrap(), Some(Ended::Undone));
 }
 
 #[test]
@@ -629,7 +629,7 @@ fn a_return_sent_with_a_text_that_fails_is_not_done() {
     ));
     let became = typed.sends(vec![RowsInput::Text("bad".to_string()), key("enter")]);
     assert_eq!((&typed.fields()["text"], &typed.fields()["said"]), (&json!(""), &json!("")));
-    assert_eq!(*became.lock().unwrap(), Some(Ended::NoText));
+    assert_eq!(*became.lock().unwrap(), Some(Ended::Undone));
 }
 
 /// As `SLOW`, with an input above the list. A timer gives that the keys a second after the pane

@@ -11,7 +11,6 @@ use crate::JsonMap;
 use crate::bindings::{self, Bindings, Bound, Edit};
 use crate::frame::{Cursor, Frame, FrameRow, Listed, Part, Size, check_frame_bytes, shared_out};
 use crate::layout::{Clusters, Under, fitting, printed_bytes, said_below};
-use crate::memory;
 use crate::piece::{Input, List, Piece};
 use crate::row::{Row, Span};
 use crate::source::{Asked, From, Item, Key, ListSource, Page, Shown, State};
@@ -97,9 +96,9 @@ struct End {
 /// The most moves that wait for one list to load, which is half a minute of a key held down.
 const MOST_KEPT: usize = 1_000;
 
-/// The most text of filters and selected keys that the lists of a pane may copy, counted once for
-/// each list. Any number of lists can name one field, and a list and its source keep a few copies.
-const MOST_COPIED_BYTES: usize = 1024 * 1024;
+/// The most lists of one pane. Each keeps copies of its filter and its keys, and any number of them
+/// can name one long field. It is far more than a screen has room for.
+const MOST_LISTS: usize = 64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Target {
@@ -247,13 +246,12 @@ impl Board {
         matches!(self.focused(), Some(Piece::Input(_)))
     }
 
-    /// Whether a list or an input has this id.
-    pub fn has(&self, id: &str) -> bool {
-        self.pieces.iter().any(|piece| piece.id() == Some(id))
+    pub fn has_input(&self, id: &str) -> bool {
+        self.pieces.iter().any(|piece| matches!(piece, Piece::Input(input) if input.id == id))
     }
 
     pub fn set_focus(&mut self, id: &str) -> Result<(), String> {
-        if !self.has(id) {
+        if !self.pieces.iter().any(|piece| piece.id() == Some(id)) {
             return Err(format!("there is no list or input `{id}`"));
         }
         self.give_keys(id);
@@ -314,6 +312,10 @@ impl Board {
             Piece::List(list) => Some(list),
             Piece::Line(_) | Piece::Input(_) => None,
         });
+        let count = lists.clone().count();
+        if count > MOST_LISTS {
+            return Err(format!("there are {count} lists, and a pane has {MOST_LISTS} at most"));
+        }
         for (at, list) in lists.clone().enumerate() {
             let same = |other: &&List| Arc::ptr_eq(&other.source, &list.source);
             if let Some(List { id, .. }) = lists.clone().take(at).find(same) {
@@ -341,9 +343,8 @@ impl Board {
 
     /// Moves each list to what its fields say, or sets the field when no item is what it says.
     /// A list whose source has not finished leaves its fields alone. Settling twice is settling
-    /// once. An error says that the lists would copy too much, and leaves some of them settled.
-    pub fn settle(&mut self, fields: &mut JsonMap) -> Result<(), String> {
-        let mut copied_bytes = 0;
+    /// once.
+    pub fn settle(&mut self, fields: &mut JsonMap) {
         let pieces = Arc::clone(&self.pieces);
         for (piece, height) in pieces.iter().zip(self.heights()) {
             if let Piece::List(list) = piece {
@@ -351,21 +352,11 @@ impl Board {
                 let for_items = height.saturating_sub(shows_filter.into());
                 let said = said_under(list);
                 let said = said_below(said.as_ref(), for_items, self.size.cols, self.clusters);
-                let before_bytes = list.copied_bytes(fields);
-                if copied_bytes + before_bytes > MOST_COPIED_BYTES {
-                    let mib = MOST_COPIED_BYTES / 1024 / 1024;
-                    return Err(format!(
-                        "the filters and the selected keys of the lists take more than {mib} MiB, \
-                         counted for each list"
-                    ));
-                }
                 let place = self.places.entry(list.id.clone()).or_default();
                 (place.shows_filter, place.said_rows) = (shows_filter, said.len());
                 place.settle(list, height, fields);
-                copied_bytes += before_bytes.max(list.copied_bytes(fields));
             }
         }
-        Ok(())
     }
 
     /// Whether a list has still to hear where a move or a filter takes it. Until then its field
@@ -1228,12 +1219,6 @@ impl List {
     /// Whether only the rows say which item is first on screen when the last one shows.
     fn ends_by_its_rows(&self) -> bool {
         self.wrap && self.selected.is_none()
-    }
-
-    /// How much text of the fields its place and its source each keep a copy of.
-    fn copied_bytes(&self, fields: &JsonMap) -> usize {
-        let held = [&self.filter, &self.selected, &self.top].into_iter().flatten();
-        held.filter_map(|field| fields.get(field)).map(memory::bytes).sum()
     }
 
     fn filter_text<'a>(&self, fields: &'a JsonMap) -> &'a str {

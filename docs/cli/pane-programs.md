@@ -408,8 +408,7 @@ printf '%s\n' "$open" "$key" | ./fruit-pane
   may be longer, when they answer a request for that much, so read them with something that has no limit.
 - **The rows on screen may take 16 MiB.** Past that the pane keeps its last rows and says so. The fields of
   your update are kept.
-- **The filters and the keys in `selected` and `top` may take 1 MiB for all lists of a pane.** A field that
-  several lists name counts for each. An update that goes past it is refused.
+- **A pane has 64 lists at most.** An update that draws more is refused.
 - **256 requests may wait for an answer.** The next is refused with `too_many`. Zeno does 8 `exec`, 8
   requests for files or lists, 4 `copy`, 32 `call` or `open_pane` and 8 questions at once, and the others
   wait their turn. The last `read_list` for the screen of each open list stops counting toward the 8 once

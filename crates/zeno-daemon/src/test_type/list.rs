@@ -192,7 +192,7 @@ impl Pane {
             }),
         ];
         self.board.set_pieces(pieces).expect("the pieces are right");
-        self.board.settle(&mut self.fields).expect("the fields are short");
+        self.board.settle(&mut self.fields);
     }
 
     fn shown(&mut self, notice: Option<String>) -> Update {

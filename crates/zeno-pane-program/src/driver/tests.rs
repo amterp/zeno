@@ -1131,7 +1131,7 @@ fn a_return_sent_with_a_text_that_does_not_fit_is_not_done() {
     let told: Vec<_> = sent.into_iter().map(|one| run.driver.tell(Told::Input(one))).collect();
     assert!(told[0].as_ref().unwrap_err().contains("the pane's fields would be 1"), "{told:?}");
     assert_eq!(run.hears(), [] as [Json; 0]);
-    assert_eq!(*ended.lock().unwrap(), Some(Ended::NoText));
+    assert_eq!(*ended.lock().unwrap(), Some(Ended::Undone));
 }
 
 #[test]
@@ -1248,7 +1248,7 @@ fn a_return_sent_with_a_move_that_is_undone_is_not_done() {
     let told: Vec<_> = sent.into_iter().map(|one| run.driver.tell(Told::Input(one))).collect();
     assert!(told[0].is_err(), "the key of the item is more than the fields may take");
     assert_eq!(run.hears(), [] as [Json; 0], "Return was meant for the other item");
-    assert_ne!(*ended.lock().unwrap(), Some(Ended::Done));
+    assert_eq!(*ended.lock().unwrap(), Some(Ended::Undone));
 }
 
 #[test]

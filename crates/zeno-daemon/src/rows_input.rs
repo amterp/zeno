@@ -245,8 +245,12 @@ impl Sent {
         match self.ended.recv_timeout(COMES_WITHIN) {
             Ok(Ended::Done) => Ok(()),
             Ok(Ended::NoText) => Err(NotDone::Refused(format!(
-                "nothing in pane {pane} takes text now, or the pane refused this text, so nothing \
-                 was sent. `--key` presses a key there, such as `--key j` or `--key /`."
+                "nothing in pane {pane} takes text now, so nothing was sent. `--key` presses a key \
+                 there, such as `--key j` or `--key /`."
+            ))),
+            Ok(Ended::Undone) => Err(NotDone::Refused(format!(
+                "pane {pane} undid this, because its type could not keep or show what came of it. \
+                 The pane says why. Nothing that was sent after it was done."
             ))),
             Ok(Ended::Dropped) => Err(NotDone::Refused(format!(
                 "this waited for a list in pane {pane} and was dropped, because the list took too \

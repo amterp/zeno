@@ -1064,8 +1064,7 @@ impl Instance {
                 if let Err(fault) =
                     self.transact_from(before, &handler, Doing::Handler, |_| nothing())
                 {
-                    // So that a Return sent with a text that is undone is not done either.
-                    queued.ignored();
+                    queued.undone();
                     self.say_in_pane(&fault);
                 }
                 return;
@@ -1449,7 +1448,7 @@ impl Instance {
         let asked = focus.as_deref().filter(|_| *asked_focus);
         let lost_focus = asked.and_then(|id| board.set_focus(id).err());
         let before = fields.clone();
-        board.settle(fields).map_err(wrong)?;
+        board.settle(fields);
         for made in &made {
             if let Piece::List(list) = &made.piece {
                 pane.check_keys(list, fields).map_err(wrong)?;

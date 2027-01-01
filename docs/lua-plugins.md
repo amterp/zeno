@@ -904,7 +904,7 @@ arrive. Two items with one key are refused. `text` names what a filter searches,
 `max_items` the oldest go. It says that it loads until the first `:set(items)`, which replaces what it holds, or `:append(items)`, which adds to it. All such lists of a
 pane hold at most 64 MiB together, which `pane_lists_mib` under `[plugins]` sets, and none of it counts as the
 plugin's memory. One call gives no more than that either, also to a list with `max_items`. What `draw` returns may
-take 16 MiB, and so may the rows on screen, and the pieces that one function makes.
+take 16 MiB, and so may the rows on screen, and the pieces that one function makes. A pane has 64 lists at most.
 
 **`source:get(key)` returns the item with that key**, and never waits. On a list of files it looks among the items
 that the pane holds now, which are those around the screen, and returns nil for any other.

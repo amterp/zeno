@@ -90,7 +90,7 @@ impl KeptInputs {
             return;
         }
         let is_gone = |(outcome, _): &mut (Outcome, Came)| match outcome {
-            Outcome::Submit { id, .. } | Outcome::Cancel { id } => !board.has(id),
+            Outcome::Submit { id, .. } | Outcome::Cancel { id } => !board.has_input(id),
             _ => false,
         };
         if let Some((_, came)) = self.first.take_if(is_gone) {
