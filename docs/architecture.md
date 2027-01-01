@@ -1824,8 +1824,9 @@ and may add code (`docs/pane-types.md`). A shell has the type `terminal`, a docu
 `canvas`, and a group's messages `conversation`. These three are built in and have no code. The `files`
 plugin has two types that hold rows, a file browser and a file viewer.
 
-The daemon owns a pane's arguments, saved fields and focus. The type's code runs on a thread of its
-own (`crates/zeno-daemon/src/pane_view.rs`). The daemon queues what happened for it: the pane
+The daemon owns a pane's arguments, saved fields and focus (`crates/zeno-daemon/src/pane_view.rs`).
+The type's code runs beside it: Lua on the plugins' threads, with a state for each pane, and a
+program as a process of its own. The daemon queues what happened for it: the pane
 opened, took a new size, was sent a key its type declares, or is closing. The code answers when it
 likes, with everything the pane should now hold, and nothing in the daemon waits for it. Each start
 of the code has a number, and the daemon drops what an earlier start sends, so code that never
@@ -2295,8 +2296,8 @@ is written against: the Lua API, the API for programs, `zeno events --json`, and
   disconnecting. A pool of threads runs the plugins, each in a Lua state of its own, so one that is slow or stuck holds
   up no other (`lua-plugins.md`, section 4.3). Listeners default to local-owned subjects (`scope = "local"`) with opt-in
   `scope = "all"` on linked daemons. Zeno's own agent automations (compaction first, then helpers, stall notices, and
-  messaging behaviors) use the same primitives as user plugins. The daemon ships five built-in plugins in its data
-  directory: `compaction`, `conversation`, `helpers`, `models`, and `stalls`.
+  messaging behaviors) use the same primitives as user plugins. The daemon ships its built-in plugins in its data
+  directory: `compaction`, `conversation`, `files`, `helpers`, `models`, `stalls`, `tour`, and `watch`.
   Rust keeps per-byte work, readiness-gated typing (the doorbell), delivery guarantees, attribution and durability.
   Lua decides when to compact or notify an agent and when to close a helper that has come to rest. For
   harnesses split into a thin terminal client in the pane and a detached worker outside its process group, the

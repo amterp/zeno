@@ -52,7 +52,9 @@ whole with `zeno canvas write` and kept through a restart, a reopen and a daemon
 posting a message to the agent that opened it and running a plugin's action through `window.zeno`, an HTML canvas's
 script errors shown above its page and printed by `zeno canvas read --json`, a canvas's page scrolled by `zeno canvas scroll` and saved as a PNG, all of it or the part in view, by `zeno canvas screenshot`
 with no Screen Recording permission and a whole window, terminals included, by `zeno window screenshot`, a canvas that shows the web page at a URL, with a
-strip to navigate it, cookies it keeps, and a `localhost` page on an SSH machine forwarded to it, and commands a daemon
+strip to navigate it, cookies it keeps, and a `localhost` page on an SSH machine forwarded to it, a file browser and
+viewer, other types of pane that a plugin defines in Lua or as a program in any language, which an agent reads and
+drives from another pane, and commands a daemon
 runs at a set time or on a cron schedule, kept on disk through a restart and a reboot, each with its last exit code
 and stderr and a banner when one fails.
 
@@ -189,6 +191,7 @@ core and this is the other door into it.
     zeno pane new --down --run claude
     zeno msg post --to otter --file brief.md
     zeno canvas open report.md --title "Test results"
+    zeno pane new --type files.browser root=~/src
     zeno schedule add --in 20m -- zeno msg post --to otter 'Check the deploy now.'
     zeno open https://example.com
     zeno pane wait --pane otter --until idle,blocked

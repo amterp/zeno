@@ -38,6 +38,8 @@ One name per concept; docs and code use these terms. Alphabetical.
   what order, which of them is on screen, and how each divides between the machines holding panes in it. Not an
   input method's composition, which is a different thing with the same name and lives under `input::` wherever it
   appears in the code.
+- **content** - what a pane holds, for as long as it is open: a `shell`, `rows`, `web` (a document or a web page) or
+  a `conversation`. Its **pane type** picks it.
 - **control plane** - everything except output: events, state, intents, input. Flows through the core.
 - **conversation** - a group's thread, members column and message box, drawn in a conversation pane in a tab (Fencil:
   `pane-body`, `conversation-pane-target`, `conversation-replaces-transcript-pane`; MIP-9). It marks messages read for
@@ -105,13 +107,13 @@ One name per concept; docs and code use these terms. Alphabetical.
 - **Needs you** - the queue of everything asking for the human. The code and the CLI call it the asking list
   (`asking`), and ⌘⇧A goes to its first (Fencil: `needs-you-strip`, `needs-you-strip-source`; first named in MIP-9).
 - **observation** - an owned copy of one accepted change (a pane's state, a fact, a message posted), queued to the
-  daemon's plugin thread for **listeners**. Never pane output (`contracts.md`, section 5.2).
+  daemon's plugins for their **listeners**. Never pane output (`contracts.md`, section 5.2).
 - **off screen** - a pane in a tab this window holds and is not showing, or behind a zoom. Ordinary, and one click
   away.
 - **package** - a git repository or local directory named under `[packages]` in `config.toml` and managed with
   `zeno pkg`, pinned to a commit SHA and never auto-updated unless opted in. One package may supply any
   combination of `harnesses/`, `plugins/`, and `themes/` (Fencil: `package-fetching-and-pinning`).
-- **pane** - a terminal or canvas inside a tab's tree, owned by a daemon.
+- **pane** - a terminal, a canvas, a list of rows or a conversation inside a tab's tree, owned by a daemon.
 - **pane channel** - the output stream feeding one surface: the program's own bytes, passed through by the daemon.
 - **pane id** - what Zeno calls a pane for good: `p1w3r07bsd`, minted by Zeno rather than borrowed from the
   backend, unique across every attached machine, and never reused. What every message and log means by a pane. A pane
@@ -120,6 +122,9 @@ One name per concept; docs and code use these terms. Alphabetical.
 - **pane name** - the name somebody gave a pane, or else its **callsign**. Taken wherever a pane id is, after
   callsigns; a given name need not be unique, and one several panes share is refused naming each.
 - **pane tree** - the split layout inside one tab; daemon truth.
+- **pane type** - a named definition that picks a pane's **content** and may add fields, methods, events and keys.
+  `terminal`, `canvas` and `conversation` are built in, and a **plugin** defines others in its `panes/`, such as
+  `files.browser` (`pane-types.md`).
 - **parent** - the pane a **helper** belongs to, by its id, kept by the helper's daemon until `zeno pane adopt`
   hands the helper to another pane. It may be on another machine, or closed. Called the helper's maker before 0.32.
 - **participant** - an agent, or the human as `@human`, known by name to one daemon's messaging, with a place in
