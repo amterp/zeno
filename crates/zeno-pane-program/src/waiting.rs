@@ -135,6 +135,11 @@ impl Waiting {
         self.0.retain(|waits| !matches!(waits, ToProgram::ListChanged { id } if *id == list));
     }
 
+    /// Takes out the cancel of a call that has ended.
+    pub(crate) fn forget_cancel(&mut self, call: u64) {
+        self.0.retain(|waits| !matches!(waits, ToProgram::Cancel { id } if *id == call));
+    }
+
     /// Whether the program has yet to hear output of this request's command.
     pub(crate) fn has_lines(&self, request: u64) -> bool {
         self.0.iter().any(|waits| matches!(waits, ToProgram::Lines { id, .. } if *id == request))

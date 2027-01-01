@@ -1,6 +1,6 @@
 //! One run of a program that powers a pane.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::fmt::{self, Debug};
 use std::sync::Arc;
 
@@ -97,9 +97,13 @@ pub struct Driver {
     /// The calls that the program has heard of and not answered, by the number of the message.
     calls: BTreeMap<u64, (u64, Call)>,
     under_way: UnderWay,
+    /// The inputs that wait for a list to come to where a move takes it, and those after them.
+    kept_inputs: VecDeque<Queued>,
     /// What the pane has yet to hear.
     news: Update,
     is_changed: bool,
+    /// `close` has left, and nothing comes after it.
+    is_closed: bool,
     unknown: Unknown,
 }
 
@@ -181,8 +185,10 @@ impl Driver {
             focus_told: 0,
             calls: BTreeMap::new(),
             under_way: UnderWay::default(),
+            kept_inputs: VecDeque::new(),
             news: Update::default(),
             is_changed: false,
+            is_closed: false,
             unknown: Unknown::default(),
             program,
         };
@@ -191,6 +197,11 @@ impl Driver {
 
     /// Takes what happened in the pane. An error is what is wrong with the type.
     pub fn tell(&mut self, told: Told) -> Result<(), String> {
+        let done = self.take(told);
+        done.and(self.take_kept_inputs())
+    }
+
+    fn take(&mut self, told: Told) -> Result<(), String> {
         match told {
             Told::Input(queued) => return self.input(queued),
             Told::Key { chord } => {
@@ -220,7 +231,12 @@ impl Driver {
             Told::Call { id, call } => self.waiting.push(ToProgram::Call { id, call }),
             Told::CancelCall { id } => self.cancel(id),
             Told::OnScreen(on_screen) => self.waiting.push(ToProgram::Shown { on_screen }),
-            Told::Closing { restarts } => self.waiting.push(ToProgram::Close { restarts }),
+            Told::Closing { restarts } => {
+                for queued in std::mem::take(&mut self.kept_inputs) {
+                    queued.ignored();
+                }
+                self.waiting.push(ToProgram::Close { restarts });
+            }
             Told::Open { .. } => {}
         }
         Ok(())
@@ -235,16 +251,41 @@ impl Driver {
         }
     }
 
+    /// Goes on with the inputs that wait, as far as the lists have come.
+    fn take_kept_inputs(&mut self) -> Result<(), String> {
+        let mut done = Ok(());
+        for queued in std::mem::take(&mut self.kept_inputs) {
+            done = done.and(self.input(queued));
+        }
+        done
+    }
+
+    /// Does what an input asks. One that the program is told of waits while a list moves, so that
+    /// Down and then Return act on one row, and those after it wait in turn.
     fn input(&mut self, queued: Queued) -> Result<(), String> {
+        if !self.kept_inputs.is_empty() {
+            self.kept_inputs.push_back(queued);
+            return Ok(());
+        }
         let Some(input) = queued.input().cloned() else { return Ok(()) };
         let mut outcome = Outcome::Ignored;
+        let mut waits = false;
         let bindings = self.bindings.clone();
         self.changing(|Pane { board, fields, .. }| {
             if let Some(board) = board {
                 outcome = board.input(input, &bindings, fields)?;
+                let is_told = matches!(
+                    outcome,
+                    Outcome::Run { .. } | Outcome::Submit { .. } | Outcome::Cancel { .. }
+                );
+                waits = is_told && board.is_moving();
             }
             Ok(())
         })?;
+        if waits {
+            self.kept_inputs.push_back(queued);
+            return Ok(());
+        }
         match outcome {
             Outcome::Ignored => queued.ignored(),
             Outcome::Done => {}
@@ -274,7 +315,9 @@ impl Driver {
         change: impl FnOnce(&mut Pane) -> Result<(), String>,
     ) -> Result<(), String> {
         let was = self.state.clone();
-        let done = change(&mut self.state).and_then(|()| self.state.settle(&self.program));
+        let done = change(&mut self.state)
+            .and_then(|()| self.state.settle(&self.program))
+            .and_then(|()| self.still_fits(&was.fields));
         if let Err(wrong) = done {
             self.undo(was, Vec::new());
             return Err(wrong);
@@ -284,7 +327,19 @@ impl Driver {
         Ok(())
     }
 
-    fn undo(&mut self, was: Pane, kept: Vec<(Arc<MemoryList>, Kept)>) {
+    /// Checks the fields that took the place of `was`. Before the program has first drawn, those
+    /// that have to have a value may have none.
+    fn still_fits(&self, was: &JsonMap) -> Result<(), String> {
+        if self.state.fields == *was {
+            return Ok(());
+        }
+        if self.program.declaration.missing(was).is_none() {
+            self.state.check_all_there(&self.program)?;
+        }
+        self.state.check_size(self.limits.fields_bytes)
+    }
+
+    fn undo(&mut self, was: Pane, kept: KeptLists) {
         for (list, kept) in kept {
             list.put_back(kept);
         }
@@ -311,6 +366,9 @@ impl Driver {
 
     /// The next line to write to the program, without its line break.
     pub fn next_line(&mut self) -> Option<String> {
+        if self.is_closed {
+            return None;
+        }
         let seq = self.seq + 1;
         let message = if let Some(message) = self.waiting.pop() {
             self.left(&message, seq)
@@ -348,27 +406,33 @@ impl Driver {
                 self.under_way.did(seq);
             }
             ToProgram::Answer { id, .. } => self.under_way.told(*id),
+            ToProgram::Close { .. } => self.is_closed = true,
             _ => {}
         }
         message.written(seq, call_seq)
     }
 
     /// Takes a line that the program wrote. An error says what is wrong with it, and it changed
-    /// nothing then.
+    /// nothing then, or what is wrong with the type.
     pub fn read(&mut self, line: &[u8]) -> Result<Wants, String> {
         match message::read(line, &self.unknown, &self.asker)? {
             None => {}
             Some(FromProgram::Close) => return Ok(Wants::Close),
             Some(FromProgram::Request(request)) => return self.request(request),
             Some(FromProgram::Cancel { id }) => return Ok(self.cancel_request(id)),
-            Some(FromProgram::Page(page)) => self.page(page)?,
+            Some(FromProgram::Page(page)) => {
+                let done = self.page(page);
+                done.and(self.take_kept_inputs())?;
+            }
             Some(FromProgram::Update(update)) => {
-                let was = self.state.clone();
+                let (was, saved_focus) = (self.state.clone(), self.saved_focus.clone());
                 let mut kept = Vec::new();
                 if let Err(wrong) = self.update(*update, &mut kept) {
+                    self.saved_focus = saved_focus;
                     self.undo(was, kept);
                     return Err(wrong);
                 }
+                self.take_kept_inputs()?;
             }
         }
         Ok(Wants::Nothing)
@@ -498,28 +562,21 @@ impl Driver {
         answered.map(drop)
     }
 
-    fn update(
-        &mut self,
-        update: message::Update,
-        kept: &mut Vec<(Arc<MemoryList>, Kept)>,
-    ) -> Result<(), String> {
+    fn update(&mut self, update: message::Update, kept: &mut KeptLists) -> Result<(), String> {
         let message::Update { handled, fields, focus, pieces, items, act, .. } = update;
         if handled > self.seq {
             return Err(format!("`handled` is {handled}, and the last message was {}", self.seq));
         }
         self.set_fields(fields, handled)?;
-        self.state.check_fields(&self.program, self.limits.fields_bytes)?;
         let set = self.state.fields.clone();
         let mut focus_known = self.state.focus().map(str::to_string);
         if let Some(pieces) = pieces {
-            self.set_pieces(pieces)?;
+            self.set_pieces(pieces, kept)?;
         }
         for (at, change) in items.into_iter().enumerate() {
             let list = self.state.kept_list(&change.source);
             let list = list.map_err(|wrong| format!("`items[{at}].source`: {wrong}"))?;
-            if !kept.iter().any(|(each, _)| Arc::ptr_eq(each, &list)) {
-                kept.push((Arc::clone(&list), list.kept()));
-            }
+            keep(kept, &list);
             let ItemsChange { items, sets, .. } = change;
             let done = if sets { list.set_made(items) } else { list.append_made(items) };
             done.map_err(|wrong| format!("`items[{at}]`: {wrong}"))?;
@@ -537,6 +594,8 @@ impl Driver {
             board.command(command, fields).map_err(|wrong| format!("`act[{at}]`: {wrong}"))?;
         }
         self.state.settle(&self.program)?;
+        self.state.check_all_there(&self.program)?;
+        self.state.check_size(self.limits.fields_bytes)?;
         let events = self.events(update.events)?;
         let answers = self.answers(update.answers)?;
 
@@ -571,7 +630,7 @@ impl Driver {
         Ok(())
     }
 
-    fn set_pieces(&mut self, drawn: Vec<Drawn>) -> Result<(), String> {
+    fn set_pieces(&mut self, drawn: Vec<Drawn>, kept: &mut KeptLists) -> Result<(), String> {
         let was = std::mem::take(&mut self.state.sources);
         let mut pieces = Vec::with_capacity(drawn.len());
         for (at, piece) in drawn.into_iter().enumerate() {
@@ -585,7 +644,7 @@ impl Driver {
                     Piece::Input(input)
                 }
                 Drawn::List(list) => {
-                    let list = self.list(*list, &was);
+                    let list = self.list(*list, &was, kept);
                     Piece::List(list.map_err(|wrong| format!("`pieces[{at}]{wrong}"))?)
                 }
             });
@@ -606,6 +665,7 @@ impl Driver {
         &mut self,
         drawn: DrawnList,
         was: &BTreeMap<String, Source>,
+        kept: &mut KeptLists,
     ) -> Result<zeno_rows::List, String> {
         let DrawnList { source: name, asks, max_items, .. } = &drawn;
         let known = self.state.sources.get(name);
@@ -623,6 +683,7 @@ impl Driver {
             }
         };
         if let Source::Kept(list) = &source {
+            keep(kept, list);
             list.keep_at_most(*max_items);
         }
         self.state.sources.insert(name.clone(), source.clone());
@@ -663,6 +724,9 @@ impl Driver {
             answers.insert(seq, Answer { id: *id, end });
         }
         self.calls.retain(|seq, _| !answers.contains_key(seq));
+        for answer in answers.values() {
+            self.waiting.forget_cancel(answer.id);
+        }
         Ok(answers.into_values().collect())
     }
 
@@ -729,6 +793,16 @@ impl Driver {
 /// The types of a field that can hold an item's key.
 const KEYS: &[ParamType] = &[ParamType::String, ParamType::Int, ParamType::File];
 
+/// What lists held before an update, each once.
+type KeptLists = Vec<(Arc<MemoryList>, Kept)>;
+
+/// Remembers what `list` holds, unless that was done before.
+fn keep(kept: &mut KeptLists, list: &Arc<MemoryList>) {
+    if !kept.iter().any(|(each, _)| Arc::ptr_eq(each, list)) {
+        kept.push((Arc::clone(list), list.kept()));
+    }
+}
+
 const NO_ROWS: &str = "the pane is a shell, so it has no `pieces`, `items`, `focus` or `act`";
 
 impl Pane {
@@ -751,13 +825,17 @@ impl Pane {
         Ok(())
     }
 
-    fn check_fields(&self, program: &Program, most_bytes: usize) -> Result<(), String> {
+    fn check_all_there(&self, program: &Program) -> Result<(), String> {
         if let Some(field) = program.declaration.missing(&self.fields) {
             return Err(format!(
                 "`fields.{field}` is missing: set it in the first update, or give the field a \
                  `default` or `optional = true` in the type's file"
             ));
         }
+        Ok(())
+    }
+
+    fn check_size(&self, most_bytes: usize) -> Result<(), String> {
         let size_bytes = Json::Object(self.fields.clone()).to_string().len();
         if size_bytes > most_bytes {
             return Err(format!(

@@ -234,7 +234,7 @@ impl<'a> Run<'a> {
 
     /// Gives the pane what the program said, unless it was given something just now.
     fn draw(&mut self) {
-        if self.is_closed || self.until_drawn().is_some_and(|left| left > Duration::ZERO) {
+        if self.until_drawn() != Some(Duration::ZERO) {
             return;
         }
         if let Some(update) = self.driver.update_pane() {
@@ -248,8 +248,11 @@ impl<'a> Run<'a> {
         }
     }
 
-    /// How long what the pane should now hold waits. None when it holds that.
+    /// How long what the pane should now hold waits. None when it holds that, and when it is closed.
     fn until_drawn(&self) -> Option<Duration> {
+        if self.is_closed {
+            return None;
+        }
         if self.driver.has_news() {
             return Some(Duration::ZERO);
         }
