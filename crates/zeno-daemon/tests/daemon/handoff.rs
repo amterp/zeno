@@ -1326,7 +1326,7 @@ fn a_kill_under_way_at_a_handoff_still_happens() {
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
     let deaf = pane_request::Create {
-        command: Some("echo pid=$$.; trap '' HUP; while :; do sleep 1; done".to_string()),
+        command: Some("trap '' HUP; echo pid=$$.; while :; do sleep 1; done".to_string()),
         ..create("p9", in_new_tab("t9"))
     };
     make(&mut control, deaf);
@@ -1352,7 +1352,7 @@ fn an_adopted_pane_whose_program_ignores_the_hang_up_is_killed_when_closed() {
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
     let deaf = pane_request::Create {
-        command: Some("echo pid=$$.; trap '' HUP; while :; do sleep 1; done".to_string()),
+        command: Some("trap '' HUP; echo pid=$$.; while :; do sleep 1; done".to_string()),
         ..create("p9", in_new_tab("t9"))
     };
     make(&mut control, deaf);

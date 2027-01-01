@@ -172,7 +172,7 @@ fn a_socket_path_naming_a_file_is_refused_rather_than_deleted() {
 
 /// A pane whose program ignores the hang-up, and its pid once the program has said it.
 fn deaf_pane(control: &mut Control) -> String {
-    let command = "echo pid=$$.; trap '' HUP; while :; do sleep 1; done";
+    let command = "trap '' HUP; echo pid=$$.; while :; do sleep 1; done";
     let create = proto::pane_request::Create {
         command: Some(command.to_string()),
         ..create("p1", in_new_tab("t1"))
