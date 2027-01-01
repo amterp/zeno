@@ -132,6 +132,7 @@ public final class ConfigWatcher {
       paths.insert(folder.path)
       let names = (try? files.contentsOfDirectory(atPath: folder.path)) ?? []
       for name in names where !name.hasPrefix(".") {
+        guard paths.count < mostPathsInOnePlugin else { return paths }
         let found = folder.appendingPathComponent(name)
         var isFolder: ObjCBool = false
         guard files.fileExists(atPath: found.path, isDirectory: &isFolder) else { continue }
