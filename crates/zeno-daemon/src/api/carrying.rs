@@ -73,6 +73,8 @@ fn about(request: &api::Request) -> Option<(&'static str, About<'_>)> {
             request: Some(api::plugin_request::Request::RunAction(asked)),
         }) => Some(("plugin.run_action", About::Pane(asked.pane.as_deref()?))),
         api::request::Request::Pane(api::PaneRequest { request: Some(asked) }) => match asked {
+            // The daemon that keeps the windows places it, whichever machine it is on.
+            Pane::New(asked) if super::pane::has_placement(asked) => None,
             Pane::New(asked) if !asked.machine.is_empty() => {
                 Some(("pane.new", About::Machine(&asked.machine)))
             }

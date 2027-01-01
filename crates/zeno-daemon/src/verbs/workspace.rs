@@ -613,11 +613,12 @@ impl Owner {
         if name == local.as_str() || name == shared.api.source().daemon {
             return local;
         }
-        shared
-            .api
-            .linked
-            .machine(name)
-            .map_or_else(|| DaemonId::new(name), |known| DaemonId::new(known.peer.name))
+        match shared.api.linked.machine(name) {
+            Some(known) => DaemonId::new(known.peer.name),
+            // What a machine linked to this one calls it, until it has read this one's identity.
+            None if name == shared.peers.us() => local,
+            None => DaemonId::new(name),
+        }
     }
 
     fn named(shared: &Shared, state: &WorkspaceState, name: &str) -> Result<Self, Ending> {
