@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use proto::Outcome;
 use proto::input_event::{self, Input as Event};
-use proto::pane_request::Create;
+use proto::pane_request::{self, Create};
 use proto::session_request::PushedPlugin;
 use proto::workspace_request;
 use serde_json::{Value, json};
@@ -455,6 +455,65 @@ fn a_program_opens_a_pane_beside_its_own_calls_it_and_closes() {
     let is_gone =
         |control: &mut Control| !snapshot(control).panes.iter().any(|pane| pane.pane == NAME);
     until("the pane to close", || is_gone(&mut counter.control), ());
+}
+
+/// The reasons that the program was given each time it was told to close.
+fn told_to_close(counter: &Counter) -> Vec<String> {
+    let heard = counter.heard().into_iter().filter(|told| told["type"] == "close");
+    heard.map(|told| told["reason"].as_str().unwrap().to_string()).collect()
+}
+
+#[test]
+fn a_program_that_is_being_replaced_cannot_close_its_pane() {
+    let daemon = daemon();
+    let mut counter = Counter::made(&daemon);
+    // Lines that are each refused with another error than the one before, which takes long. They are
+    // read all at once, so that the type starts again among them.
+    let wrong = [json!(1), json!({})];
+    let mut says: Vec<_> = wrong.iter().cycle().take(6000).cloned().collect();
+    says.push(json!({ "type": "close" }));
+    let restarts_meanwhile = |counter: &mut Counter| {
+        counter.say(&says);
+        let begun = ["takes an object", "could not be read"];
+        let has_begun = |shown: &str| begun.iter().any(|begun| shown.contains(begun));
+        let control = &mut counter.control;
+        until("the first line to be read", || has_begun(&screen_text(control, NAME)), ());
+        let restart = pane_request::RestartType { pane: NAME.to_string(), start_over: false };
+        let restart = pane(pane_request::Request::RestartType(restart));
+        let is_restarted = control.ask(restart).answer.outcome() == Outcome::Done;
+        if !is_restarted {
+            // The program got to the end of its lines first, and closed the pane as it may.
+            make_counter(control);
+            until_text(control, NAME, "pressed 0");
+        }
+        is_restarted
+    };
+    assert!((0..20).any(|_| restarts_meanwhile(&mut counter)), "a restart comes in between");
+    counter.until_told_to_close("restart");
+    let last_is_open = || counter.heard().last().is_some_and(|told| told["type"] == "open");
+    until("the program to run again", last_is_open, ());
+    let shown = snapshot(&mut counter.control);
+    assert!(shown.panes.iter().any(|pane| pane.pane == NAME), "the pane stays");
+}
+
+#[test]
+fn only_a_pane_that_goes_tells_its_program_that_it_closed() {
+    let daemon = daemon();
+    let mut counter = Counter::made(&daemon);
+    let whole = plugin_in(&counter.directory);
+    let mut broken = plugin_in(&counter.directory);
+    let manifest = broken.files.last_mut().unwrap();
+    *manifest = file("panes/counter.toml", "contract = [");
+    for (pushes, closes) in [(vec![broken], 1), (Vec::new(), 2)] {
+        pushed(&mut counter.control, pushes, &Value::Null);
+        until("the program to end", || told_to_close(&counter).len() == closes, ());
+        pushed(&mut counter.control, vec![whole.clone()], &Value::Null);
+        let opened = || counter.heard().iter().filter(|told| told["type"] == "open").count();
+        until("the program to run again", || opened() == closes + 1, ());
+    }
+    close(&mut counter.control, NAME);
+    until("the program to end", || told_to_close(&counter).len() == 3, ());
+    assert_eq!(told_to_close(&counter), ["restart", "restart", "closed"]);
 }
 
 #[test]
