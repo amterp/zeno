@@ -613,7 +613,7 @@ fn a_field_that_the_layout_of_a_list_changes_counts_as_it_is_then() {
 }
 
 #[test]
-fn lists_do_not_copy_a_long_filter_or_key_without_end() {
+fn a_long_filter_or_key_is_kept_by_no_more_than_64_lists() {
     for field in ["filter", "selected"] {
         let size = Some(Size { cols: 20, rows: 6 });
         let (mut run, _) = Run::within(LONG_FIELDS, Content::Rows, opening(json!({}), size));
@@ -627,15 +627,16 @@ fn lists_do_not_copy_a_long_filter_or_key_without_end() {
         let pieces = |count| (0..count).map(list).collect::<Vec<_>>();
         let long = json!({ field: "x".repeat(60 << 10) });
         let wrong = run.says_wrong(json!({
-            "type": "update", "handled": 1, "fields": long, "pieces": pieces(40),
+            "type": "update", "handled": 1, "fields": long, "pieces": pieces(65),
         }));
-        assert!(wrong.contains("more than 1 MiB"), "{wrong}");
+        assert!(wrong.contains("65 lists"), "{wrong}");
         assert_eq!(run.hears(), [] as [Json; 0], "nothing was asked");
         run.says(json!({
-            "type": "update", "handled": 1, "fields": { field: "fig" }, "pieces": pieces(40),
+            "type": "update", "handled": 1, "fields": long, "pieces": pieces(64),
         }));
         let asks = run.hears().into_iter().filter(|told| told["type"] == "ask").count();
-        assert_eq!(asks, 40);
+        assert_eq!(asks, 64);
+        run.presses("j");
     }
 }
 
@@ -1215,20 +1216,39 @@ fn a_key_that_never_leaves_for_the_program_is_not_done() {
 
 #[test]
 fn an_escape_that_waits_is_dropped_with_its_input() {
-    let mut run = at_the_first_of_many();
     let drawn = |pieces| json!({ "type": "update", "handled": 1, "pieces": pieces });
     let fruit = list(json!({ "asks": true }));
-    run.says(drawn(json!([fruit, add()])));
-    let ask = run.hears().pop().unwrap();
-    run.loads(&ask);
-    run.presses("end");
-    run.presses("tab");
-    let ended = run.sends(vec![RowsInput::Key(Chord::parse("esc").unwrap().pressed())]);
-    let ask = run.hears().into_iter().find(|told| told["type"] == "ask").unwrap();
-    run.says(drawn(json!([fruit])));
-    assert_eq!(*ended.lock().unwrap(), Some(Ended::Dropped));
-    let heard = run.loads(&ask);
-    assert!(heard.iter().all(|told| told["type"] != "input_canceled"), "{heard:?}");
+    let a_list = json!({ "type": "list", "id": "add", "source": "other" });
+    for after in [json!([fruit]), json!([fruit, a_list])] {
+        let mut run = at_the_first_of_many();
+        run.says(drawn(json!([fruit, add()])));
+        let ask = run.hears().pop().unwrap();
+        run.loads(&ask);
+        run.presses("end");
+        run.presses("tab");
+        let ended = run.sends(vec![RowsInput::Key(Chord::parse("esc").unwrap().pressed())]);
+        let ask = run.hears().into_iter().find(|told| told["type"] == "ask").unwrap();
+        run.says(drawn(after));
+        assert_eq!(*ended.lock().unwrap(), Some(Ended::Dropped));
+        let heard = run.loads(&ask);
+        assert!(heard.iter().all(|told| told["type"] != "input_canceled"), "{heard:?}");
+    }
+}
+
+#[test]
+fn a_return_sent_with_a_move_that_is_undone_is_not_done() {
+    let mut run = Run::opened();
+    let long = "x".repeat(1000);
+    run.says(showing(1, &["fig", &long]));
+    run.hears();
+    let keys = ["down", "enter"].map(|key| RowsInput::Key(Chord::parse(key).unwrap().pressed()));
+    let ended = Arc::new(Mutex::new(None));
+    let over = Arc::clone(&ended);
+    let sent = Queued::together(keys.into(), move |how| *over.lock().unwrap() = Some(how));
+    let told: Vec<_> = sent.into_iter().map(|one| run.driver.tell(Told::Input(one))).collect();
+    assert!(told[0].is_err(), "the key of the item is more than the fields may take");
+    assert_eq!(run.hears(), [] as [Json; 0], "Return was meant for the other item");
+    assert_ne!(*ended.lock().unwrap(), Some(Ended::Done));
 }
 
 #[test]

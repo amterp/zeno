@@ -605,6 +605,18 @@ fn a_key_that_waited_and_was_dropped_is_not_said_to_be_done() {
 }
 
 #[test]
+fn a_return_sent_with_a_move_that_is_undone_is_not_done() {
+    let typed = Typed::new(&picker(
+        "title = function(view) if view.fields.file == 'b.rs' then error('boom', 0) end end,
+         keys = { enter = function(view) view.fields.said = view.fields.file end },",
+        "",
+    ));
+    let became = typed.sends(vec![key("down"), key("enter")]);
+    assert_eq!((&typed.fields()["file"], &typed.fields()["said"]), (&json!("a.rs"), &json!("")));
+    assert_ne!(*became.lock().unwrap(), Some(Ended::Done));
+}
+
+#[test]
 fn a_return_sent_with_a_text_that_fails_is_not_done() {
     let typed = Typed::new(&picker(
         "title = function(view) if view.fields.text == 'bad' then error('boom', 0) end end,
