@@ -338,6 +338,9 @@ fn closing_a_pane_hangs_up_its_processes_and_reaps_them() {
 fn a_pane_whose_process_exits_closes_and_says_how() {
     let daemon = daemon();
     let mut control = daemon.connect();
+    // Where a plugin provides the type of every shell, none can be made until it has loaded.
+    make(&mut control, create("p0", in_new_tab("t0")));
+    expect(&mut control, close_request("p0"), proto::Outcome::Done);
     expect(&mut control, subscribe_request(), proto::Outcome::Done);
     let mut asked = create("p1", in_new_tab("t1"));
     asked.command = Some("exit 3".to_string());
@@ -350,7 +353,10 @@ fn a_pane_whose_process_exits_closes_and_says_how() {
     let closed = until_some("the pane to close and its create to be answered", || {
         match control.next_message(zeno_harness::PATIENCE)? {
             proto::control_message::Message::Event(event) => {
-                seen.push(named(&event));
+                // Another plugin may finish loading meanwhile.
+                if !matches!(event.event, Some(proto::event::Event::PluginActionsChanged(_))) {
+                    seen.push(named(&event));
+                }
                 if let Some(proto::event::Event::PaneClosed(event)) = event.event {
                     closed = Some(event);
                 }
