@@ -206,10 +206,12 @@ fn run_command<W: Write>(
         return report(&trouble, json, errors);
     }
 
-    if named.is_none()
-        && !no_window
-        && invocation.asking.may_pass_its_window_by()
-        && let Err(trouble) = dial::refuse_two_zenos(environment)
+    let names_one_zeno = || match &named {
+        None if !no_window => dial::refuse_two_zenos(environment),
+        _ => Ok(()),
+    };
+    if invocation.asking.may_pass_its_window_by()
+        && let Err(trouble) = names_one_zeno()
     {
         return report(&trouble, json, errors);
     }
@@ -661,7 +663,8 @@ fn run_command<W: Write>(
         && !split.r#type.is_empty()
         && !split.args_json.is_empty()
     {
-        let asked = dial::environment_asked(named.as_deref(), no_window, environment);
+        let asked = names_one_zeno()
+            .and_then(|()| dial::environment_asked(named.as_deref(), no_window, environment));
         let read = asked.and_then(|asked| {
             pane_type::read_files(&split.r#type, &mut split.args_json, here, &asked)
         });
@@ -670,10 +673,8 @@ fn run_command<W: Write>(
         }
     }
 
-    if named.is_none()
-        && !no_window
-        && workspace::verb(&request, false).is_some()
-        && let Err(trouble) = dial::refuse_two_zenos(environment)
+    if workspace::verb(&request, false).is_some()
+        && let Err(trouble) = names_one_zeno()
     {
         return report(&trouble, json, errors);
     }

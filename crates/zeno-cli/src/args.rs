@@ -3260,6 +3260,9 @@ impl Asking {
     /// Whether it asks a daemon without first finding its window, so that an environment naming two
     /// Zenos has to be looked for.
     pub(crate) fn may_pass_its_window_by(&self) -> bool {
+        if matches!(self, Asking::Plugin(PluginTask::Check(_) | PluginTask::Test { .. })) {
+            return false;
+        }
         self.asks_a_pane_type()
             || (self.chosen_without_a_window().is_none()
                 && matches!(
