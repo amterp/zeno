@@ -478,6 +478,7 @@ fn relay_allows(
             Target::PluginDaemonId(_),
             Some(
                 Asked::ListPlugins(_)
+                | Asked::ListPluginActions(_)
                 | Asked::PluginStatus(_)
                 | Asked::ShowPlugin(_)
                 | Asked::DisablePlugin(_)

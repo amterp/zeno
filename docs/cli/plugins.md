@@ -229,6 +229,11 @@ argument name. Each entry is a table with a `type` of `string`, `int`, `number`,
 such as `2m` reaches the handler as milliseconds. A `time` such as `17:15` reaches it as the next
 occurrence of that local clock time, in milliseconds since the Unix epoch.
 
+Since Lua API 0.14 an action also takes a `file`, a table with the file's `daemon`, `machine` and `path`.
+`zeno action run` makes one from a path, written as for a pane's type (`zeno docs pane-types`). From
+anywhere else the caller gives the table. A `file` has no `default`, so an action that a key or the omni
+bar runs too has to do without it.
+
 Each argument can have a `help` string, a `default` value and `required = true`. If the caller
 omits an argument, Zeno passes its default as written. With no default, a required argument must
 be supplied and an optional argument is absent from `ctx.args`.

@@ -248,6 +248,7 @@ fn run_command<W: Write>(
                 &task,
                 named.as_deref(),
                 no_window,
+                here,
                 environment,
                 json,
                 out,

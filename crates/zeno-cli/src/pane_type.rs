@@ -8,7 +8,7 @@ use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use zeno_api::json::message_json;
 use zeno_api::{self as api, answer::Detail, pane_request};
 use zeno_core::input::{Action, Chord, TEXT_EDITING};
@@ -137,8 +137,7 @@ pub(crate) fn run(
     environment: &BTreeMap<String, String>,
     json: bool,
 ) -> Result<String, Trouble> {
-    let (mut stream, welcome) =
-        daemon::socket_or_refusal(environment).and_then(|socket| events::connect(&socket))?;
+    let (mut stream, welcome) = connected(environment)?;
     let machine = welcome.machine.unwrap_or_default();
     let known = panes(&mut stream)?;
     match task {
@@ -302,22 +301,37 @@ pub(crate) fn read_files(
     if r#type.is_empty() || args_json.is_empty() {
         return Ok(());
     }
-    let connected =
-        daemon::socket_or_refusal(environment).and_then(|socket| events::connect(&socket));
-    let Ok((mut stream, welcome)) = connected else { return Ok(()) };
+    let Ok((mut stream, _)) = connected(environment) else { return Ok(()) };
     let of = api::DescribePane { pane: String::new(), r#type: Some(r#type.to_string()) };
     let Ok(description) = describe(&mut stream, of) else { return Ok(()) };
-    if !description.args.iter().any(|arg| arg.r#type == "file") {
-        return Ok(());
-    }
-    let machine = welcome.machine.unwrap_or_default();
-    let known = panes(&mut stream)?;
     let mut given = serde_json::from_str(args_json)
         .map_err(|why| Trouble::Refused(format!("the arguments cannot be read: {why}")))?;
-    files::read(&mut given, &description.args, &near(&machine, &known, here, environment))
-        .map_err(Trouble::Refused)?;
+    name_files(&mut given, &description.args, here, environment)?;
     *args_json = Value::Object(given).to_string();
     Ok(())
+}
+
+/// Turns each word given for a `file` among `declared` into the file it names from here.
+pub(crate) fn name_files(
+    given: &mut Map<String, Value>,
+    declared: &[api::TypeParam],
+    here: Option<&Path>,
+    environment: &BTreeMap<String, String>,
+) -> Result<(), Trouble> {
+    if !declared.iter().any(|arg| arg.r#type == "file" && given.contains_key(&arg.name)) {
+        return Ok(());
+    }
+    let (mut stream, welcome) = connected(environment)?;
+    let machine = welcome.machine.unwrap_or_default();
+    let known = panes(&mut stream)?;
+    files::read(given, declared, &near(&machine, &known, here, environment))
+        .map_err(Trouble::Refused)
+}
+
+fn connected(
+    environment: &BTreeMap<String, String>,
+) -> Result<(UnixStream, api::Welcome), Trouble> {
+    daemon::socket_or_refusal(environment).and_then(|socket| events::connect(&socket))
 }
 
 fn near<'a>(
