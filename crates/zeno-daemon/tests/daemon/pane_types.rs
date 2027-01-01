@@ -8,7 +8,7 @@ use proto::Outcome;
 use proto::input_event::{self, Input as Event};
 use proto::pane_request::{self, Create};
 use proto::session_request;
-use zeno_harness::{Input, LUA_TERMINAL, TEST_TYPES, until_some, write_script};
+use zeno_harness::{Input, LUA_CANVAS, LUA_TERMINAL, TEST_TYPES, until_some, write_script};
 
 use crate::persistence::{record, state_file, stop, until_restored, until_saved};
 use crate::reopen::{close, reopened};
@@ -949,7 +949,11 @@ fn passes_on_a_copy_of_the_terminal(copy: &str, module: &str) {
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
     assert_eq!(record(&snapshot(&mut control), "p1").r#type.as_ref().unwrap().name, copy);
+    passes_on_a_copy(copy, module);
+}
 
+/// Runs the tests of `module` again with `copy` for the built-in type it is a copy of.
+fn passes_on_a_copy(copy: &str, module: &str) {
     let run = std::process::Command::new(std::env::current_exe().unwrap())
         .args([module, "--skip", &format!("_{module}"), "--skip", TO_AN_OLDER_DAEMON])
         .env(TEST_TYPES, copy)
@@ -958,6 +962,36 @@ fn passes_on_a_copy_of_the_terminal(copy: &str, module: &str) {
     let said = String::from_utf8_lossy(&run.stdout);
     assert!(run.status.success(), "{said}{}", String::from_utf8_lossy(&run.stderr));
     assert!(!said.contains("running 0 tests"), "{module} has no tests: {said}");
+}
+
+/// The same for the tests of a canvas.
+fn passes_on_a_copy_of_the_canvas(copy: &str) {
+    let daemon = daemon_with(&[(TEST_TYPES, copy)]);
+    let mut control = daemon.connect();
+    let document = proto::CanvasDocument {
+        kind: proto::CanvasKind::Markdown.into(),
+        body: b"text".to_vec(),
+        ..proto::CanvasDocument::default()
+    };
+    let canvas = pane_request::CreateCanvas {
+        pane: "p1".into(),
+        placement: Some(in_new_tab("t1")),
+        document: Some(document),
+        ..pane_request::CreateCanvas::default()
+    };
+    expect(&mut control, pane(pane_request::Request::CreateCanvas(canvas)), Outcome::Done);
+    assert_eq!(record(&snapshot(&mut control), "p1").r#type.as_ref().unwrap().name, copy);
+    passes_on_a_copy(copy, "canvas::");
+}
+
+#[test]
+fn the_canvas_tests_pass_on_a_copy_of_the_canvas() {
+    passes_on_a_copy_of_the_canvas("test.canvas");
+}
+
+#[test]
+fn the_canvas_tests_pass_on_a_copy_of_the_canvas_in_lua() {
+    passes_on_a_copy_of_the_canvas(LUA_CANVAS);
 }
 
 macro_rules! passes_on_a_copy_of_the_terminal {

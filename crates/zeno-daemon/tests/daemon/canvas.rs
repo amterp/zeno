@@ -8,6 +8,17 @@ use proto::{Outcome, pane_request as p, session_request};
 
 const FAULT: &str = "ZENO_DAEMON_CANVAS_FAULT";
 
+/// Whether the canvases of this run have a copy of the built-in type
+/// (`pane_types::passes_on_a_copy`), whose panes an older daemon cannot hold.
+fn on_a_copy() -> bool {
+    std::env::var_os(zeno_harness::TEST_TYPES).is_some()
+}
+
+/// The format of a state file with canvases whose built-in type needs `built_in`.
+fn state_format(built_in: u32) -> u32 {
+    if on_a_copy() { 11 } else { built_in }
+}
+
 fn markdown(title: &str, text: &str) -> proto::CanvasDocument {
     proto::CanvasDocument {
         kind: proto::CanvasKind::Markdown.into(),
@@ -437,7 +448,7 @@ fn a_mixed_tab_restores_the_latest_canvas_and_reopens_it_in_place() {
     stop(&mut daemon, &mut control);
     assert!(file(&daemon, "paper").is_file());
     let state = saved_state(&daemon);
-    assert_eq!(state["version"], 3);
+    assert_eq!(state["version"], state_format(3));
     let saved = &state["panes"][1];
     assert_eq!(saved["canvas"]["opened_by"], "p1");
     assert!(saved.get("grid").is_none());
@@ -462,7 +473,7 @@ fn a_mixed_tab_restores_the_latest_canvas_and_reopens_it_in_place() {
     close(&mut control, "paper");
     until_saved(&daemon, "closed_panes");
     let state = saved_state(&daemon);
-    assert_eq!(state["version"], 3, "a remembered canvas also sets the format floor");
+    assert_eq!(state["version"], state_format(3), "a remembered canvas also sets the format floor");
     assert_eq!(state["closed_panes"][0]["pane"]["canvas"]["opened_by"], "p1");
     assert!(file(&daemon, "paper").is_file());
     let back = reopened(&mut control, before_record.callsign.as_deref().unwrap(), "reopened");
@@ -589,7 +600,7 @@ fn a_conversation_moves_and_survives_handoff_restart_and_reopen() {
     assert_eq!(snapshot(&mut control).tabs, hidden.tabs);
 
     stop(&mut daemon, &mut control);
-    assert_eq!(saved_state(&daemon)["version"], 4);
+    assert_eq!(saved_state(&daemon)["version"], state_format(4));
     daemon.restart();
     let mut control = daemon.connect();
     let restored = until_restored(&mut control, 3);
@@ -671,7 +682,7 @@ fn closing_without_reopen_keeps_a_canvas_until_the_state_save_succeeds() {
     wait_in_log(&mut log, "daemon.state.not_written");
     assert!(snapshot(&mut control).closed.is_empty());
     assert!(file(&daemon, "paper").is_file());
-    assert_eq!(saved_state(&daemon)["version"], 3);
+    assert_eq!(saved_state(&daemon)["version"], state_format(3));
 
     std::fs::remove_dir(temporary).unwrap();
     let set = proto::SetScrollback { bytes: Some(1_000_000) };
@@ -887,7 +898,9 @@ fn handoff_to_an_older_protocol_refuses_live_and_remembered_canvases() {
         }
         let refused = daemon.replace(None);
         assert_eq!(refused.outcome(), Outcome::Refused, "{state}: {refused:?}");
-        assert!(refused.reason.contains("requires handoff protocol 1.17"), "{refused:?}");
+        let needed = if on_a_copy() { "1.32" } else { "1.17" };
+        let needed = format!("handoff protocol {needed}");
+        assert!(refused.reason.contains(&needed), "{refused:?}");
         assert!(refused.reason.contains("1.16"), "{refused:?}");
         assert_eq!(daemon.pid(), pid);
         assert!(file(&daemon, "paper").is_file());
@@ -982,7 +995,7 @@ fn a_stop_queued_at_handoff_keeps_a_canvas_the_predecessor_never_saved() {
     daemon.served_by(successor);
     daemon.wait_for_exit();
     let state = saved_state(&daemon);
-    assert_eq!(state["version"], 3);
+    assert_eq!(state["version"], state_format(3));
     assert_eq!(state["panes"][0]["pane"], "paper");
     assert!(file(&daemon, "paper").is_file());
     daemon.restart();
