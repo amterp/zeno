@@ -98,6 +98,11 @@
 //   it again could do twice what it did; a new id carries it out anew;
 // - an id used for a different request is refused OPERATION_REUSED.
 //
+// A `pane.new` that names no machine can open on a linked one, because of its type. The daemon
+// asked then remembers the id as well, with where it sent the request, and sends a repeat there,
+// whatever the type says by then. While that machine cannot be asked and the first answer was
+// lost, the repeat is answered UNKNOWN.
+//
 // A request refused before anything happened is forgotten, so the client can put the cause
 // right and ask again with the same id. A daemon holding 4096 operations refuses a new one as
 // UNAVAILABLE rather than forget one early. A daemon that is killed or crashes may forget the

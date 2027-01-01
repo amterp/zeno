@@ -239,7 +239,9 @@ the client chooses, a UUID will do, which the daemon making the pane remembers f
 client's name, across a reconnect, a handoff and an orderly restart, so a client that gives no
 name in its Hello is refused INVALID. A repeat is never
 carried out again: it is ALREADY_SO with the first pane, or UNKNOWN when the first may have run and
-lost its result. The header's "Operation ids" has the rest.
+lost its result. When a type opens its pane on another machine, the daemon you asked remembers that
+too, and sends a repeat to the same machine even if the type has changed since. The header's
+"Operation ids" has the rest.
 
 ### pane.send
 

@@ -2096,7 +2096,9 @@ time rather than a count because a program can plan its retries around a time, w
 depend on other programs' traffic. The records are saved in the state file, so they ride a handoff with the tabs, and
 they are read before a restarted daemon answers anything rather than with the tabs it brings back. A repeat of a done
 operation gets the first answer's result. One whose command started and whose result was then lost is answered unknown
-every time, never run again. A daemon holding 4096 records refuses new operations rather than forget one early. A daemon
+every time, never run again. A new pane whose type opens it on another machine is recorded by both daemons: the one that
+was asked keeps where it sent the request, since the type's code can change before the program asks again and would
+then name another machine. A daemon holding 4096 records refuses new operations rather than forget one early. A daemon
 that is killed may forget its last second, since the file is written about a second after a change. A post is kept more
 strictly: it is a verb, whose use the daemon asked writes to its journal before it posts (`docs/contracts.md`, section
 4.4), with no cap. The group's home writes the use's id into the post's own log entry, and into what a deleted group's
