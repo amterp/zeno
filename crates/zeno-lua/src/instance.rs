@@ -2187,17 +2187,15 @@ impl Instance {
         }
     }
 
-    /// Cancels what the plugin has running for a handoff, and writes its store. A handler waiting
-    /// on an intent would be resumed by the successor's runtime, which does not have it. The
-    /// intent itself is untouched and ends as any other.
+    /// Cancels what the plugin has running for a handoff. A handler waiting on an intent would be
+    /// resumed by the successor's runtime, which does not have it. The intent itself is untouched
+    /// and ends as any other.
+    ///
+    /// It writes no store, since the crew may hold its own lock meanwhile.
     pub(crate) fn quiesce(&mut self) {
         self.cancel_io("handoff");
         for run in self.unpark_intents() {
             self.finished(run, Ran::failed(75, HANDING_OVER));
-        }
-        // Not `save_own`, which would wait: a state with work it never came to counts as stuck.
-        if self.shared.kept().is_dirty() {
-            save_now(&self.shared);
         }
     }
 
