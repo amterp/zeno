@@ -944,6 +944,55 @@ fn a_key_that_waits_keeps_its_meaning_when_another_piece_gets_the_keys() {
 }
 
 #[test]
+fn a_key_that_waits_does_not_go_to_a_piece_that_gets_the_keys_later() {
+    let mut run = at_the_first_of_many();
+    run.presses("end");
+    run.presses("enter");
+    let ended = Arc::new(Mutex::new(None));
+    let over = Arc::clone(&ended);
+    let enter = RowsInput::Key(Chord::parse("enter").unwrap().pressed());
+    let inputs = vec![enter, RowsInput::Text("fig".into())];
+    for later in Queued::together(inputs, move |how| *over.lock().unwrap() = Some(how)) {
+        run.driver.tell(Told::Input(later)).unwrap();
+    }
+    let ask = run.hears().pop().unwrap();
+    run.says(json!({
+        "type": "update", "handled": ask["seq"], "focus": "add",
+        "fields": { "draft": "not done yet" }, "pieces": [list(json!({ "asks": true })), add()],
+    }));
+    run.says(page(&ask, 982));
+    let heard = run.hears();
+    let told: Vec<_> =
+        heard.iter().map(|told| &told["type"]).filter(|kind| *kind != "ask").collect();
+    assert_eq!(told, ["changed", "key"], "{heard:?}");
+    assert_eq!(*ended.lock().unwrap(), Some(Ended::NoText));
+}
+
+#[test]
+fn a_key_waits_for_a_move_in_a_list_that_loads_again() {
+    for (moves, from, lands_on) in [("end", 982, "n999"), ("down", 0, "n1")] {
+        let mut run = at_the_first_of_many();
+        run.driver.tell(Told::Focused).unwrap();
+        let again = run.hears().pop().unwrap();
+        run.says(json!({
+            "type": "page", "ask": again["seq"], "state": "loading", "total": 0, "matching": 0,
+            "from": 0, "items": [],
+        }));
+        run.presses(moves);
+        run.presses("enter");
+        let heard = run.hears();
+        assert!(heard.iter().all(|told| told["type"] == "ask"), "{moves}: {heard:?}");
+        run.says(page(heard.last().unwrap_or(&again), from));
+        let heard = run.hears();
+        assert_eq!(
+            (&heard[0]["fields"]["selected"], &heard[1]["name"]),
+            (&json!(lands_on), &json!("eat")),
+            "{moves}"
+        );
+    }
+}
+
+#[test]
 fn a_key_waits_while_the_page_says_that_it_loads() {
     let mut run = at_the_first_of_many();
     run.presses("end");
@@ -994,11 +1043,16 @@ fn a_move_cannot_give_a_field_a_value_of_another_type() {
 #[test]
 fn an_update_is_taken_whatever_comes_of_the_inputs_that_waited_for_it() {
     let mut run = at_the_first_of_many();
-    run.presses("end");
-    run.presses("enter");
+    for chord in ["end", "enter", "/"] {
+        run.presses(chord);
+    }
     run.driver.tell(Told::Input(RowsInput::Paste("x".repeat(1000)).into())).unwrap();
     let ask = run.hears().pop().unwrap();
-    run.says(json!({ "type": "update", "handled": ask["seq"], "pieces": [add()] }));
+    run.says(json!({
+        "type": "update", "handled": ask["seq"], "pieces": [list(json!({ "source": "t" }))],
+        "items": [{ "source": "t", "set": items(&["fig"]) }],
+    }));
+    assert!(run.driver.wrong_input().unwrap().contains("the pane's fields would be 1"));
     let heard = run.hears();
     assert_eq!(heard.iter().filter(|told| told["type"] == "key").count(), 1, "{heard:?}");
 }

@@ -383,6 +383,7 @@ mod tests {
             ("panes/nuts.toml", "command = ['./nuts']"),
             ("panes/on_path.toml", "command = ['helper']"),
             ("panes/broken.toml", "command = "),
+            ("panes/.old.toml", "command = ['./helper']"),
             ("bin/fruit", "x"),
             ("bin/basket.txt", "x"),
             ("nuts", "x"),

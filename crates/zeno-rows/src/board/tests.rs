@@ -213,6 +213,50 @@ fn a_filter_that_hides_the_selected_item_selects_its_neighbor() {
     assert!(!fields.contains_key("selected"));
 }
 
+#[test]
+fn a_list_that_loads_again_moves_from_where_it_was() {
+    let list = lines(100);
+    let loading = Shown {
+        asked: Asked::default(),
+        state: State::Loading,
+        page: Page::default(),
+        generation: 0,
+    };
+    let wheel = || RowsInput::Wheel { piece: "lines".into(), rows: 3 };
+    let moves = [
+        (vec![key("down")], 51),
+        (vec![key("up")], 49),
+        (vec![key("end")], 100),
+        (vec![key("end"), key("up")], 99),
+        (vec![wheel()], 52),
+    ];
+    for (inputs, lands_on) in moves {
+        let slow = Arc::new(Slow { shown: Mutex::new(list.shown()), list: Arc::clone(&list) });
+        let source: Arc<dyn ListSource> = Arc::clone(&slow) as _;
+        let mut fields = map(json!({ "selected": 50 }));
+        let pieces = vec![Piece::List(List { source, ..selecting("lines", &list) })];
+        let mut board = board(pieces, &mut fields);
+        slow.answer();
+        board.settle(&mut fields);
+        assert_eq!((&fields["selected"], board.is_moving()), (&json!(50), false));
+
+        *slow.shown.lock().unwrap() = Arc::new(loading.clone());
+        board.settle(&mut fields);
+        for input in inputs.clone() {
+            board.input(input, &Bindings::default(), &mut fields).unwrap();
+            board.settle(&mut fields);
+        }
+        assert_eq!((&fields["selected"], board.is_moving()), (&json!(50), true), "{inputs:?}");
+        slow.answer();
+        board.settle(&mut fields);
+        assert_eq!(
+            (&fields["selected"], board.is_moving()),
+            (&json!(lands_on), false),
+            "{inputs:?}"
+        );
+    }
+}
+
 /// A list by its items' `path` that has nothing yet, in a board where `b` is selected.
 fn loading() -> (Arc<MemoryList>, Board, JsonMap) {
     let of = ListOf { key: Some("path".into()), ..ListOf::default() };
