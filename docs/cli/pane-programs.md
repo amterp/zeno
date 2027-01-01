@@ -196,6 +196,9 @@ the few that it needs, and the program answers with a `page`:
 
 - **A slow program answers `loading` first and goes on reading.** Do the work on another thread. When a
   newer `ask` with `"screen": true` arrives, drop the older work, since nobody will see it.
+- **A slow answer is felt most on a jump.** Zeno asks for more rows than the screen has, so most small
+  moves need no wait. On one Mac, a program that took 50 ms for each answer showed the next row of
+  1,000,000 in 5 ms, the next page in 17 ms and the last row in 53 ms, each the median of 100 or more.
 - **An `ask` may have `find` beside `filter`**, and then an item has to hold both texts. ⌘F sends it for a
   list that is filtered:
 
