@@ -1274,7 +1274,7 @@ pub(crate) fn forward_link_port(
             .or_else(|_| machine_links::prepare_forward(machine, named, socket, target, 0))
     };
     let forward = machine_links::for_a_link(used_by, prepare)?;
-    let Some(PaneKey { daemon, pane }) = pane else { return Ok(forward.local_port) };
+    let Some(canvas @ PaneKey { daemon, pane }) = pane else { return Ok(forward.local_port) };
     let forward = kept_while_pane_open(daemon, pane, forward)?;
     if used_by == ForwardUse::Page {
         // `canvas_policy` can turn URL canvases off while the forward is made, and the release
@@ -1284,6 +1284,10 @@ pub(crate) fn forward_link_port(
                 remove_forward(made);
             }
         })?;
+        if !canvas_navigation::still_wants(canvas, machine) {
+            canvas_navigation::release_late_forward(canvas, machine);
+            return Err("the page went elsewhere while its port was being forwarded".into());
+        }
     }
     Ok(forward.local_port)
 }

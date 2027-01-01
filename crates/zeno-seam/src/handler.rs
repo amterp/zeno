@@ -1197,13 +1197,11 @@ fn open_pane_link(window: WindowId, open: proto::OpenPaneLink) -> Response {
     if let Err(refused) = session::require_links(&daemon, &pane) {
         return Response::failure(refused);
     }
-    let machine = match session::canvas_navigation::machine_of_page(&daemon, &pane) {
-        Ok(machine) => machine,
+    let machine = match session::canvas_navigation::ssh_machine_of_page(&daemon, &pane) {
+        Ok(Some(machine)) => machine,
+        Ok(None) => return not_forwarding,
         Err(refused) => return Response::failure(refused),
     };
-    if !session::is_remote(&machine) {
-        return not_forwarding;
-    }
     let window_name = session::window_name(window);
     let opened = move |url: String, error: String| {
         crate::ffi::emit(
@@ -5179,13 +5177,12 @@ fn canvas_forward(forward: proto::CanvasForward) -> Response {
     if let Err(refusal) = canvas::validate_url(forward.url.as_bytes()) {
         return Response::failure(refusal);
     }
-    let machine = match session::canvas_navigation::machine_of_page(&daemon, &pane) {
+    let machine = match session::canvas_navigation::ssh_machine_of_page(&daemon, &pane) {
         Ok(machine) => machine,
         Err(refusal) => return Response::failure(refusal),
     };
-    let link =
-        zeno_core::open_url::loopback_link(&forward.url).filter(|_| session::is_remote(&machine));
-    let Some(link) = link else {
+    let link = zeno_core::open_url::loopback_link(&forward.url);
+    let Some((machine, link)) = machine.zip(link) else {
         session::canvas_navigation::release_page_forwards(&daemon, &pane);
         return answer(false, forward.url);
     };

@@ -91,6 +91,7 @@ pub(crate) fn follow_changed(config: &Config) -> Vec<Daemon> {
     for daemon in &removed {
         let backend = poison::lock(&SESSION, "session").let_go_of(daemon);
         drop(backend);
+        super::canvas_navigation::detached(daemon);
         super::overlays::detached(daemon);
         crate::copies::detached(daemon);
         unconfirmed_panes::let_go(daemon);

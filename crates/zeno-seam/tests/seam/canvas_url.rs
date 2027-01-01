@@ -392,6 +392,21 @@ fn a_canvas_here_shows_the_loopback_of_the_machine_its_document_names() {
     until("the forward to close with the page", || !listening(port), ());
     assert_eq!(forwarded(), None, "the page is on this machine now");
 
+    // The page leaves while its forward is being made.
+    assert!(matches!(write(&canvas, on("devenv")), response::Payload::CanvasWritten(_)));
+    FORWARDED.lock().unwrap().clear();
+    until(
+        "the window to hear of the page's machine",
+        || starts_forwarding("laptop", &canvas, &url),
+        (),
+    );
+    assert!(matches!(write(&canvas, on("")), response::Payload::CanvasWritten(_)));
+    let late = next_forwarded();
+    if late.error.is_empty() {
+        let port = late.url.trim_end_matches('/').rsplit_once(':').unwrap().1.parse().unwrap();
+        until("the forward that came too late to close", || !listening(port), ());
+    }
+
     assert!(matches!(write(&canvas, on("devenv")), response::Payload::CanvasWritten(_)));
     let port = until_some("the window to hear of the page's machine", forwarded);
     let close = ClosePane { pane_id: canvas.clone(), ..ClosePane::default() };
