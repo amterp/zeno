@@ -237,6 +237,27 @@ impl Bindings {
         self.uses.get(use_id)
     }
 
+    /// The daemon that a call under this name has its next try or its answer from. `None` when the
+    /// call would begin a use.
+    pub fn acting(&self, caller: &Caller, operation: &str, now_ms: u64) -> Option<&str> {
+        let binding = self.named(caller, operation)?;
+        let goes_on = match &binding.standing {
+            Standing::Ended(ending) if !ending.is_last() => {
+                self.tries_end_at_ms(binding).is_none_or(|end| now_ms < end)
+            }
+            _ => true,
+        };
+        (goes_on && !expired(binding, now_ms)).then_some(binding.acting.as_str())
+    }
+
+    /// While an answer is owed, a later try's deadline stays within a day of the first owed
+    /// try's, so the daemon that acts never forgets a use it is still sent tries under. Past that
+    /// day the use is over.
+    fn tries_end_at_ms(&self, binding: &Binding) -> Option<u64> {
+        let first = binding.owed_since_deadline_at_ms.filter(|_| self.rules.retire_first)?;
+        Some(first.saturating_add(OWED_FOR_MS))
+    }
+
     pub fn iter(&self) -> impl Iterator<Item = &Binding> {
         self.uses.values()
     }
@@ -266,13 +287,7 @@ impl Bindings {
                 let ending = ending.clone().again();
                 return (Called::Answered { use_id, submission, ending }, change);
             }
-            // While an answer is owed, a later try's deadline stays within a day of the first
-            // owed try's, so the daemon that acts never forgets a use it is still sent tries
-            // under. Past that day the use is over, and this call begins another.
-            let latest = binding
-                .owed_since_deadline_at_ms
-                .filter(|_| self.rules.retire_first)
-                .map(|first| first.saturating_add(OWED_FOR_MS));
+            let latest = self.tries_end_at_ms(binding);
             if latest.is_none_or(|latest| now_ms < latest) {
                 let binding = self.uses.get_mut(&use_id).expect("the binding just read");
                 binding.try_number += 1;

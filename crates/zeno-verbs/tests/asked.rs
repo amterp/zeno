@@ -450,6 +450,25 @@ fn while_an_answer_is_owed_no_try_gets_a_deadline_more_than_a_day_past_the_first
 }
 
 #[test]
+fn a_use_names_the_daemon_that_acts_until_a_call_would_begin_another() {
+    let acting = |bindings: &Bindings, now_ms| {
+        bindings.acting(&plugin(), "threshold", now_ms).map(ToString::to_string)
+    };
+    let far = Some("far".to_string());
+    assert_eq!(acting(&Bindings::new(Rules::DESIGN), NOW_MS), None);
+    assert_eq!(acting(&sent(), NOW_MS + 1), far);
+
+    let done = ended(Ending::done());
+    let over = NOW_MS + 1 + KEPT_AFTER_ENDING_MS;
+    assert_eq!((acting(&done, over - 1), acting(&done, over)), (far.clone(), None));
+
+    let mut owed = sent();
+    owed.deadlines(DEADLINE_AT_MS);
+    let over = DEADLINE_AT_MS + OWED_FOR_MS;
+    assert_eq!((acting(&owed, over - 1), acting(&owed, over)), (far, None));
+}
+
+#[test]
 fn shifting_deadlines_for_restore_extends_live_tries_and_respects_the_owed_cap() {
     let mut bindings = Bindings::new(Rules::DESIGN);
     let mut short = a_call("u-live");

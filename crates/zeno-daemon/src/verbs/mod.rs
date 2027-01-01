@@ -1188,7 +1188,10 @@ impl Verbs {
         // What the caller asked for, so that a retry is known by it wherever the pane opens now.
         let work = intent.work();
         let intent = opens_on::placed(&shared, intent);
-        let acting = match carry::acting_daemon(&shared, &intent) {
+        let bound_to = self.state().as_ref().and_then(|state| {
+            state.bindings.acting(&caller, operation, now_ms()).map(ToString::to_string)
+        });
+        let acting = match bound_to.map_or_else(|| carry::acting_daemon(&shared, &intent), Ok) {
             Ok(acting) => acting,
             Err(why) => {
                 log::info(
