@@ -281,8 +281,9 @@ Give each request an `id`. The `answer` repeats it, with the parts that the same
 before you `read` the same file. Calls of methods are the exception: they are sent in the order you ask,
 but for one with `"latest": true`, which waits for no other.
 
-**What has not ended when the pane closes is canceled**, calls of other panes included. Wait for the
-answer to one that matters before you send `close`.
+**What has not ended when the pane closes is canceled**, calls of other panes included. A method that has
+begun is asked to end, and may finish all the same. Wait for the answer to one that matters before you send
+`close`.
 
 **These work on any machine Zeno is attached to**, when they are given a file that is there. A program
 that opens a file itself sees its own machine's disk. A `file` in a message is

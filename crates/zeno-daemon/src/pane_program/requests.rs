@@ -6,8 +6,9 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt::{self, Debug};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Weak};
+use std::time::Duration;
 
 use zeno_core::file_ref::FileRef;
 use zeno_core::names::{Mint, Minter};
@@ -37,6 +38,8 @@ const MOST_SPAWNS: usize = 32;
 const MOST_LISTS: usize = 16;
 /// No command or read begins while the program has this much of older answers to read.
 const MOST_ANSWERS_BYTES: usize = 16 * 1024 * 1024;
+/// How often a thread that waits for a call to end looks whether anybody still wants to know.
+const LOOKS_EVERY: Duration = Duration::from_secs(1);
 
 pub(super) struct Requests {
     shared: Weak<Shared>,
@@ -79,11 +82,15 @@ enum Doing {
     /// A call on a file, or a read of a list that is not for the screen.
     File {
         _ticket: zeno_rows::Ticket,
+        /// The list that it reads, which the program can close before it ends.
+        list: Option<u64>,
     },
     /// A read that [`Requests::look`] answers.
     ScreenRead,
     Verb {
         operation: String,
+        /// The thread that hears how it ends goes on while this is there.
+        _wanted: Arc<()>,
     },
     Question {
         prompt: u64,
@@ -366,7 +373,7 @@ impl Requests {
 
     fn file(&self, shared: &Shared, number: u64, call: FileCall) -> Doing {
         let ticket = shared.work.file_call(&self.run, call, self.ends(number, Reply::of_file));
-        Doing::File { _ticket: Box::new(ticket) }
+        Doing::File { _ticket: Box::new(ticket), list: None }
     }
 
     fn read_list(
@@ -379,6 +386,7 @@ impl Requests {
     ) -> Result<Doing, Reply> {
         let beside = |requests: &Requests, number, list: &List, asked| Doing::File {
             _ticket: list.source.page(asked, requests.ends(number, Reply::of_page)),
+            list: Some(id),
         };
         // The program may have closed it while this waited.
         let mut list = self
@@ -467,16 +475,23 @@ impl Requests {
         let unheard = || Ending::unknown(Reason::NoAnswer);
         let Some(hearing) = calling.hearing else { return Err(Reply::of_ending(unheard())) };
         let ended = self.ends(number, Reply::of_ending);
+        let wanted = Arc::new(());
+        let is_wanted = Arc::downgrade(&wanted);
         let hears = move || {
-            let ending = hearing.iter().find_map(|heard| match heard {
-                Heard::Ended(ending) => Some(ending),
-                _ => None,
-            });
-            ended(ending.unwrap_or_else(unheard));
+            let ending = loop {
+                match hearing.recv_timeout(LOOKS_EVERY) {
+                    Ok(Heard::Ended(ending)) => break ending,
+                    Ok(_) => {}
+                    // The other pane may not end a method that it was asked to.
+                    Err(RecvTimeoutError::Timeout) if is_wanted.strong_count() > 0 => {}
+                    Err(_) => break unheard(),
+                }
+            };
+            ended(ending);
         };
         let thread = std::thread::Builder::new().name("pane-program-verb".into()).spawn(hears);
         thread.map_err(|_| Reply::of_ending(unheard()))?;
-        Ok(Doing::Verb { operation })
+        Ok(Doing::Verb { operation, _wanted: wanted })
     }
 
     fn close_pane(&self) {
@@ -498,8 +513,13 @@ impl Requests {
     /// Ends a request that has its answer already, or closes the list that it opened.
     fn cancel(&mut self, driver: &mut Driver, id: u64) {
         let cancelled = || Reply::of_failure(IoFailure::new("cancelled"));
-        let read = self.lists.remove(&id).and_then(|list| list.screen?.waits);
-        if let Some(read) = read.and_then(|number| self.begun.remove(&number)) {
+        // The source of a closed list may end what it still reads as failed, or never.
+        let screen = self.lists.remove(&id).and_then(|list| list.screen?.waits);
+        let reads = self.begun.extract_if(.., |number, begun| {
+            let reads_it = matches!(begun.work, Doing::File { list: Some(list), .. } if list == id);
+            reads_it || Some(*number) == screen
+        });
+        for (_, read) in reads {
             driver.answer(read.id, cancelled());
         }
         // The program may open another list under this number.
@@ -521,7 +541,7 @@ impl Requests {
         for begun in gone {
             match &begun.work {
                 Doing::Question { prompt } => shared.lock().withdraw_question(*prompt),
-                Doing::Verb { operation } => {
+                Doing::Verb { operation, .. } => {
                     let verbs = shared.plugins.verbs();
                     verbs.cancel_for_program(self.plugin.name.as_str(), operation);
                 }
