@@ -189,8 +189,9 @@ fn a_command_that_finds_no_window_says_which_daemon_it_looked_for() {
 #[test]
 fn a_window_named_by_the_environment_of_another_daemon_is_refused() {
     let two = Two::new();
-    let commands: [&[&str]; 11] = [
+    let commands: [&[&str]; 12] = [
         &["pane", "new"],
+        &["pane", "new", "--type", "test.row", "text=a", "root=/srv/repo"],
         &["pane", "get", "otter"],
         &["window"],
         &["window", "new"],
@@ -215,6 +216,19 @@ fn a_window_named_by_the_environment_of_another_daemon_is_refused() {
 }
 
 /// The window is on another machine, which knows this daemon by the near end of its ssh forward.
+#[test]
+fn a_command_that_asks_no_zeno_runs_whichever_ones_are_named() {
+    let two = Two::new();
+    let plugin = two.own.root().join("plain");
+    std::fs::create_dir_all(&plugin).unwrap();
+    let manifest = "name = \"plain\"\nversion = \"1.0.0\"\napi = \"0.14\"\n";
+    std::fs::write(plugin.join("plugin.toml"), manifest).unwrap();
+    std::fs::write(plugin.join("init.lua"), "").unwrap();
+    let mut check = command(&two.own);
+    let check = check.env("ZENO_SOCKET", &two.window).args(["plugin", "check"]).arg(&plugin);
+    ok(&check.output().unwrap());
+}
+
 #[test]
 fn a_window_forwarded_to_the_daemons_machine_is_one_of_its_own() {
     let two = Two::new();
