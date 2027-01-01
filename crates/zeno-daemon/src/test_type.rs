@@ -313,15 +313,15 @@ fn take_keys(hears: &Receiver<Told>, view: &ViewHandle) {
                     view.failed("Broken on purpose.".to_string());
                 }
             }
-            Told::Key { chord } if chord == COUNT => {
+            Told::Key { chord, .. } if chord == COUNT => {
                 let pressed = add_one(&mut fields, "pressed");
                 let notice = Some(format!("pressed {pressed}, opened {opens}"));
                 view.update(Update { fields: Some(fields.clone()), notice, ..Update::default() });
             }
-            Told::Key { chord } if chord == FAIL => {
+            Told::Key { chord, .. } if chord == FAIL => {
                 view.failed("Failed on purpose.".to_string());
             }
-            Told::Key { chord } if chord == HANG => {
+            Told::Key { chord, .. } if chord == HANG => {
                 while view.update(Update::default()) {
                     std::thread::sleep(std::time::Duration::from_millis(20));
                 }

@@ -6,6 +6,7 @@
 use std::any::Any;
 use std::fmt::{self, Debug};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use zeno_core::diagnostics::poison;
 use zeno_core::file_ref::FileRef;
@@ -29,6 +30,58 @@ pub trait Sink: Send + Sync {
     /// Says in the pane that the code went wrong, until the code next gives rows, or in a pane that
     /// holds none until it is started again. The rows and the fields stay as they were.
     fn failed(&self, why: String) -> bool;
+
+    /// The code is done with a key, and how long each step of it took.
+    fn key_done(&self, _took: KeySteps) {}
+}
+
+/// When an input came. Two that differ only in this are the same.
+#[derive(Debug, Clone, Copy)]
+pub struct CameAt(Instant);
+
+impl CameAt {
+    pub fn now() -> CameAt {
+        CameAt(Instant::now())
+    }
+
+    pub fn at(self) -> Instant {
+        self.0
+    }
+}
+
+impl PartialEq for CameAt {
+    fn eq(&self, _: &CameAt) -> bool {
+        true
+    }
+}
+
+/// How long a key took, step by step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KeySteps {
+    /// Before the code came to it.
+    pub waiting: Duration,
+    /// In what the key runs, or in the program.
+    pub handler: Duration,
+    /// Making the rows.
+    pub draw: Duration,
+    /// Giving the pane what came of it.
+    pub sending: Duration,
+}
+
+impl KeySteps {
+    /// The steps between moments in this order.
+    pub fn between([came, started, handled, drawn, done]: [Instant; 5]) -> KeySteps {
+        KeySteps {
+            waiting: started.saturating_duration_since(came),
+            handler: handled.saturating_duration_since(started),
+            draw: drawn.saturating_duration_since(handled),
+            sending: done.saturating_duration_since(drawn),
+        }
+    }
+
+    pub fn total(&self) -> Duration {
+        self.waiting + self.handler + self.draw + self.sending
+    }
 }
 
 /// What the code of a type is told.
@@ -49,7 +102,7 @@ pub enum Told {
     Resized(Size),
     /// A key the type declares was pressed in the pane, or repeated. Spelled as declared, by a
     /// declaration that a reload may have replaced since.
-    Key { chord: String },
+    Key { chord: String, came: CameAt },
     /// Files were dropped on a pane that holds no rows. In one that does they are an input.
     Drop { files: Vec<FileRef> },
     /// What a person or a program did in a pane that holds rows, for its [`zeno_rows::Board`].
@@ -75,6 +128,7 @@ pub enum Told {
 #[derive(Debug, Clone)]
 pub struct Queued {
     input: RowsInput,
+    came: CameAt,
     /// Dropped before `sent`, so that the queue has room again when the sender hears.
     _place: Option<Place>,
     sent: Arc<Sent>,
@@ -124,7 +178,8 @@ impl Queued {
         over: impl Fn(Ended) + Send + Sync + 'static,
     ) -> Vec<Queued> {
         let sent = Arc::new(Sent { state: SentState::of(inputs.len()), over: Box::new(over) });
-        let queued = |input| Queued { input, _place: None, sent: Arc::clone(&sent) };
+        let came = CameAt::now();
+        let queued = |input| Queued { input, came, _place: None, sent: Arc::clone(&sent) };
         inputs.into_iter().map(queued).collect()
     }
 
@@ -155,6 +210,15 @@ impl Queued {
         !is_over && matches!(self.input, RowsInput::Key(_))
     }
 
+    pub fn came(&self) -> CameAt {
+        self.came
+    }
+
+    /// When it came, for a key or the text that an input method made of some.
+    pub fn typed_at(&self) -> Option<CameAt> {
+        matches!(self.input, RowsInput::Key(_) | RowsInput::Text(_)).then_some(self.came)
+    }
+
     pub fn is_drop(&self) -> bool {
         matches!(self.input, RowsInput::Drop(_))
     }
@@ -182,7 +246,7 @@ impl Queued {
 impl From<RowsInput> for Queued {
     fn from(input: RowsInput) -> Queued {
         let sent = Sent { state: SentState::of(1), over: Box::new(|_| ()) };
-        Queued { input, _place: None, sent: Arc::new(sent) }
+        Queued { input, came: CameAt::now(), _place: None, sent: Arc::new(sent) }
     }
 }
 

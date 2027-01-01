@@ -9,7 +9,7 @@ use zeno_core::input::Chord;
 use zeno_lua::Limits;
 use zeno_lua::host::{Intent, Json, JsonMap};
 use zeno_lua::loader::{Layer, PluginSource};
-use zeno_lua::pane_code::{Answer, Behavior, Sink, Told, Update};
+use zeno_lua::pane_code::{Answer, Behavior, CameAt, Sink, Told, Update};
 use zeno_lua::pane_run::PaneCode;
 use zeno_lua::store::MemoryStore;
 use zeno_lua::testing::FixturePane;
@@ -126,7 +126,7 @@ impl Typed {
     /// tells them now.
     pub(crate) fn key(&self, chord: &str) -> Option<String> {
         self.shown().notice = None;
-        self.code.tell(Told::Key { chord: chord.to_string() });
+        self.code.tell(Told::Key { chord: chord.to_string(), came: CameAt::now() });
         self.shown().notice.clone()
     }
 
@@ -263,7 +263,7 @@ fn of_several_sizes_in_a_row_only_the_newest_is_told() {
     let (args, fields) = (JsonMap::new(), JsonMap::new());
     let size = Some(Size { cols: 80, rows: 24 });
     code.tell(Told::Open { args, fields, focus: None, size, on_screen: true });
-    code.tell(Told::Key { chord: "cmd+j".to_string() });
+    code.tell(Told::Key { chord: "cmd+j".to_string(), came: CameAt::now() });
     assert_eq!(dragged.shown.0.lock().unwrap().fields, json!({ "sizes": "begins;100;" }));
 }
 
@@ -624,7 +624,7 @@ fn two_panes_of_a_type_share_nothing_but_the_plugin_s_store() {
     );
     let (other, shown) = start(&typed.bench, &typed.pane, json!({}), json!({}));
     typed.key("cmd+j");
-    other.tell(Told::Key { chord: "cmd+j".to_string() });
+    other.tell(Told::Key { chord: "cmd+j".to_string(), came: CameAt::now() });
     assert_eq!(typed.fields(), json!({ "said": "1 of 1" }));
     assert_eq!(shown.0.lock().unwrap().fields, json!({ "said": "1 of 2" }));
 }

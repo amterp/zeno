@@ -9,7 +9,7 @@ use zeno_core::input::Chord;
 use zeno_lua::command::Param;
 use zeno_lua::declaration::Event;
 use zeno_lua::host::FakeClock;
-use zeno_lua::pane_code::Ended;
+use zeno_lua::pane_code::{CameAt, Ended};
 use zeno_rows::{Asked, From, Page, RowsInput};
 
 use super::*;
@@ -551,7 +551,7 @@ fn a_shell_has_keys_and_fields_and_no_pieces() {
     let size = Some(Size { cols: 80, rows: 24 });
     let (mut run, _) = Run::of(Content::Shell, opening(json!({}), size));
     assert_eq!(run.hears()[0]["size"], json!({ "cols": 80, "rows": 24 }));
-    run.driver.tell(Told::Key { chord: "enter".into() }).unwrap();
+    run.driver.tell(Told::Key { chord: "enter".into(), came: CameAt::now() }).unwrap();
     let key = json!({ "type": "key", "seq": 2, "name": "eat", "chord": "enter" });
     assert_eq!(run.hears(), [key]);
     run.says(json!({ "type": "update", "handled": 2, "fields": { "count": 1 } }));
@@ -841,6 +841,21 @@ fn a_key_that_the_program_hears_waits_for_the_list_to_move() {
             (&key, &Json::Null),
         ]
     );
+}
+
+#[test]
+fn an_update_that_handles_many_keys_gives_the_one_that_came_first() {
+    let mut run = Run::opened();
+    run.says(showing(1, &["fig", "pear"]));
+    run.presses("enter");
+    let between = Instant::now();
+    run.presses("enter");
+    let last = run.hears().pop().unwrap()["seq"].clone();
+    assert!(run.driver.handled_key().is_none(), "the program has handled none");
+    run.says(json!({ "type": "update", "handled": last }));
+    let key = run.driver.handled_key().unwrap();
+    assert!(key.came < between && between < key.told && key.told <= key.handled, "{key:?}");
+    assert!(run.driver.handled_key().is_none(), "a key is given once");
 }
 
 #[test]

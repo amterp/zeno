@@ -14,6 +14,7 @@ use zeno_core::input::Key;
 use zeno_harness::{Input, write_script};
 
 use crate::core_actions::app;
+use crate::lua_types::{slow_key, step_ms};
 use crate::pane_calls::{call, called};
 use crate::pane_questions::{shown, withdrawn};
 use crate::pane_types::{Listening, TYPES, keys_of, restart_type, taken_over_with, until_says};
@@ -105,8 +106,12 @@ impl Counter {
 
     /// The same, after a push with these plugin settings.
     fn made_with(daemon: &Daemon, settings: &Value) -> Counter {
+        Counter::made_of(daemon, COUNTER, settings)
+    }
+
+    fn made_of(daemon: &Daemon, script: &str, settings: &Value) -> Counter {
         let directory = plugin_directory(daemon);
-        write_script(&directory.join("counter"), COUNTER);
+        write_script(&directory.join("counter"), script);
         let mut control = daemon.connect();
         pushed(&mut control, vec![plugin_in(&directory)], settings);
         make_counter(&mut control);
@@ -223,6 +228,20 @@ fn a_program_powers_a_pane_and_its_fields_outlast_it() {
     close(&mut counter.control, NAME);
     counter.until_told_to_close("closed");
     until_gone(second);
+}
+
+#[test]
+fn the_log_has_how_long_a_program_took_over_a_key() {
+    let daemon = daemon();
+    let slow =
+        COUNTER.replace("count=$((count + 1)); show", "sleep 0.1; count=$((count + 1)); show");
+    assert_ne!(slow, COUNTER);
+    let mut counter = Counter::made_of(&daemon, &slow, &Value::Null);
+    counter.press(Key::Enter, "");
+    counter.until("pressed 1");
+    let record =
+        slow_key(&daemon, "the program's slow key", |record| step_ms(record, "handler_ms") >= 100);
+    assert_eq!((&record["pane"], &record["type"]), (&json!(NAME), &json!("user.counter")));
 }
 
 #[test]

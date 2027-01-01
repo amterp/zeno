@@ -2412,9 +2412,16 @@ that goes up whenever the code stops:
 | `daemon.type.restarted` | info | |
 | `daemon.type.stopped` | info | `pane_closed` |
 | `daemon.type.failed` | warn | `plugin`, `source`, `why` |
+| `daemon.type.slow_key` | warn | `total_ms`, `waiting_ms`, `handler_ms`, `draw_ms`, `sending_ms` |
 
 `daemon.type.started` is the first start since the daemon began or the pane was made. Code that failed logs
 `daemon.type.stopped` only when it is started again or its pane closes.
+
+`daemon.type.slow_key` is for a key that took over 50 ms, and never says which key. `waiting_ms` is the time
+before the code came to it, `handler_ms` the time in the key's function, `draw_ms` the time in `draw`, and
+`sending_ms` the time to give the pane its rows. A program is not asked to draw, so its `handler_ms` ends with
+its first `update` whose `handled` covers the key, and `draw_ms` is the time Zeno took over that update.
+When one update handles several keys, only the first of them is logged.
 
 An exec that times out produces both a timeout record and an ending with the same `exec_id`.
 Exec records describe the job's timing and result without recording its arguments, environment,

@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use serde_json::{Value as Json, json};
 use zeno_core::file_ref::FileRef;
 use zeno_lua::host::OutputStream;
-use zeno_lua::pane_code::{Call, Queued};
+use zeno_lua::pane_code::{Call, CameAt, Queued};
 use zeno_rows::{JsonMap, Key, Size};
 
 use crate::reply::Reply;
@@ -20,17 +20,16 @@ pub(crate) enum ToProgram {
     Key {
         name: String,
         chord: String,
+        came: CameAt,
         queued: Option<Queued>,
     },
     Submit {
         input: String,
         text: String,
-        #[expect(dead_code, reason = "dropping it frees its place")]
         queued: Queued,
     },
     InputCanceled {
         input: String,
-        #[expect(dead_code, reason = "dropping it frees its place")]
         queued: Queued,
     },
     Drop {

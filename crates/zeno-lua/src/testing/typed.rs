@@ -15,7 +15,7 @@ use super::FixturePane;
 use super::harness::Harness;
 use crate::command::read_params;
 use crate::host::{Json, JsonMap};
-use crate::pane_code::{Behavior, Call, CallEnd, Ended, Queued, Sink, Told, Update};
+use crate::pane_code::{Behavior, Call, CallEnd, CameAt, Ended, Queued, Sink, Told, Update};
 use crate::pane_run::{PaneCode, TypeCode};
 use crate::pane_type::whole_name;
 use crate::runtime::{FirstCommand, PluginType};
@@ -341,7 +341,7 @@ impl Harness {
         let typed = self.typed_pane("t.key", reference)?;
         // The person has read it.
         typed.shown.held().notice = None;
-        typed.code.tell(Told::Key { chord });
+        typed.code.tell(Told::Key { chord, came: CameAt::now() });
         self.settle();
         Ok(())
     }

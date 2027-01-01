@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use serde_json::json;
 use zeno_lua::host::{ExecResult, PANE_EXEC_CONCURRENCY};
-use zeno_lua::pane_code::{Behavior, Told};
+use zeno_lua::pane_code::{Behavior, CameAt, Told};
 use zeno_verbs::{Ending, Reason};
 
 use crate::bench::Bench;
@@ -44,7 +44,7 @@ fn an_event_of_the_plugin_reaches_its_other_panes_and_its_init() {
     let two = bench.pane("two");
     let (first, first_shown) = start(&bench, &one, json!({}), json!({}));
     let (_second, second_shown) = start(&bench, &two, json!({}), json!({}));
-    first.tell(Told::Key { chord: "cmd+j".to_string() });
+    first.tell(Told::Key { chord: "cmd+j".to_string(), came: CameAt::now() });
     bench.runtime.tend();
     assert_eq!(bench.printed(), [format!("init heard {}", one.id)]);
     assert_eq!(log_of(&first_shown), "back;", "it does not hear itself");
@@ -124,7 +124,7 @@ fn a_pane_hears_how_its_own_calls_ended_under_the_names_it_gave_them() {
     let (first, first_shown) = start(&bench, &one, json!({}), json!({}));
     let (second, second_shown) = start(&bench, &two, json!({}), json!({}));
     for code in [&first, &second] {
-        code.tell(Told::Key { chord: "cmd+j".to_string() });
+        code.tell(Told::Key { chord: "cmd+j".to_string(), came: CameAt::now() });
     }
     assert_eq!(bench.host.recorded().submissions.len(), 2);
     bench.finish(2, Ending::refused(Reason::Cannot));

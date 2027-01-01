@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt::{self, Debug};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value as Json, json};
 use zeno_core::pane_type::Content;
@@ -94,6 +94,25 @@ pub struct Limits {
     pub lists_bytes: usize,
 }
 
+/// When a key came and when the program was told of it.
+#[derive(Debug, Clone, Copy)]
+struct ToldKey {
+    seq: u64,
+    came: Instant,
+    told: Instant,
+}
+
+/// A key that the program has handled, or that needed none of it.
+#[derive(Debug, Clone, Copy)]
+pub struct HandledKey {
+    pub came: Instant,
+    pub told: Instant,
+    pub handled: Instant,
+}
+
+/// The most keys that are remembered for a program that handles none.
+const MOST_TIMED: usize = 1_000;
+
 /// Zeno's end of the messages with one run of a program.
 #[derive(Debug)]
 pub struct Driver {
@@ -116,6 +135,9 @@ pub struct Driver {
     /// The calls that the program has heard of and not answered, by the number of the message.
     calls: BTreeMap<u64, (u64, Call)>,
     under_way: UnderWay,
+    /// The keys that the program was told of and has not handled, in order.
+    told_keys: VecDeque<ToldKey>,
+    handled_key: Option<HandledKey>,
     /// What an input means to the program, which hears of it once the lists are where their moves
     /// take them.
     due: Option<(Outcome, Came)>,
@@ -207,6 +229,8 @@ impl Driver {
             saved_focus: opening.focus,
             waiting,
             seq: 0,
+            told_keys: VecDeque::new(),
+            handled_key: None,
             field_told: BTreeMap::new(),
             focus_told: 0,
             calls: BTreeMap::new(),
@@ -239,9 +263,9 @@ impl Driver {
                 let at = self.clock.0.monotonic();
                 return self.input(Came { queued, at });
             }
-            Told::Key { chord } => {
+            Told::Key { chord, came } => {
                 if let Some(name) = self.program.keys.get(&chord).cloned() {
-                    self.waiting.push(ToProgram::Key { name, chord, queued: None });
+                    self.waiting.push(ToProgram::Key { name, chord, came, queued: None });
                 }
             }
             Told::Drop { files } => {
@@ -367,10 +391,16 @@ impl Driver {
     fn tell_of_input(&mut self, outcome: Outcome, queued: Queued) {
         match outcome {
             Outcome::Ignored => queued.ignored(),
-            Outcome::Done => {}
+            Outcome::Done => {
+                if let Some(came) = queued.typed_at() {
+                    let now = Instant::now();
+                    self.time_handled(HandledKey { came: came.at(), told: now, handled: now });
+                }
+            }
             Outcome::Run { chord } => {
+                let came = queued.came();
                 if let Some(name) = self.program.keys.get(&chord).cloned() {
-                    self.waiting.push(ToProgram::Key { name, chord, queued: Some(queued) });
+                    self.waiting.push(ToProgram::Key { name, chord, came, queued: Some(queued) });
                 }
             }
             Outcome::Submit { id, text } => {
@@ -485,6 +515,19 @@ impl Driver {
 
     /// Remembers what a message told the program.
     fn left(&mut self, message: &ToProgram, seq: u64) -> Json {
+        let came = match message {
+            ToProgram::Key { came, .. } => Some(*came),
+            ToProgram::Submit { queued, .. } | ToProgram::InputCanceled { queued, .. } => {
+                Some(queued.came())
+            }
+            _ => None,
+        };
+        if let Some(came) = came {
+            if self.told_keys.len() == MOST_TIMED {
+                self.told_keys.pop_front();
+            }
+            self.told_keys.push_back(ToldKey { seq, came: came.at(), told: Instant::now() });
+        }
         let mut call_seq = None;
         match message {
             ToProgram::Changed(Changed { fields, focus }) => {
@@ -704,6 +747,12 @@ impl Driver {
         let answers = self.answers(update.answers)?;
 
         // Nothing past here can fail.
+        let now = Instant::now();
+        while let Some(ToldKey { came, told, .. }) =
+            self.told_keys.pop_front_if(|key| key.seq <= handled)
+        {
+            self.time_handled(HandledKey { came, told, handled: now });
+        }
         self.news.events.extend(events);
         self.news.answers.extend(answers);
         self.news.title = update.title.or(self.news.title.take());
@@ -882,6 +931,18 @@ impl Driver {
         let focus = self.state.focus().map(str::to_string);
         self.tell_changed(&was, focus.as_deref());
         Some(update)
+    }
+
+    fn time_handled(&mut self, key: HandledKey) {
+        if self.handled_key.is_none_or(|first| key.came < first.came) {
+            self.handled_key = Some(key);
+        }
+    }
+
+    /// The first to come of the keys that were handled since this was last asked. One update can
+    /// say that it handled many, and the first waited longest.
+    pub fn handled_key(&mut self) -> Option<HandledKey> {
+        self.handled_key.take()
     }
 
     /// The names in the program's messages that Zeno has not known since this was last asked.

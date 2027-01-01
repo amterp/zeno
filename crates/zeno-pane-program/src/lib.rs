@@ -16,6 +16,6 @@ mod schema;
 mod under_way;
 mod waiting;
 
-pub use driver::{Driver, Limits, Machine, Opening, Program, Wake, Wants};
+pub use driver::{Driver, HandledKey, Limits, Machine, Opening, Program, Wake, Wants};
 pub use reply::Reply;
 pub use request::Work;

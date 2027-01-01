@@ -26,7 +26,7 @@ use zeno_daemon_proto as proto;
 use zeno_daemon_proto::input_event::{self, Input as Event};
 use zeno_lua::declaration::check_message;
 pub(crate) use zeno_lua::pane_code::{
-    Answer, Behavior, Call, CallEnd, Emitted, Ended, Sink, Told, Update,
+    Answer, Behavior, Call, CallEnd, CameAt, Emitted, Ended, KeySteps, Sink, Told, Update,
 };
 use zeno_lua::pane_run::TypeCode;
 use zeno_rows::{ListSource, Row, RowsInput, Size};
@@ -106,7 +106,18 @@ impl Sink for ViewHandle {
     fn failed(&self, why: String) -> bool {
         self.view.upgrade().is_some_and(|view| view.failed(self.run, why))
     }
+
+    fn key_done(&self, took: KeySteps) {
+        if took.total() > SLOW_KEY
+            && let Some(view) = self.view.upgrade()
+        {
+            view.key_was_slow(self.run, took);
+        }
+    }
 }
+
+/// How long a key may take from its press until the pane has what came of it.
+const SLOW_KEY: Duration = Duration::from_millis(50);
 
 #[derive(Debug)]
 pub(crate) struct View {
@@ -454,7 +465,7 @@ impl View {
         let Some(code) = held.code.clone() else { return Err(Dropped::NotRunning) };
         let (event, screen) = match (event, &self.screen) {
             (Event::TypeKey(key), _) => {
-                code.tell(Told::Key { chord: key.chord });
+                code.tell(Told::Key { chord: key.chord, came: CameAt::now() });
                 return Ok(());
             }
             (Event::Focus(focus), Some(_)) => {
@@ -884,6 +895,28 @@ impl View {
         held.title.clone_from(&title);
         self.reports.send(self.serial, Reported::TypeTitle(title));
         changed
+    }
+
+    /// Never says which key, since a person may have typed a secret.
+    fn key_was_slow(&self, run: u64, took: KeySteps) {
+        let ms = |step: Duration| u64::try_from(step.as_millis()).unwrap_or(u64::MAX);
+        log::warn(
+            "daemon.type.slow_key",
+            fields! {
+                "pane" => &self.pane,
+                "type" => &self.identity.name,
+                "run" => run,
+                "total_ms" => ms(took.total()),
+                "waiting_ms" => ms(took.waiting),
+                "handler_ms" => ms(took.handler),
+                "draw_ms" => ms(took.draw),
+                "sending_ms" => ms(took.sending),
+                "impact" => "the person waited for the pane to follow the key",
+                "check" => "the longest step. Waiting is for the code to finish what came before, \
+                             or for a list to load. A program's handler ends with the first \
+                             update that names the key as handled",
+            },
+        );
     }
 
     fn works_again(&self, run: u64) {
@@ -1467,7 +1500,7 @@ mod key_tests {
 
         fn keys(&self) -> Vec<String> {
             let keys = |told| match told {
-                Told::Key { chord } => Some(chord),
+                Told::Key { chord, .. } => Some(chord),
                 _ => None,
             };
             self.told().into_iter().filter_map(keys).collect()
@@ -1505,7 +1538,8 @@ mod key_tests {
         shell.start(false).unwrap();
         let told = shell.told();
         assert!(matches!(told[0], Told::Open { .. }), "{told:?}");
-        let keys = ["cmd+j", "cmd+k"].map(|chord| Told::Key { chord: chord.into() });
+        let keys =
+            ["cmd+j", "cmd+k"].map(|chord| Told::Key { chord: chord.into(), came: CameAt::now() });
         assert_eq!(told[1..], keys);
         shell.press("cmd+l").unwrap();
         assert_eq!(shell.keys(), ["cmd+l"], "a key that waited was told twice");

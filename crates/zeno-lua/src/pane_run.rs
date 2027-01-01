@@ -10,7 +10,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use mlua::{Function, Lua, MultiValue, Table, Value};
 use zeno_core::diagnostics::{LogLevel, poison};
@@ -25,7 +25,9 @@ use crate::declaration::Declaration;
 use crate::given::GivenTable;
 use crate::host::{Json, JsonMap};
 use crate::instance::{Fault, Handler, Instance, Task};
-use crate::pane_code::{Answer, Behavior, Call, CallEnd, Emitted, Queued, Sink, Told, Update};
+use crate::pane_code::{
+    Answer, Behavior, Call, CallEnd, CameAt, Emitted, KeySteps, Queued, Sink, Told, Update,
+};
 use crate::pane_jobs::{CANCELED, JobChange, Jobs, MOST_JOBS, Stretch, Waits};
 use crate::pane_source::{KeptLists, Lists};
 use crate::pane_type::{self, Functions};
@@ -657,6 +659,26 @@ pub(crate) struct PaneRun {
     kept_inputs: VecDeque<Queued>,
     /// When the first of them came, on the monotonic clock.
     waiting_since: Option<Duration>,
+    /// How far the key that the code is at has come.
+    key: Option<KeyAt>,
+}
+
+/// When the code came to each step of a key. A step it has not come to has none.
+#[derive(Debug)]
+struct KeyAt {
+    came: Instant,
+    started: Instant,
+    handled: Option<Instant>,
+    drawn: Option<Instant>,
+}
+
+impl KeyAt {
+    fn ended(self) -> KeySteps {
+        let done = Instant::now();
+        let drawn = self.drawn.unwrap_or(done);
+        let handled = self.handled.unwrap_or(drawn);
+        KeySteps::between([self.came, self.started, handled, drawn, done])
+    }
 }
 
 /// How long an input waits for a list before the next key ends the wait.
@@ -692,6 +714,7 @@ fn make(shared: &Arc<Shared>) -> Option<Instance> {
             jobs: Jobs::default(),
             kept_inputs: VecDeque::new(),
             waiting_since: None,
+            key: None,
         };
         Ok::<_, String>(Instance::of_pane(lua, Arc::clone(shared), run))
     };
@@ -809,7 +832,9 @@ impl Instance {
                 pane.sink.update(Update { answers, ..Update::default() });
             }
             Told::CancelCall { id } => self.cancel_call(id),
-            Told::Key { chord } if stopped.is_none() => self.pane_key(&chord),
+            Told::Key { chord, came } if stopped.is_none() => {
+                self.time_key(Some(came), |it| it.pane_key(&chord));
+            }
             Told::Drop { files } if stopped.is_none() => self.pane_drop(&files),
             Told::Input(queued) if stopped.is_none() => self.pane_input(queued),
             Told::Focused => {
@@ -954,7 +979,23 @@ impl Instance {
     fn take_in_turn(&mut self, queued: Queued) {
         match &mut self.pane {
             Some(run) if !run.kept_inputs.is_empty() => run.kept_inputs.push_back(queued),
-            _ => self.take_input(queued),
+            _ => self.time_key(queued.typed_at(), |it| it.take_input(queued)),
+        }
+    }
+
+    /// Does a key that `came` then, and tells the pane how long it took. Any other input only does
+    /// what it does.
+    fn time_key(&mut self, came: Option<CameAt>, act: impl FnOnce(&mut Instance)) {
+        let started = Instant::now();
+        if let Some(run) = &mut self.pane {
+            let key = |came: CameAt| KeyAt { came: came.at(), started, handled: None, drawn: None };
+            run.key = came.map(key);
+        }
+        act(self);
+        if let Some(run) = &mut self.pane
+            && let Some(key) = run.key.take()
+        {
+            run.shared.sink.key_done(key.ended());
         }
     }
 
@@ -995,6 +1036,8 @@ impl Instance {
             );
             if runs && board.is_moving() {
                 queued.waits();
+                // It is timed once it is done.
+                run.key = None;
                 run.kept_inputs.push_back(queued);
                 run.waiting_since.get_or_insert_with(|| self.env.clock.monotonic());
                 return;
@@ -1359,6 +1402,9 @@ impl Instance {
             return Ok(None);
         };
         let (view, pane) = (run.view.clone(), Arc::clone(&run.shared));
+        if let Some(key) = self.pane.as_mut().and_then(|run| run.key.as_mut()) {
+            key.handled.get_or_insert_with(Instant::now);
+        }
         let focus_seen = {
             let mut held = pane.held();
             held.only_reads = Some(DRAW);
@@ -1466,6 +1512,9 @@ impl Instance {
     /// Gives the pane what the handler made of it, and sends what the handler had to send.
     fn keep(&mut self, title: Option<String>, frame: Option<Frame>, answer: Option<Answer>) {
         let Some(run) = &mut self.pane else { return };
+        if let Some(key) = &mut run.key {
+            key.drawn = Some(Instant::now());
+        }
         let (update, notes, jobs, may_ask) = {
             let mut held = run.shared.held();
             held.asked_focus = false;
