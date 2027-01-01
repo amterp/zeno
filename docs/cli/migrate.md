@@ -131,10 +131,14 @@ must stop looking.
 ### A linked machine from before this release shares nothing until it is upgraded
 
 **What changed:** a machine whose daemon speaks a protocol older than 1.32 is shown as `too_old`.
-Its panes and groups are not listed and no command reaches it. Messages still pass.
+No command reaches it. Messages still pass. Its panes and groups are not listed, unless they were
+read before, from a newer daemon that an older one has since replaced. Those stay listed as they
+were last known.
 
 **Who is affected:** anybody with machines linked over SSH whose daemons were started by an older
-Zeno.
+Zeno, and clients that read those panes from the API or `zeno events --json`. Before such a client
+takes a listed pane or group as current, it has to check the state of its source, which is
+`SOURCE_STATE_TOO_OLD` here, or `too_old` in the JSON.
 
 **What to do:** attach a window of this release to the machine. It installs its own daemon there,
 which takes over the running panes. If two Macs attach to one machine, upgrade both.
