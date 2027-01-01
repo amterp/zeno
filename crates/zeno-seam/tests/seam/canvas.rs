@@ -4,9 +4,9 @@ use std::sync::Mutex;
 use prost::Message;
 use zeno::proto::{
     CanvasChanged, CanvasDocument, CanvasKeyTarget, CanvasKind, CanvasPage, CanvasRendered,
-    CanvasScriptError, CanvasScriptErrors, Event, KeyDown, KeyEvent, KeyUp, OpenCanvas, OpenWindow,
-    ReadCanvas, ReadWindow, ReloadConfig, ReportCanvasScriptErrors, Request, Response, SplitPane,
-    Startup, WriteCanvas, canvas_script_error, event, open_canvas, request, response,
+    CanvasScriptError, CanvasScriptErrors, Event, FocusPane, KeyDown, KeyEvent, KeyUp, OpenCanvas,
+    OpenWindow, ReadCanvas, ReadWindow, ReloadConfig, ReportCanvasScriptErrors, Request, Response,
+    SplitPane, Startup, WriteCanvas, canvas_script_error, event, open_canvas, request, response,
 };
 use zeno_daemon_proto::{self as daemon_proto, pane_request};
 use zeno_harness::Daemon;
@@ -301,6 +301,17 @@ return {
 "#;
 
 fn key_over(pane: &str, action: &str, key: &str, held: &[&str], in_address_field: bool) -> bool {
+    key_on("local", pane, action, key, held, in_address_field)
+}
+
+fn key_on(
+    daemon: &str,
+    pane: &str,
+    action: &str,
+    key: &str,
+    held: &[&str],
+    in_address_field: bool,
+) -> bool {
     let key = Some(KeyEvent {
         action: action.into(),
         key: key.into(),
@@ -308,7 +319,7 @@ fn key_over(pane: &str, action: &str, key: &str, held: &[&str], in_address_field
         ..KeyEvent::default()
     });
     let canvas_target =
-        Some(CanvasKeyTarget { daemon_id: "local".into(), pane_id: pane.into(), in_address_field });
+        Some(CanvasKeyTarget { daemon_id: daemon.into(), pane_id: pane.into(), in_address_field });
     let asked = if action == "release" {
         request::Payload::KeyUp(KeyUp { key, canvas_target })
     } else {
@@ -348,6 +359,43 @@ fn reading_a_page_that_is_not_written_yet_says_only_that() {
     };
     let expected = format!("nothing is written to canvas {blank} yet");
     until(&format!("the read to say {expected:?}"), || says() == expected, says);
+}
+
+#[test]
+fn a_type_on_a_page_gets_its_keys_after_its_machine_was_taken_out_and_put_back() {
+    let _turn = zeno::testing::fresh_session();
+    let machines = crate::ssh_latency::Machines::start("");
+    machines.add_type("counts", TAKES_KEYS);
+    let split = SplitPane {
+        pane_id: "p1devenv00".into(),
+        side: "right".into(),
+        r#type: "user.counts".into(),
+        take_focus: true,
+        ..SplitPane::default()
+    };
+    let pane = until_some("the pane to be made", || {
+        match answer(request::Payload::SplitPane(split.clone()), "") {
+            response::Payload::Made(made) => Some(made.pane_id),
+            _ => None,
+        }
+    });
+    let counted = || {
+        let panes = snapshot(&mut machines.far().connect()).panes;
+        panes.into_iter().find(|held| held.pane == pane).unwrap().type_title
+    };
+    let press = || !key_on("devenv", &pane, "press", "KeyR", &[], false);
+    until("the type to take its chord", press, ());
+    until("the first press to count", || counted() == "1 0", counted);
+
+    machines.forget_far();
+    machines.reload("");
+    let focus = FocusPane { pane_id: pane.clone(), ..FocusPane::default() };
+    until_some("the pane to take the keyboard again", || {
+        let _ = answer(request::Payload::FocusPane(focus.clone()), "");
+        (keyboard() == pane).then_some(())
+    });
+    until("the type to take its chord again", press, ());
+    until("the second press to count", || counted() == "2 0", counted);
 }
 
 /// The keymap comes first, then the address strip's chords, then the type's, then the page.
