@@ -8,7 +8,7 @@ use mlua::{
 use zeno_core::file_ref::FileRef;
 use zeno_rows::{Asked, From, Item, Kept, Key, ListOf, ListSource, MemoryList, Page};
 
-use crate::convert::lua_to_json;
+use crate::convert::{held_table, lua_to_json};
 use crate::host::{FileList, Json, JsonMap};
 use crate::pane_run::{self, PaneShared};
 use crate::pane_ui::{item_value, named};
@@ -168,6 +168,7 @@ fn items_of(given: &Value) -> Result<Vec<JsonMap>, String> {
     let Value::Table(list) = given else {
         return Err(format!("it takes a list of items, and was given {}", named(given)));
     };
+    let list = held_table(list);
     let item = |(at, item): (usize, Value)| match lua_to_json(&item) {
         Ok(Json::Object(item)) => Ok(item),
         // An empty table is an item with nothing in it.

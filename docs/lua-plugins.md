@@ -1060,7 +1060,7 @@ there, says that a script's `#!` interpreter may be the missing part.
 zeno.action("revision", { title = "Show Git revision" }, function()
   local ran = zeno.exec({ "git", "rev-parse", "HEAD" }, { cwd = "/path/to/checkout" })
   if ran.ok then return ran.stdout end
-  return { exit = 1, stderr = ran.error or ran.reason or ran.stderr }
+  return { exit = 1, stderr = ran.error }
 end)
 ```
 
@@ -1094,10 +1094,10 @@ A process result contains `ok`, `matched`, `exit_code`, `signal`, `stdout`, `std
 `stdout_truncated`, `stderr_truncated`, `timed_out` and `duration_ms`. `ok` means the exit
 code was zero. `matched` is true if the regex matched a stdout line, regardless of exit code.
 `exit_code` and `signal` are present when they apply. Output is returned as Lua
-byte strings. The daemon drains both streams even after reaching their retention limits. A failure
-to start the program has `reason` and may include `error`. Since Lua API 0.14, `error` is also set for a program
-that ran and failed: the last line it wrote to stderr, or how it ended. Only one that did not run to its end
-for a reason of Zeno's has a `reason`.
+byte strings. The daemon drains both streams even after reaching their retention limits. Since Lua API
+0.14, `error` says in words what went wrong with any program that failed: the last line it wrote to stderr,
+how it ended, or why it did not start. Only one that did not run to its end for a reason of Zeno's has a
+`reason`.
 
 Since Lua API 0.14, `cwd` may be a file, `{ daemon, path }`, such as a field of the type `file` holds or
 `zeno.fs.file(path)` makes. The program then runs on that file's machine, in that directory, with the environment
@@ -1159,7 +1159,7 @@ Lines are byte strings without their newline delimiters. A batch says `stdout`, 
 the reader queues up to 64 lines at a time. A line clipped by the line or batch limit sets
 `truncated` on the batch. The reader delivers a final unterminated line when its stream closes.
 
-An admission failure returns `nil, { reason, error? }`. `spawn_limit` means the plugin already
+An admission failure returns `nil, { reason, error }`. `spawn_limit` means the plugin already
 holds its allotment of `[plugins].max_spawns` children on this daemon, 32 by default. Streaming
 uses separate readers and leaves the exec worker pool available.
 
@@ -1185,7 +1185,7 @@ The callback receives `{ pid, already_gone, reason? }`. If the process has alrea
 callback runs after the registering handler with `already_gone = true` and `reason = "gone"`.
 The info table omits `start_time_ns` in that case. A different start time returns the current
 identity and delivers `reason = "pid_reused"` with `already_gone = true`. A registration failure
-returns `nil, { reason, error? }`. `handle:stop()` cancels the watch without signaling any process.
+returns `nil, { reason, error }`. `handle:stop()` cancels the watch without signaling any process.
 The daemon holds up to 256 active PID watches and returns `reason = "watch_limit"` at that limit.
 On Linux, a wall-clock step can change the timestamp returned after a daemon restart. Passing
 the old timestamp can report `pid_reused` for a process that is still running.
@@ -1210,7 +1210,7 @@ the directory above, or nil at the root. Neither reads the disk.
 
 Reads can follow symlinks to regular files. Writes accept regular files or a new path. An atomic
 write syncs the temporary file before the rename. After a crash, the directory can still name
-the previous file. A failed call returns `{ ok = false, reason, error? }`. Reads or writes over the
+the previous file. A failed call returns `{ ok = false, reason, error }`. Reads or writes over the
 byte limit return `reason = "too_large"`. Invalid arguments raise an error.
 
 Since Lua API 0.14, `zeno.fs.copy(files, directory)` copies a list of files and folders into a directory, and a pane's

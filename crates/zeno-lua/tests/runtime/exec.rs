@@ -109,7 +109,10 @@ fn watch_polling_wakes_the_owner_when_a_later_exec_cannot_start() {
     let tells = harness.intents();
     assert_eq!(tells.len(), 1);
     let body = tells[0].get("body").and_then(Value::as_str).unwrap();
-    assert!(body.contains("failed: could not start check (not_found)"), "{body:?}");
+    assert!(
+        body.contains("failed: could not start check (No such file or directory.)"),
+        "{body:?}"
+    );
     harness.advance(Duration::from_secs(10));
     assert_eq!(harness.exec_requests().len(), 2);
 }

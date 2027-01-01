@@ -6,7 +6,7 @@ use mlua::{Function, Lua, MultiValue, Table, Value};
 use serde::Deserialize;
 use zeno_core::file_ref::FileRef;
 
-use crate::convert::{json_to_lua, lua_to_json};
+use crate::convert::{held_table, json_to_lua, lua_to_json};
 use crate::crew::Lane;
 use crate::host::{
     DEFAULT_EXEC_CONCURRENCY, DEFAULT_EXEC_OUTPUT_BYTES, DEFAULT_EXEC_TIMEOUT, Exec, ExecId,
@@ -116,6 +116,7 @@ pub(crate) fn io_error(what: &str, message: impl std::fmt::Display) -> mlua::Err
 pub(crate) fn argv_of(what: &str, argv: Value) -> mlua::Result<Vec<String>> {
     let invalid = || io_error(what, "argv must be a non-empty list of strings");
     let Value::Table(argv) = argv else { return Err(invalid()) };
+    let argv = held_table(&argv);
     let len = argv.raw_len();
     if len == 0 {
         return Err(invalid());
@@ -253,7 +254,7 @@ fn exec_of(
 
 pub(crate) fn env_of(what: &str, env: &Table) -> mlua::Result<BTreeMap<String, String>> {
     let mut result = BTreeMap::new();
-    for entry in env.pairs::<Value, Value>() {
+    for entry in held_table(env).pairs::<Value, Value>() {
         let (key, value) = entry?;
         let (Value::String(key), Value::String(value)) = (key, value) else {
             return Err(io_error(what, "env must be a table of strings"));
@@ -276,7 +277,7 @@ pub(crate) fn failure_table(lua: &Lua, failure: &IoFailure) -> mlua::Result<Tabl
 fn set_failure(table: &Table, failure: &IoFailure) -> mlua::Result<()> {
     table.raw_set("ok", false)?;
     table.raw_set("reason", failure.reason)?;
-    table.raw_set("error", failure.error.as_deref())
+    table.raw_set("error", failure.clone().worded().error)
 }
 
 pub(crate) fn exec_table(lua: &Lua, result: &ExecResult) -> mlua::Result<Table> {
