@@ -2317,6 +2317,56 @@ fn reordered_tabs_keep_their_order_when_another_daemon_takes_over() {
     });
 }
 
+/// A daemon that died answers again before it has brought its tabs back. The window cannot list
+/// them in that moment, and the daemon goes on recording that the window holds them.
+#[test]
+fn an_open_window_keeps_its_tabs_at_a_daemon_still_bringing_them_back() {
+    let _turn = quiet_session();
+    let mut daemon = Daemon::start_built();
+    one_window(&daemon, &daemon.zeno_config());
+    assert_ok(&answer(&in_window("window-1", request::Payload::CreateTab(CreateTab::default()))));
+    until("the window to list the new tab", || listed("window-1").len() == 2, String::new);
+    let tabs = listed("window-1");
+    let mut control = daemon.connect();
+    until_workspace(&mut control, "the daemon to record both tabs", |workspace| {
+        tabs_of(workspace, "window-1") == tabs
+    });
+    let shown = showing(&quiet(&mut control), "window-1");
+    assert_eq!(shown, showing_in("window-1"));
+    let state = daemon.root().join("daemon.state.json");
+    let saved = || std::fs::read_to_string(&state).unwrap_or_default();
+    until(
+        "the daemon to write both tabs down",
+        || tabs.iter().all(|tab| saved().contains(tab.as_str())),
+        saved,
+    );
+
+    drop(control);
+    forget_events();
+    daemon.kill();
+    let hold = daemon.root().join("restore.hold");
+    std::fs::write(&hold, "").expect("the harness root is writable");
+    daemon.set_environment("ZENO_DAEMON_RESTORE_HOLD", hold.to_str());
+    let mut control = daemon.restart_restoring();
+    until("the window to reach the daemon again", reconnected, String::new);
+    until("the window to list no tab", || listed("window-1").is_empty(), String::new);
+    // A change here has the two accounts compared while the tabs are missing.
+    report_frame("window-1", rect(5.0, 6.0, 640.0, 480.0), None);
+    until_workspace(&mut control, "the daemon to record the new frame", |workspace| {
+        frame_of(workspace, "window-1") == Some(frame(5.0, 6.0, 640.0, 480.0))
+    });
+    let during = quiet(&mut control);
+    assert_eq!(tabs_of(&during, "window-1"), tabs, "the daemon's tabs during the restore");
+    assert_eq!(showing(&during, "window-1"), shown, "the daemon's shown tab during the restore");
+
+    std::fs::remove_file(&hold).expect("the hold can be let go");
+    until("the window to list its tabs again", || listed("window-1") == tabs, String::new);
+    let settled = quiet(&mut control);
+    assert_eq!(tabs_of(&settled, "window-1"), tabs, "the daemon's tabs after the restore");
+    assert_eq!(showing(&settled, "window-1"), shown, "the daemon's shown tab after the restore");
+    assert_eq!(showing_in("window-1"), shown, "the window's shown tab");
+}
+
 #[test]
 fn a_tab_dropped_from_another_window_lands_at_the_requested_position() {
     let _turn = quiet_session();
