@@ -229,8 +229,8 @@ pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Hand
         return Handoff::Refused(failed(shared, replacement, why.into()));
     }
     faults.pause("after-launch", &shared.socket.path);
-    if let Err(reply) = drain_restarts(shared, replacement) {
-        return Handoff::Refused(reply);
+    if let Err(refused) = checked_and_drained(shared, replacement) {
+        return refused;
     }
     // Refused as the request would have been had it come now: nothing failed, and whatever the
     // daemon is doing instead goes on.
@@ -328,6 +328,50 @@ pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Hand
             faults.pause("before-refusal", &shared.socket.path);
             Handoff::RolledBack(reply)
         }
+    }
+}
+
+/// What can be refused while the daemon still does everything, but for new agent restarts.
+fn checked_and_drained(shared: &Arc<Shared>, replacement: &Replacement) -> Result<(), Handoff> {
+    drain_restarts(shared, replacement).map_err(Handoff::Refused)?;
+    check_types_can_go(shared, replacement)
+        .map_err(|why| Handoff::RolledBack(failed(shared, replacement, why.into())))
+}
+
+/// Whether the program can hold the panes of plugins' types that are open or can be reopened, asked
+/// before a copy is ended or a machine left for it.
+///
+/// It is started for the question alone: one that has answered waits only so long for the session,
+/// and leaving a machine can wait on ssh. The handoff itself looks again at what it sends, so a
+/// program that does not answer here is left to fail there.
+fn check_types_can_go(shared: &Shared, replacement: &Replacement) -> Result<(), String> {
+    let state = shared.lock().persisted();
+    if !state.recorded_panes().any(persist::Pane::needs_types) {
+        return Ok(());
+    }
+    let Ok((mut link, mut program)) = start(replacement, &shared.socket.path) else {
+        return Ok(());
+    };
+    let accepted = offered(&mut link, 0);
+    let _ = program.kill();
+    let _ = program.wait();
+    accepted.map_or(Ok(()), |accepted| {
+        check_document_protocol(&state, accepted.protocol.unwrap_or_default())
+    })
+}
+
+/// Offers `panes` panes to the daemon at the other end of `link`, and returns what it accepts.
+fn offered(link: &mut UnixStream, panes: usize) -> Result<handoff::Accept, String> {
+    let offer = handoff::Offer {
+        protocol: Some(PROTOCOL),
+        daemon_version: env!("CARGO_PKG_VERSION").to_string(),
+        pid: std::process::id(),
+        panes: u32::try_from(panes).map_err(|error| error.to_string())?,
+    };
+    send(link, handoff::Message::Offer(offer))?;
+    match receive(link, "an accept")? {
+        handoff::Message::Accept(accept) => Ok(accept),
+        other => Err(unexpected("an accept", &other)),
     }
 }
 
@@ -522,17 +566,7 @@ fn handed(
     }
     let (mut link, child) = start(replacement, &shared.socket.path)?;
     *successor = Some(child);
-    let offer = handoff::Offer {
-        protocol: Some(PROTOCOL),
-        daemon_version: env!("CARGO_PKG_VERSION").to_string(),
-        pid: std::process::id(),
-        panes: u32::try_from(handing.pane_count()).map_err(|error| error.to_string())?,
-    };
-    send(&mut link, handoff::Message::Offer(offer))?;
-    let accepted = match receive(&mut link, "an accept")? {
-        handoff::Message::Accept(accept) => accept,
-        other => return Err(unexpected("an accept", &other).into()),
-    };
+    let accepted = offered(&mut link, handing.pane_count())?;
 
     let protocol = accepted.protocol.unwrap_or_default();
     if !compatible(&PROTOCOL, &protocol) {
