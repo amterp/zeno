@@ -201,9 +201,12 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
   var beginDrag: @MainActor (SurfaceView, [NSDraggingItem], NSEvent) -> Void = {
     $0.beginDraggingSession(with: $1, event: $2, source: $0)
   }
-  /// The link a drag that is under way started from.
-  private var draggedLink: String?
-  private var draggedRow: Int?
+  /// What a drag that is under way started from.
+  private enum DragOrigin {
+    case link(String)
+    case row(Int)
+  }
+  private var dragOrigin: DragOrigin?
   /// Called once when the files of a press are found.
   private var whenFilesAreFound: (@MainActor () -> Void)?
 
@@ -666,6 +669,8 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
   public override func mouseDown(with event: NSEvent) {
     takeKeyboard()
     onClick?()
+    // Its release may have gone elsewhere, as to a dialog that opened meanwhile.
+    rowPress = nil
     let point = flipped(event)
     if beginFilePress(event, at: point) { return }
     let stale =
@@ -1318,11 +1323,13 @@ extension SurfaceView {
     if !paneFiles(info).isEmpty {
       // Back where it started is a drag somebody thought better of.
       let cameFromHere = info.draggingSource as? NSView === self
-      let returned =
-        cameFromHere
-        && (holdsRows
-          ? cell?.row == draggedRow : fileLink(at: flipped(info.draggingLocation)) == draggedLink)
-      return onPaneFilesDropped != nil && !returned
+      let isAtItsOrigin =
+        switch dragOrigin {
+        case .row(let row): cell?.row == row
+        case .link(let link): fileLink(at: flipped(info.draggingLocation)) == link
+        case nil: false
+        }
+      return onPaneFilesDropped != nil && !(cameFromHere && isAtItsOrigin)
     }
     return onFilesDropped != nil && !Self.droppedPaths(info.draggingPasteboard).isEmpty
   }
@@ -1383,7 +1390,7 @@ extension SurfaceView: NSDraggingSource {
     guard event.modifierFlags.contains(.command), let findFiles, let link = fileLink(at: point)
     else { return false }
     filePress = FilePress(down: event, point: point)
-    draggedLink = link
+    dragOrigin = .link(link)
     // Asked now rather than once the drag starts, since a machine far away takes a while to say.
     findFiles(linksToDrag(with: link, at: point)) { [weak self] found in
       guard let self, filePress?.down === event else { return }
@@ -1436,7 +1443,6 @@ extension SurfaceView: NSDraggingSource {
   /// Asks for the file of the row under a plain press. With any key held, or on a second click, a
   /// drag selects text.
   private func beginRowPress(_ event: NSEvent, at point: NSPoint) {
-    rowPress = nil
     let keys: NSEvent.ModifierFlags = [.command, .control, .option, .shift]
     guard holdsRows, event.clickCount == 1, event.modifierFlags.isDisjoint(with: keys),
       let findRowFile, let cell = pointerCell(at: point), cell.y >= 0
@@ -1480,7 +1486,7 @@ extension SurfaceView: NSDraggingSource {
       selectFromRowPress()
     case .success(let files):
       rowPress = nil
-      draggedRow = press.row
+      dragOrigin = .row(press.row)
       // The drag takes the release, which the surface waits for.
       button(press.down, 0, pressed: false)
       drag(files, from: press.point, event)
@@ -1513,8 +1519,7 @@ extension SurfaceView: NSDraggingSource {
   public func draggingSession(
     _ session: NSDraggingSession, endedAt point: NSPoint, operation: NSDragOperation
   ) {
-    draggedLink = nil
-    draggedRow = nil
+    dragOrigin = nil
   }
 }
 
