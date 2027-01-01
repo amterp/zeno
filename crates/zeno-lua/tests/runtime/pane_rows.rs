@@ -660,7 +660,7 @@ fn a_key_after_a_move_acts_on_the_row_the_move_ends_on() {
     assert_eq!(said(), "f002 f200 x f150 ");
 }
 
-fn write_empty(host: &RecordingHost, path: &str) {
+pub(crate) fn write_empty(host: &RecordingHost, path: &str) {
     host.write_file(path, b"", WriteFile { create_parents: true, ..WriteFile::default() }).unwrap();
 }
 
