@@ -12,7 +12,7 @@ use zeno_harness::requests::machine_link;
 use crate::api_linked::{LogsOnFailure, identity, until_machine};
 use crate::carried_intents::signal;
 use crate::machine_links::{Ssh, set};
-use crate::pane_calls::{call, known};
+use crate::pane_calls::{call, called, known};
 use crate::pane_types::{Listening, keys_of, until_says};
 use crate::persistence::record;
 use crate::plugin_isolation::HeldFile;
@@ -622,6 +622,43 @@ fn the_run_of_a_type_is_the_first_command_of_its_shell() {
     let snapshot = snapshot(&mut control);
     assert_eq!(record(&snapshot, "p2").command.as_deref(), Some("echo came-to-$((5 * 5))"));
     assert!(!snapshot.panes.iter().any(|pane| pane.pane == "p4"));
+}
+
+#[test]
+fn a_length_of_time_is_checked_when_a_pane_is_made_and_when_it_is_called() {
+    let text = "return { content = 'shell', args = { wait = 'duration' },
+        methods = { hold = { args = { wait = 'duration' }, run = function(view, args)
+          return args.wait
+        end } } }";
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    pushed(&mut control, with_types(&[("waits", text)]), &Value::Null);
+    let mut made = |wait: &Value| {
+        let args_json = serde_json::json!({ "wait": wait }).to_string();
+        let create = Create { args_json, ..of_type("p1", "user.waits") };
+        control.ask(create_request(create)).answer
+    };
+    let wrong = [serde_json::json!(0.5), serde_json::json!(-1)];
+    let says = "`wait` takes a length of time in milliseconds";
+    until("the type to be there", || !made(&wrong[0]).reason.contains("no pane type"), ());
+    for wait in &wrong {
+        let refused = made(wait);
+        assert_eq!(refused.outcome(), Outcome::Refused, "{wait}");
+        assert!(refused.reason.contains(says), "{}", refused.reason);
+    }
+    assert_eq!(made(&serde_json::json!("1s")).outcome(), Outcome::Done);
+
+    let mut client = daemon.api();
+    let mut held = |operation: &str, wait: &Value| {
+        called(&mut client, call("p1", "hold", &serde_json::json!({ "wait": wait }), operation, 0))
+    };
+    for (at, wait) in wrong.iter().enumerate() {
+        let (outcome, reason, why) = held(&format!("wrong-{at}"), wait);
+        assert_eq!((outcome, reason), (api::Outcome::Refused, "invalid".into()), "{why}");
+        assert!(why.contains(says), "{why}");
+    }
+    let (outcome, result, _) = held("right", &serde_json::json!("1s"));
+    assert_eq!((outcome, result), (api::Outcome::Done, 1000.into()));
 }
 
 #[test]

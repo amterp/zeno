@@ -1451,6 +1451,26 @@ mod tests {
     }
 
     #[test]
+    fn a_number_from_code_is_checked_as_a_field_is() {
+        let params = json!({ "wait": { "type": "duration" }, "at": { "type": "time" } });
+        let spec = json!({ "title": "Wait", "args": params });
+        let action = ActionSpec::parse(&plugin(), "wait", &spec).unwrap();
+        let clock = FakeClock::new();
+        for name in ["wait", "at"] {
+            let read = |given: Json| {
+                let given = JsonMap::from_iter([(name.to_string(), given)]);
+                action.read_args(&given, &clock).map(|args| args[name].clone())
+            };
+            for wrong in [json!(-0.5), json!(0.5), json!(-1)] {
+                let said = read(wrong.clone()).expect_err(&format!("`{name}` is not {wrong}"));
+                assert!(said.contains("in milliseconds") && said.contains(&wrong.to_string()));
+            }
+            assert_eq!(read(json!(1500)), Ok(json!(1500)));
+            assert_eq!(read(json!(1500.0)), Ok(json!(1500)), "3 / 2 * 1000 in Lua");
+        }
+    }
+
+    #[test]
     fn action_menu_defaults_only_apply_to_omitted_fields() {
         let parse = |spec| ActionSpec::parse(&plugin(), "pick", &spec).unwrap();
         let default = parse(json!({}));
