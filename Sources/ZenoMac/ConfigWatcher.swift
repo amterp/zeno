@@ -76,7 +76,9 @@ public final class ConfigWatcher {
     let plugins = directory.appendingPathComponent("plugins")
     paths.formUnion([path, directory.path, plugins.path])
     paths.formUnion(Self.files(in: directory, endingIn: [".lua"]))
-    paths.formUnion(Self.paneTypes(of: directory))
+    paths.formUnion(Self.pluginCode(in: directory.appendingPathComponent("panes")))
+    let tests = directory.appendingPathComponent("tests")
+    paths.formUnion(Self.files(in: tests, endingIn: [".lua"]).union([tests.path]))
 
     var themeDirs = [directory.appendingPathComponent("themes")]
     // Publishing an installed package replaces its link and leaves the config file alone.
@@ -97,11 +99,7 @@ public final class ConfigWatcher {
     }
     let names = (try? FileManager.default.contentsOfDirectory(atPath: plugins.path)) ?? []
     for name in names where !name.hasPrefix(".") {
-      let plugin = plugins.appendingPathComponent(name)
-      paths.insert(plugin.path)
-      paths.insert(plugin.appendingPathComponent("init.lua").path)
-      paths.insert(plugin.appendingPathComponent("plugin.toml").path)
-      paths.formUnion(Self.paneTypes(of: plugin))
+      paths.formUnion(Self.pluginCode(in: plugins.appendingPathComponent(name)))
     }
 
     var previous = sources
@@ -116,15 +114,33 @@ public final class ConfigWatcher {
     for source in previous.values { source.cancel() }
   }
 
-  /// The `panes/` of a plugin with the types in it, and its folders with the modules in them.
-  private static func paneTypes(of plugin: URL) -> Set<String> {
-    let panes = plugin.appendingPathComponent("panes")
-    var paths = files(in: panes, endingIn: [".lua", ".toml"]).union([panes.path])
-    let folders = FileManager.default.enumerator(
-      at: panes, includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles)
-    while let found = folders?.nextObject() as? URL {
-      let isFolder = (try? found.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
-      if isFolder || found.pathExtension == "lua" { paths.insert(found.path) }
+  /// A plugin may have 256 files, so a folder with more than this to watch holds something else,
+  /// such as the packages of a program, and watching it all could use up the app's descriptors.
+  private static let mostPathsInOnePlugin = 512
+
+  /// `root` and the folders below it, links to folders included, with the Lua and TOML files in
+  /// them. Those nearest to `root` come first when there are too many.
+  private static func pluginCode(in root: URL) -> Set<String> {
+    let files = FileManager.default
+    var paths: Set<String> = []
+    var folders = [root]
+    // A link can lead back to a folder that holds it.
+    var seen: Set<String> = []
+    while !folders.isEmpty, paths.count < mostPathsInOnePlugin {
+      let folder = folders.removeFirst()
+      guard seen.insert(folder.resolvingSymlinksInPath().path).inserted else { continue }
+      paths.insert(folder.path)
+      let names = (try? files.contentsOfDirectory(atPath: folder.path)) ?? []
+      for name in names where !name.hasPrefix(".") {
+        let found = folder.appendingPathComponent(name)
+        var isFolder: ObjCBool = false
+        guard files.fileExists(atPath: found.path, isDirectory: &isFolder) else { continue }
+        if isFolder.boolValue {
+          folders.append(found)
+        } else if ["lua", "toml"].contains(found.pathExtension) {
+          paths.insert(found.path)
+        }
+      }
     }
     return paths
   }
