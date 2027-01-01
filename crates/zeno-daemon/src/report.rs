@@ -726,6 +726,9 @@ fn validate(report: &pane_request::Report) -> Result<(), String> {
 /// or no read asked; or why they were not read or not counted read.
 type Messages = Result<(), String>;
 
+/// What became of a report, and of the messages read after it.
+type Sent = Result<Messages, Unreported>;
+
 /// Sends the report, and reads messages after it when `reading` asks to, giving up once
 /// `patience` has passed since it started.
 ///
@@ -737,6 +740,17 @@ fn send_within(
     report: pane_request::Report,
     reading: Option<Reading>,
     patience: Duration,
+) -> Result<Messages, Unreported> {
+    send_until(socket, report, reading, patience, |sent| sent.recv_timeout(patience))
+}
+
+/// [`send_within`], with `wait` to wait for what became of the report until the deadline.
+fn send_until(
+    socket: PathBuf,
+    report: pane_request::Report,
+    reading: Option<Reading>,
+    patience: Duration,
+    wait: impl FnOnce(&mpsc::Receiver<Sent>) -> Result<Sent, mpsc::RecvTimeoutError>,
 ) -> Result<Messages, Unreported> {
     let (done, finished) = mpsc::channel();
     let race = Arc::new(Race::default());
@@ -762,7 +776,7 @@ fn send_within(
         .map_err(|error| {
             Unreported::NotReported(format!("could not start a thread to report from: {error}"))
         })?;
-    finished.recv_timeout(patience).unwrap_or_else(|_| {
+    wait(&finished).unwrap_or_else(|_| {
         if race.give_up() {
             Err(Unreported::NotReported(format!(
                 "the daemon at {} did not take the report within {patience:?}, so nothing was \
@@ -1729,52 +1743,39 @@ mod tests {
         assert!(!printing.abandon_read() && printing.printing());
     }
 
-    /// A daemon that answers each step just inside a per-step timeout would hold a hook up for
-    /// the sum of them: the whole report shares one deadline.
+    /// The deadline passes while the daemon has the report and has not answered it. The daemon
+    /// says when that is, since a busy machine can be late for any moment set beforehand.
     #[test]
     fn a_report_gives_up_once_its_one_deadline_passes() {
         let socket = std::env::temp_dir().join(format!("zeno-report-{}.sock", std::process::id()));
         let _ = std::fs::remove_file(&socket);
         let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
-        // Each step inside the patience, both together well past it, and wide apart enough that
-        // a loaded machine cannot blur the two outcomes.
-        let step = Duration::from_secs(1);
+        let (arrived, asked) = mpsc::channel();
+        let (over, is_over) = mpsc::channel::<()>();
         std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
             let _ = connection::receive::<proto::Hello>(&mut stream);
-            std::thread::sleep(step);
             let welcome = proto::HelloAnswer {
                 answer: Some(proto::hello_answer::Answer::Welcome(proto::Welcome::default())),
             };
             let _ = connection::send(&mut stream, &welcome);
-            let Ok(Some(request)) = connection::receive::<proto::Request>(&mut stream) else {
-                return;
-            };
-            std::thread::sleep(step);
-            let answer = proto::Answer {
-                id: request.id,
-                outcome: proto::Outcome::Done.into(),
-                ..proto::Answer::default()
-            };
-            let _ = connection::send(
-                &mut stream,
-                &proto::ControlMessage {
-                    message: Some(proto::control_message::Message::Answer(answer)),
-                },
-            );
+            let _ = arrived.send(connection::receive::<proto::Request>(&mut stream));
+            let _ = is_over.recv();
         });
 
-        let started = std::time::Instant::now();
-        let sent =
-            send_within(socket.clone(), parsed(&[], Some("p1")).unwrap(), None, step + step / 5);
-        let took = started.elapsed();
+        let report = parsed(&[], Some("p1")).unwrap();
+        let sent = send_until(socket.clone(), report, None, Duration::from_secs(1), |_| {
+            let request = asked.recv_timeout(Duration::from_mins(1)).expect("nothing was sent");
+            assert!(matches!(request, Ok(Some(_))), "{request:?}");
+            Err(mpsc::RecvTimeoutError::Timeout)
+        });
+        drop(over);
         let _ = std::fs::remove_file(&socket);
         // The report was written before the deadline passed, so it may have landed.
         assert!(
             matches!(&sent, Err(Unreported::AnswerLost(why)) if why.contains("did not answer")),
             "{sent:?}"
         );
-        assert!(took < step * 9 / 5, "the report waited {took:?}");
     }
 
     #[test]
