@@ -43,8 +43,9 @@ that runs tests `true`, `false` or `sleep 20` to run.
 - Change what a saved field is, or take it away, and reopen a pane that had it.
 - Take the plugin away, or turn it off, while its panes are open. Put it back.
 - Write a list of 50,000 things, a row wider than any window, and a pane with nothing in it.
-- Reopen panes of your type after closing them, and after you end the box's daemon from a shell pane
-  inside it, with `kill` and its pid. `$BOX/zeno daemons` says which that is.
+- Reopen panes of your type after closing them, and after you end the box's daemon. Do that in a shell
+  pane of the box, with the `kill` line that `zeno daemons` prints there and the socket it names. A
+  search for the daemon by its name finds that of the person whose Mac this is.
 
 ## Leave
 

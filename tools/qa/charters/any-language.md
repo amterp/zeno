@@ -43,8 +43,9 @@ box.
 - Change the `.toml` and then the program while the pane is open. Give a type both a `.lua` and a
   `.toml`.
 - Name a program that is not there, one that may not be run, and one that is a folder.
-- Keep something in a field, end the box's daemon from a shell pane inside it, with `kill` and the pid
-  that `$BOX/zeno daemons` gives, and see what the next run is given.
+- Keep something in a field, end the box's daemon, and see what the next run is given. End it in a
+  shell pane of the box, with the `kill` line that `zeno daemons` prints there and the socket it names.
+  A search for the daemon by its name finds that of the person whose Mac this is.
 
 ## Leave
 
