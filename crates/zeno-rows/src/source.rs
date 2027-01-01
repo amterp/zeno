@@ -22,6 +22,9 @@ pub trait ListSource: Debug + Send + Sync {
     /// answered yet, and asking for the same again changes nothing.
     fn ask(&self, asked: Asked);
 
+    /// What the screen needs, as it was said last. None before that.
+    fn asked(&self) -> Option<Asked>;
+
     /// The newest answer.
     fn shown(&self) -> Arc<Shown>;
 

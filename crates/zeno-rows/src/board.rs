@@ -39,8 +39,9 @@ struct Place {
     source: Option<Arc<dyn ListSource>>,
     /// What it asked its source for last.
     asked: Option<Asked>,
-    /// The position of the item that the list's field names.
+    /// The position of the item that the list's field names, among those that `filter` leaves.
     at: Option<usize>,
+    filter: String,
     /// How many items matched when the source last had them.
     matching: usize,
     /// The position of the first item on screen.
@@ -759,7 +760,7 @@ impl Place {
     fn go(&mut self, list: &List, step: Move, height: usize, fields: &mut JsonMap) {
         self.wheel = None;
         let shown = list.source.shown();
-        if shown.state == State::Loading || list.filters_anew(&shown, fields) {
+        if shown.state == State::Loading || self.filters_anew(list, &shown, fields) {
             if self.kept.len() < MOST_KEPT {
                 self.kept.push(step);
             }
@@ -809,7 +810,7 @@ impl Place {
             return self.go(list, Move::By(rows), height, fields);
         }
         let shown = list.source.shown();
-        if list.filters_anew(&shown, fields) {
+        if self.filters_anew(list, &shown, fields) {
             return;
         }
         let matching = self.matching(list);
@@ -840,6 +841,12 @@ impl Place {
         if at != was {
             self.moving = Some(Target::Index(at));
         }
+    }
+
+    /// Whether the place is still that of another filter than the list has now.
+    fn filters_anew(&self, list: &List, shown: &Shown, fields: &JsonMap) -> bool {
+        let filter = list.filter_text(fields);
+        self.filter != filter || shown.asked.filter != filter
     }
 
     /// How many of a list's rows are left for its items by what is below them.
@@ -953,6 +960,9 @@ impl Place {
         if list.follow.as_ref().and_then(|name| fields.get(name)) == Some(&Json::Bool(true)) {
             (self.moving, self.wheel) = (Some(Target::End), None);
         }
+        if !list.wrap || list.selected.is_none() {
+            self.wheel = None;
+        }
         let count = height.saturating_mul(3).clamp(1, Asked::MOST);
         let to_end = self.moving == Some(Target::End);
         // Asked again when the item turns out to be outside what the first ask gave.
@@ -1010,6 +1020,7 @@ impl Place {
             self.moving = None;
             self.to_end = to_end;
             self.at = item.map(|_| index);
+            self.filter = asked.filter;
             self.top = self.top_set(list, page, fields).unwrap_or(self.top);
             self.scroll(list, index, height, page.matching);
             if let Some(field) = field {
@@ -1144,12 +1155,6 @@ impl List {
 
     fn filter_text<'a>(&self, fields: &'a JsonMap) -> &'a str {
         self.filter.as_ref().map_or("", |field| text_in(fields, field))
-    }
-
-    /// Whether the items of `shown` are those of another filter, so that the list has still to hear
-    /// where it stands.
-    fn filters_anew(&self, shown: &Shown, fields: &JsonMap) -> bool {
-        shown.asked.filter != self.filter_text(fields)
     }
 
     /// The list is no longer held at its end.

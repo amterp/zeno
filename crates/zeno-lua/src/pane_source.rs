@@ -266,7 +266,7 @@ pub(crate) struct Lists {
 /// What the lists that a type gives their items held at some moment.
 pub(crate) struct KeptLists {
     given: Vec<(Arc<MemoryList>, Kept)>,
-    /// What those of files had answered, since a handler may have asked for something else.
+    /// What those of files were asked, since a handler may have asked for something else.
     opened: Vec<(Arc<dyn ListSource>, Asked)>,
 }
 
@@ -281,7 +281,7 @@ impl Lists {
         let lists = self.given.iter().filter_map(Weak::upgrade);
         let given = lists.map(|list| (Arc::clone(&list), list.kept())).collect();
         let opened = self.opened.iter().filter_map(Weak::upgrade);
-        let opened = opened.map(|list| (Arc::clone(&list), list.shown().asked.clone())).collect();
+        let opened = opened.filter_map(|list| Some((Arc::clone(&list), list.asked()?))).collect();
         KeptLists { given, opened }
     }
 }

@@ -1014,6 +1014,7 @@ fn what_is_given_many_times_over_counts_each_time() {
              i = function(view) view.fields.shows = 'inputs' end,
              p = function(view) view.fields.shows = 'parts' end,
              f = function(view) view.fields.shows = 'files' end,
+             o = function(view) end,
              m = function(view)
                local made = {}
                for at = 1, 1000 do made[at] = ui.line({ { long } }) end
@@ -1052,6 +1053,8 @@ fn what_is_given_many_times_over_counts_each_time() {
     ] {
         let said = typed.press(key).unwrap_or_else(|| panic!("`{key}` is too much"));
         assert!(said.contains(says), "{key}: {said}");
+        // A type stops once `draw` has failed five times in a row.
+        assert_eq!(typed.press("o"), None);
     }
 }
 

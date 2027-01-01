@@ -72,17 +72,29 @@ impl Queue {
             return None;
         }
         self.waiting.fetch_add(count, Ordering::AcqRel);
-        let queue = Arc::clone(self);
-        Some(Queued::together(inputs, move |ended| {
-            let left = queue.waiting.fetch_sub(count, Ordering::AcqRel) - count;
-            let has_room_now = left <= MOST_KEPT && left + count > MOST_KEPT;
-            if has_room_now && queue.is_behind() {
-                emptied();
-            }
+        let emptied: Arc<dyn Fn() + Send + Sync> = Arc::new(emptied);
+        let place = || Place { queue: Arc::clone(self), emptied: Arc::clone(&emptied) };
+        let queued = Queued::together(inputs, move |ended| {
             if let Some(over) = &over {
                 over(ended);
             }
-        }))
+        });
+        Some(queued.into_iter().map(|input| input.holding(place())).collect())
+    }
+}
+
+/// What one input takes of a queue until the code has done it.
+struct Place {
+    queue: Arc<Queue>,
+    emptied: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        let were = self.queue.waiting.fetch_sub(1, Ordering::AcqRel);
+        if were == MOST_KEPT + 1 && self.queue.is_behind() {
+            (self.emptied)();
+        }
     }
 }
 

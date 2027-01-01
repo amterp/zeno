@@ -1780,6 +1780,9 @@ impl Instance {
         let withheld = suspending.as_ref().and_then(|run| run.withholds_error);
         self.begin_handler(handler, suspending);
         interrupts.runs(shared.born(), shared.id());
+        if let Some(pane) = shared.pane() {
+            pane.begins_step();
+        }
         let started_cpu = self.env.clock.thread_cpu();
         let result = step();
         let cpu = self.env.clock.thread_cpu().saturating_sub(started_cpu);

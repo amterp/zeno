@@ -3,6 +3,7 @@
 //! The daemon tells the code what happened and never waits for it. The code answers when it likes,
 //! from its own thread, with what the pane should now hold.
 
+use std::any::Any;
 use std::fmt::{self, Debug};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -73,8 +74,13 @@ pub enum Told {
 #[derive(Debug, Clone)]
 pub struct Queued {
     input: RowsInput,
+    /// Dropped before `sent`, so that the queue has room again when the sender hears.
+    _place: Option<Place>,
     sent: Arc<Sent>,
 }
+
+/// What an input holds until it has left the queue.
+type Place = Arc<dyn Any + Send + Sync>;
 
 /// What became of the inputs that were sent together.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -117,8 +123,14 @@ impl Queued {
         over: impl Fn(Ended) + Send + Sync + 'static,
     ) -> Vec<Queued> {
         let sent = Arc::new(Sent { state: SentState::of(inputs.len()), over: Box::new(over) });
-        let queued = |input| Queued { input, sent: Arc::clone(&sent) };
+        let queued = |input| Queued { input, _place: None, sent: Arc::clone(&sent) };
         inputs.into_iter().map(queued).collect()
+    }
+
+    /// Drops `place` once this input has left the queue, whatever became of those sent with it.
+    #[must_use]
+    pub fn holding(self, place: impl Any + Send + Sync) -> Queued {
+        Queued { _place: Some(Arc::new(place)), ..self }
     }
 
     /// What to do now, which the code asks once for each. None when nothing took the text it was
@@ -169,7 +181,7 @@ impl Queued {
 impl From<RowsInput> for Queued {
     fn from(input: RowsInput) -> Queued {
         let sent = Sent { state: SentState::of(1), over: Box::new(|_| ()) };
-        Queued { input, sent: Arc::new(sent) }
+        Queued { input, _place: None, sent: Arc::new(sent) }
     }
 }
 

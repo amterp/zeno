@@ -32,6 +32,10 @@ impl ListSource for Overheard {
         self.list.ask(asked);
     }
 
+    fn asked(&self) -> Option<Asked> {
+        self.list.asked()
+    }
+
     fn shown(&self) -> Arc<Shown> {
         self.list.shown()
     }

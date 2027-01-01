@@ -438,6 +438,10 @@ impl ListSource for MemoryList {
         }
     }
 
+    fn asked(&self) -> Option<Asked> {
+        Some(self.held().asked.clone())
+    }
+
     fn shown(&self) -> Arc<Shown> {
         let mut held = self.held();
         if let Some(shown) = &held.shown {

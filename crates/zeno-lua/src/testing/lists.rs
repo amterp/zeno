@@ -234,6 +234,10 @@ impl ListSource for FixtureList {
         held.asked = asked;
     }
 
+    fn asked(&self) -> Option<Asked> {
+        Some(self.held().asked.clone())
+    }
+
     fn shown(&self) -> Arc<Shown> {
         let held = self.held();
         let (state, page) = match page_of(&held.items, &held.answered) {

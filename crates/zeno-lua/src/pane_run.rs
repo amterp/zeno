@@ -372,6 +372,11 @@ impl PaneShared {
         }
     }
 
+    /// A function of the type begins, and may make as much as any other.
+    pub(crate) fn begins_step(&self) {
+        self.held().made_bytes = 0;
+    }
+
     /// Counts a piece that the code has just made. Lua sees next to nothing of what it takes.
     pub(crate) fn make_piece(&self, size_bytes: usize) -> Result<(), String> {
         let mut held = self.held();
@@ -1219,9 +1224,6 @@ impl Instance {
             Doing::Handler | Doing::Opening => None,
         };
         let before = self.env.clock.thread_cpu();
-        if let Some(run) = &self.pane {
-            run.shared.held().made_bytes = 0;
-        }
         let values = self.run_step(handler, suspending, step);
         // Taken now, since `changed` runs as a handler of its own.
         let left = self.shared.state().suspending.take();
@@ -1361,7 +1363,6 @@ impl Instance {
             let mut held = pane.held();
             held.only_reads = Some(DRAW);
             held.read_focus = false;
-            held.made_bytes = 0;
             held.focus.clone()
         };
         let gave = self.run_step(&handler, None, || function.call(view));

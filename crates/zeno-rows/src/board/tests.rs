@@ -92,6 +92,10 @@ impl ListSource for Slow {
         self.list.ask(asked);
     }
 
+    fn asked(&self) -> Option<Asked> {
+        self.list.asked()
+    }
+
     fn shown(&self) -> Arc<Shown> {
         Arc::clone(&self.shown.lock().unwrap())
     }

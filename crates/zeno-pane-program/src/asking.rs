@@ -246,6 +246,10 @@ impl ListSource for AskedList {
         }
     }
 
+    fn asked(&self) -> Option<Asked> {
+        Some(self.held().wanted.clone())
+    }
+
     fn shown(&self) -> Arc<Shown> {
         Arc::clone(&self.held().shown)
     }
