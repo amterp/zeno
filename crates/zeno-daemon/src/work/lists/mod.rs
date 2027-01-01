@@ -264,8 +264,9 @@ impl<'a> Keeper<'a> {
 
     fn fail(&mut self, why: IoFailure) {
         if let Source::Lines(lines) = &mut self.source {
-            if self.is_loaded {
-                self.mark = lines.mark();
+            let mark = lines.mark();
+            if !mark.is_empty() {
+                self.mark = mark;
             }
             *lines = Lines::new(self.path.clone());
         } else {
