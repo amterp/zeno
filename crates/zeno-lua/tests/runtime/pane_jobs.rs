@@ -379,6 +379,39 @@ fn a_copy_ends_with_the_load_that_waits_for_it() {
     assert_eq!(typed.log(), "");
 }
 
+/// A type whose key `cmd+j` looks at the file `/1`, then `/2` and so on, in place of the one before.
+fn looking() -> Typed {
+    let typed = typed(
+        "keys = {
+           ['cmd+j'] = function(view)
+             view.scratch.n = (view.scratch.n or 0) + 1
+             local path = '/' .. view.scratch.n
+             view:load('it', function()
+               note(view, path .. ' ' .. tostring(zeno.fs.stat(path).exists))
+             end)
+           end,
+           ['cmd+k'] = function(view) view:cancel('it') end,
+         }",
+    );
+    typed.bench.host.hold_file_calls();
+    typed
+}
+
+/// Nothing ends a thread that waits for a disk, so a pane may not begin one for every key.
+#[test]
+fn a_canceled_file_call_keeps_the_pane_s_turn_until_the_disk_answers() {
+    let typed = looking();
+    for _ in 0..5 {
+        typed.key("cmd+j");
+    }
+    let host = &typed.bench.host;
+    assert_eq!(host.file_calls_under_way(), ["/1"]);
+    host.answer_file_calls();
+    assert_eq!(host.file_calls_under_way(), ["/5"], "only the newest load still waits");
+    host.answer_file_calls();
+    assert_eq!(typed.log(), "/5 false;");
+}
+
 #[test]
 fn what_is_no_copy_is_refused() {
     for (copies, saying) in [

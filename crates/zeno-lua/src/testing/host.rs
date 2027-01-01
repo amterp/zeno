@@ -430,6 +430,21 @@ pub struct RecordingHost {
     pub(super) lists: Lists,
     /// What tells of each copy whether it is still under way, once a test holds them.
     held_copies: Arc<Mutex<Option<Vec<Weak<()>>>>>,
+    /// The file calls that were made and not answered, once a test holds them.
+    held_file_calls: Arc<Mutex<Option<Vec<HeldFileCall>>>>,
+}
+
+struct HeldFileCall {
+    call: FileCall,
+    done: FileDone,
+    /// Gone once the call is canceled.
+    wanted: Weak<()>,
+}
+
+impl std::fmt::Debug for HeldFileCall {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("HeldFileCall").field("call", &self.call).finish_non_exhaustive()
+    }
 }
 
 impl RecordingHost {
@@ -457,6 +472,32 @@ impl RecordingHost {
     pub fn copies_under_way(&self) -> usize {
         let held = poison::lock(&self.held_copies, "plugin.test.copies");
         held.iter().flatten().filter(|copy| copy.strong_count() > 0).count()
+    }
+
+    /// Has every file call of a pane from now on wait, as on a disk that does not answer, until
+    /// [`answer_file_calls`](Self::answer_file_calls).
+    pub fn hold_file_calls(&self) {
+        poison::lock(&self.held_file_calls, "plugin.test.file_calls").get_or_insert_default();
+    }
+
+    /// The paths of the file calls that wait, canceled ones included.
+    pub fn file_calls_under_way(&self) -> Vec<String> {
+        let held = poison::lock(&self.held_file_calls, "plugin.test.file_calls");
+        held.iter().flatten().map(|held| held.call.file().path.clone()).collect()
+    }
+
+    /// Has the disk answer the file calls that wait now. As in a daemon, nobody is told of a
+    /// canceled one.
+    pub fn answer_file_calls(&self) {
+        let held = {
+            let mut held = poison::lock(&self.held_file_calls, "plugin.test.file_calls");
+            held.as_mut().map(std::mem::take).unwrap_or_default()
+        };
+        for HeldFileCall { call, done, wanted } in held {
+            if wanted.strong_count() > 0 {
+                done(call.make_here(self));
+            }
+        }
     }
 
     /// Whether `file` is one of this machine.
@@ -781,6 +822,11 @@ impl Host for RecordingHost {
     }
 
     fn on_file(&self, _: StateId, call: FileCall, done: FileDone) -> Box<dyn Any + Send> {
+        if let Some(held) = &mut *poison::lock(&self.held_file_calls, "plugin.test.file_calls") {
+            let wanted = Arc::new(());
+            held.push(HeldFileCall { call, done, wanted: Arc::downgrade(&wanted) });
+            return Box::new(wanted);
+        }
         let mut call = call;
         let (FileCall::Read { file, .. } | FileCall::Write { file, .. } | FileCall::Stat { file }) =
             &mut call;
