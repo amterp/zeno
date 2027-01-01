@@ -402,6 +402,11 @@ impl Harness {
         let rows = rows.map(|rows| {
             rows.iter().map(|row| row.text().trim_end().to_string()).collect::<Vec<_>>()
         });
+        let pane = self.pane_id(reference)?;
+        let document = self.host.recorded().written.get(&pane).map(|document| {
+            crate::canvas_document::serialize(document, serde_json::value::Serializer)
+        });
+        let document = document.transpose().map_err(|error| format!("t.view: {error}"))?;
         let typed = self.typed_pane("t.view", reference)?;
         let held = typed.shown.held();
         Ok(serde_json::json!({
@@ -412,6 +417,7 @@ impl Harness {
             "failed": held.failed,
             "events": held.events,
             "rows": rows,
+            "document": document,
         }))
     }
 

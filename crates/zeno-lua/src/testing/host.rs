@@ -6,13 +6,14 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Duration;
 
 use zeno_api::pane_request::Request as PaneTypeAsked;
+use zeno_core::canvas::{CanvasDocument, CanvasDocumentKind};
 use zeno_core::diagnostics::poison;
 use zeno_core::file_ref::{FileKind, FileRef, numbered_parts};
 use zeno_core::input::{Chord, check_key_count};
 use zeno_core::overlay::{Draft, Owner, Rejection, RejectionCode, Scope};
 use zeno_rows::{Item, ListSource};
 use zeno_verbs::asked::{self, Bindings, Change, Effect, Standing};
-use zeno_verbs::{Ending, Reason, Rules, UseId, lines};
+use zeno_verbs::{Detail, Ending, Outcome, Reason, Rules, UseId, lines};
 
 use super::fixtures::Tag;
 use super::io::{Execs, Files, MACHINES, Processes, SpawnFixtureEvent};
@@ -128,6 +129,8 @@ pub struct Recorded {
     pub refuse_with: Option<Reason>,
     /// The canvas documents a read finds, by pane id.
     pub canvases: BTreeMap<String, crate::host::CanvasRead>,
+    /// What the last write that ended `done` left in each page, by pane ID.
+    pub written: BTreeMap<String, CanvasDocument>,
     /// The rows `zeno.pane.read` finds, by pane ID. A pane with none is blank.
     pub pane_rows: BTreeMap<String, super::pane_text::PaneRows>,
     /// What `zeno.pane.describe`, `zeno.pane.get` and `zeno.pane.items` find, by pane ID.
@@ -212,6 +215,7 @@ impl Default for Recorded {
     fn default() -> Recorded {
         Recorded {
             canvases: BTreeMap::new(),
+            written: BTreeMap::new(),
             pane_rows: BTreeMap::new(),
             pane_types: BTreeMap::new(),
             latest_calls: Vec::new(),
@@ -268,12 +272,22 @@ impl Recorded {
     /// Carries out what a change to the bindings asks for. Only an ending is this host's to
     /// carry: nothing listens for a try or a cancel that is sent.
     fn carry_out(&mut self, change: Change) {
+        let mut written = Vec::new();
         for effect in change.effects {
             let Effect::Tell { operation, submission, ending, .. } = effect else { continue };
             let Some(told) = self.submissions.iter_mut().find(|told| told.id == submission) else {
                 continue;
             };
             told.ending = Some(ending.clone());
+            if let (Intent::CanvasWrite { pane, document, .. }, Outcome::Done) =
+                (&told.intent, ending.outcome)
+            {
+                let revision = match ending.detail {
+                    Some(Detail::CanvasWritten { revision }) => Some(revision),
+                    _ => None,
+                };
+                written.push((pane.clone(), document.clone(), revision));
+            }
             let ended = intent_ended(
                 &told.plugin,
                 &operation,
@@ -284,6 +298,42 @@ impl Recorded {
             );
             self.completions.push_back(ended);
         }
+        for (pane, document, revision) in written {
+            self.write_page(&pane, document, revision);
+        }
+    }
+
+    /// Puts a document in a page, as the daemon that carried the write out has. Without a
+    /// `revision` from the test it is the next one.
+    fn write_page(&mut self, pane: &str, document: CanvasDocument, revision: Option<u64>) {
+        let Some(fixture) = self.world.panes.iter_mut().find(|fixture| fixture.id == pane) else {
+            return;
+        };
+        let canvas = fixture.body_fields.get("canvas");
+        let before = canvas.and_then(|canvas| canvas["revision"].as_u64()).unwrap_or_default();
+        let (kind, image_type) = match document.kind {
+            CanvasDocumentKind::Markdown => ("markdown", ""),
+            CanvasDocumentKind::Html => ("html", ""),
+            CanvasDocumentKind::Url => ("url", ""),
+            CanvasDocumentKind::Image(image) => ("image", image.media_type()),
+        };
+        let revision = revision.unwrap_or(before + 1);
+        let held = serde_json::json!({
+            "revision": revision, "kind": kind, "title": document.title,
+            "bytes": document.bytes.len(),
+        });
+        fixture.body_fields.insert("canvas".to_string(), held);
+        let read = crate::host::CanvasRead {
+            revision,
+            kind,
+            body: document.bytes.clone(),
+            image_type: image_type.to_string(),
+            title: document.title.clone(),
+            daemon: document.daemon.clone(),
+            script_errors: None,
+        };
+        self.canvases.insert(pane.to_string(), read);
+        self.written.insert(pane.to_string(), document);
     }
 
     /// Ends a try as the daemon that acts would, and queues its `intent.ended`. The ending of one

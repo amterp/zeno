@@ -136,28 +136,22 @@ const OF_ANY_CODE: &[(&str, &[&str])] = &[
     ),
 ];
 
-/// The model's checks that wait for a page.
-const WAIT: &[&str] = &[
-    "a document until there is an address",
-    "then the address, in the same pane",
-    "and on the machine that serves it",
-    "new code leaves the page up",
-];
-
-/// The model's types, and for each that draws rows the plugin tests in `tests/model` that make its
+/// The model's types, and for most of them the plugin tests in `tests/model` that make its
 /// checks, by the names they have there.
-const PANES: [(&str, &str); 6] = [
+const PANES: [(&str, &str); 7] = [
     ("panes/bookmarks.lua", BOOKMARKS),
     ("panes/browser.lua", BROWSER),
     ("panes/diff.lua", include_str!("../../../../docs/pane-types-model/panes/diff.lua")),
     ("panes/log.lua", include_str!("../../../../docs/pane-types-model/panes/log.lua")),
+    ("panes/preview.lua", include_str!("../../../../docs/pane-types-model/panes/preview.lua")),
     ("panes/queue.lua", include_str!("../../../../docs/pane-types-model/panes/queue.lua")),
     ("panes/viewer.lua", include_str!("../../../../docs/pane-types-model/panes/viewer.lua")),
 ];
-const CASES: [(&str, &str); 4] = [
+const CASES: [(&str, &str); 5] = [
     ("browser.lua", include_str!("../model/browser.lua")),
     ("diff.lua", include_str!("../model/diff.lua")),
     ("log.lua", include_str!("../model/log.lua")),
+    ("preview.lua", include_str!("../model/preview.lua")),
     ("queue.lua", include_str!("../model/queue.lua")),
 ];
 
@@ -182,7 +176,7 @@ fn every_check_of_the_model_is_made_here_or_has_a_reason_to_wait() {
         placed.extend(checks.iter().map(|check| assert_new(&names, check)));
     }
     let in_lua = CASES.iter().flat_map(|(_, text)| checks_of(text));
-    placed.extend(in_lua.chain(WAIT.iter().copied()).map(|check| assert_new(&names, check)));
+    placed.extend(in_lua.map(|check| assert_new(&names, check)));
     let left: Vec<_> = names.difference(&placed).collect();
     assert!(left.is_empty(), "neither made nor waiting: {left:#?}");
 }
