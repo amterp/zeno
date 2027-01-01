@@ -372,6 +372,10 @@ final class PaneHeaderView: NSView, NSDraggingSource {
         }
       }
       wholeName = name.attributedStringValue
+      if let notice = shown?.typeNotice {
+        show(notice, on: background, palette: palette)
+        label += "\n\(notice.text)"
+      }
       describe(label)
       needsLayout = true
       return
@@ -459,17 +463,7 @@ final class PaneHeaderView: NSView, NSDraggingSource {
       layer?.addSublayer(progressBar)
     }
     if let notice = row.typeNotice {
-      pluginStatus.stringValue = notice.text.replacingOccurrences(of: "\n", with: " ")
-      pluginStatus.alignment = .left
-      var color = palette.text
-      if notice.isFault {
-        effectiveAppearance.performAsCurrentDrawingAppearance { color = RGB(NSColor.systemRed) }
-      }
-      pluginStatus.textColor =
-        color.pushed(
-          toward: palette.text, until: ChromePalette.minimumContrast, on: [fill]
-        ).color
-      addSubview(pluginStatus)
+      show(notice, on: fill, palette: palette)
     } else if let status = row.agent?.pluginStatus {
       pluginStatus.stringValue = status.text
       pluginStatus.alignment = status.hasProgressPercent ? .right : .left
@@ -511,6 +505,20 @@ final class PaneHeaderView: NSView, NSDraggingSource {
 
   private func stateText(_ words: String) -> NSAttributedString {
     NSAttributedString(string: words, attributes: stateAttributes)
+  }
+
+  private func show(_ notice: TypeNotice, on surface: RGB, palette: ChromePalette.Surface) {
+    pluginStatus.stringValue = notice.text.replacingOccurrences(of: "\n", with: " ")
+    pluginStatus.alignment = .left
+    var color = palette.text
+    if notice.isFault {
+      effectiveAppearance.performAsCurrentDrawingAppearance { color = RGB(NSColor.systemRed) }
+    }
+    pluginStatus.textColor =
+      color.pushed(
+        toward: palette.text, until: ChromePalette.minimumContrast, on: [surface]
+      ).color
+    addSubview(pluginStatus)
   }
 
   private func describe(_ details: String) {
