@@ -14,6 +14,8 @@ pane's `type`, and these commands use what the type declares:
     zeno pane call otter sort by=size     run a method, and print what it returns
     zeno pane next-event otter            wait for an event, or for a field to change
 
+Each takes the pane as `--pane otter` too, like the other commands of `zeno pane`.
+
 The names `sort`, `path` and `opened` below stand for whatever `describe` lists. Each command asks the
 daemon, so it works with no window open, and on a pane of a linked machine too. With `--socket`, it
 asks the daemon of the Zeno whose window that is. A terminal declares nothing, and `describe` says so.
