@@ -152,6 +152,14 @@ impl Machines {
         assert_ok(&answer(request::Payload::ReloadConfig(ReloadConfig::default())));
     }
 
+    /// Takes the SSH machine out of the config.
+    pub(crate) fn forget_far(&self) {
+        let contents = std::fs::read_to_string(&self.config).unwrap();
+        let far = contents.rfind("\n[[daemon]]").unwrap();
+        std::fs::write(&self.config, &contents[..far]).unwrap();
+        assert_ok(&answer(request::Payload::ReloadConfig(ReloadConfig::default())));
+    }
+
     /// Puts a pane type in the person's own `panes/`, which each daemon is then sent.
     pub(crate) fn add_type(&self, name: &str, text: &str) {
         let panes = self.config.parent().unwrap().join("panes");

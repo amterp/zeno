@@ -15,7 +15,7 @@ use zeno::proto::{
 use zeno::testing::assert_ok;
 use zeno_daemon_proto as daemon_proto;
 use zeno_harness::requests::session;
-use zeno_harness::{Daemon, HeldCopies, until, until_some};
+use zeno_harness::{Control, Daemon, HeldCopies, until, until_some};
 
 use super::image_paste::capture;
 use super::ssh_latency::Machines;
@@ -174,12 +174,9 @@ fn copies_shown() -> Option<Vec<RunningCopy>> {
     })
 }
 
-/// It is shown and canceled as any other copy is, though this machine's daemon has no part in it.
-#[test]
-fn a_copy_within_an_ssh_machine_is_shown_with_that_machine_and_can_be_canceled() {
-    let _turn = zeno::testing::fresh_session();
-    let held = HeldCopies::begin("held-seam-copies");
-    let machines = Machines::start_with("", &[("PATH", &held.path())]);
+/// Starts a copy within the SSH machine, and gives the directory it goes into, what is shown of it
+/// and the connection that asked for it.
+fn copy_within_far(machines: &Machines) -> (std::path::PathBuf, RunningCopy, Control) {
     forget_events();
     zeno::ffi::zeno_set_event_callback(Some(note_all));
     let from = machines.far().root().join("large.bin");
@@ -199,16 +196,40 @@ fn a_copy_within_an_ssh_machine_is_shown_with_that_machine_and_can_be_canceled()
 
     let shown = until_some("the copy to be shown", || copies_shown().filter(|all| !all.is_empty()));
     let [copy] = shown.as_slice() else { panic!("{shown:?}") };
-    assert_eq!((copy.title.as_str(), copy.machine.as_str()), ("large.bin", "devenv"));
-    assert!(!copy.ends_with_app, "quitting the app ends no copy that it did not ask for");
-    assert_ok(&answer(request::Payload::CancelCopy(CancelCopy { id: copy.id.clone() })));
+    (to, copy.clone(), asking)
+}
+
+fn until_no_copy_is_shown() {
     until(
         "the copy to be gone",
         || copies_shown().is_some_and(|copies| copies.is_empty()),
         || format!("{:?}", copies_shown()),
     );
-    assert_eq!(std::fs::read_dir(&to).unwrap().count(), 0, "a canceled copy leaves nothing");
     zeno::ffi::zeno_set_event_callback(None);
+}
+
+/// It is shown and canceled as any other copy is, though this machine's daemon has no part in it.
+#[test]
+fn a_copy_within_an_ssh_machine_is_shown_with_that_machine_and_can_be_canceled() {
+    let _turn = zeno::testing::fresh_session();
+    let held = HeldCopies::begin("held-seam-copies");
+    let machines = Machines::start_with("", &[("PATH", &held.path())]);
+    let (to, copy, _asking) = copy_within_far(&machines);
+    assert_eq!((copy.title.as_str(), copy.machine.as_str()), ("large.bin", "devenv"));
+    assert!(!copy.ends_with_app, "quitting the app ends no copy that it did not ask for");
+    assert_ok(&answer(request::Payload::CancelCopy(CancelCopy { id: copy.id })));
+    until_no_copy_is_shown();
+    assert_eq!(std::fs::read_dir(&to).unwrap().count(), 0, "a canceled copy leaves nothing");
+}
+
+#[test]
+fn a_machine_that_is_taken_out_of_the_config_takes_its_copies_off_the_screen() {
+    let _turn = zeno::testing::fresh_session();
+    let held = HeldCopies::begin("held-seam-detached");
+    let machines = Machines::start_with("", &[("PATH", &held.path())]);
+    let _copying = copy_within_far(&machines);
+    machines.forget_far();
+    until_no_copy_is_shown();
 }
 
 static FOUND: Mutex<Vec<PaneFilesResolved>> = Mutex::new(Vec::new());
