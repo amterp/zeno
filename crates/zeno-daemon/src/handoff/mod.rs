@@ -329,10 +329,7 @@ pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Hand
             handing.persister.resume();
             if let Some(log) = &handing.log {
                 log.write_file();
-                let records = log.take_in_handed_over();
-                if records > 0 {
-                    log::info("daemon.handoff.successor_log", fields! { "records" => records });
-                }
+                take_in_log(log);
             }
             let reply = failed(shared, replacement, why);
             resume_after_failure(shared);
@@ -345,30 +342,44 @@ pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Hand
 /// What can be refused while the daemon still does everything, but for new agent restarts.
 fn checked_and_drained(shared: &Arc<Shared>, replacement: &Replacement) -> Result<(), Handoff> {
     drain_restarts(shared, replacement).map_err(Handoff::Refused)?;
-    check_types_can_go(shared, replacement)
-        .map_err(|why| Handoff::RolledBack(failed(shared, replacement, why.into())))
+    check_types_can_go(shared, replacement).map_err(|why| {
+        let log = shared.lock().log();
+        if let Some(log) = log {
+            take_in_log(&log);
+        }
+        let reply = failed(shared, replacement, why.into());
+        log_resumed(shared);
+        Handoff::RolledBack(reply)
+    })
+}
+
+/// Writes into the log what a new daemon that failed to take over logged.
+fn take_in_log(log: &DaemonLog) {
+    let records = log.take_in_handed_over();
+    if records > 0 {
+        log::info("daemon.handoff.successor_log", fields! { "records" => records });
+    }
 }
 
 /// Whether the program can hold the panes of plugins' types that are open or can be reopened, asked
 /// before a copy is ended or a machine left for it.
 ///
 /// It is started for the question alone: one that has answered waits only so long for the session,
-/// and leaving a machine can wait on ssh. The handoff itself looks again at what it sends, so a
-/// program that does not answer here is left to fail there.
+/// and leaving a machine can wait on ssh. The handoff itself looks again at what it sends.
 fn check_types_can_go(shared: &Shared, replacement: &Replacement) -> Result<(), String> {
     let state = shared.lock().persisted();
     if !state.recorded_panes().any(persist::Pane::needs_types) {
         return Ok(());
     }
-    let Ok((mut link, mut program)) = start(replacement, &shared.socket.path) else {
-        return Ok(());
-    };
+    let log = shared.lock().log();
+    if let Some(log) = log {
+        log.forget_handed_over();
+    }
+    let (mut link, mut program) = start(replacement, &shared.socket.path)?;
     let accepted = offered(&mut link, 0);
     let _ = program.kill();
     let _ = program.wait();
-    accepted.map_or(Ok(()), |accepted| {
-        check_document_protocol(&state, accepted.protocol.unwrap_or_default())
-    })
+    check_document_protocol(&state, accepted?.protocol.unwrap_or_default())
 }
 
 /// Offers `panes` panes to the daemon at the other end of `link`, and returns what it accepts.
@@ -504,12 +515,16 @@ fn finish_trailing_logs(link: &mut UnixStream, log: Option<&DaemonLog>, protocol
     }
 }
 
-fn resume_after_failure(shared: &Arc<Shared>) {
-    shared.lock().resume_after_failed_handoff();
+fn log_resumed(shared: &Shared) {
     crate::daemon_log::lifecycle(
         "daemon.handoff.resumed",
         fields! { "socket" => shared.socket.path.display() },
     );
+}
+
+fn resume_after_failure(shared: &Arc<Shared>) {
+    shared.lock().resume_after_failed_handoff();
+    log_resumed(shared);
     shared.messages().handing_over(false);
     // Plugins only once messages and the session take changes again, or the intents they held
     // frozen would be refused as a handoff's.
