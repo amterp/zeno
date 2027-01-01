@@ -253,7 +253,7 @@ return {
 
   draw = function(view)
     return {
-      ui.line { { view.fields.root.path, bold = true } },
+      ui.line { { view.fields.root.path, bold = true }, cut = "start" },
       ui.list {
         id = "entries",
         source = view.scratch.entries,
@@ -285,7 +285,9 @@ return {
 - `changed` runs a function when a field has a new value, whoever set it. So `go_to` sets `root`, and the
   list of the new directory follows from that.
 - `row` gives the row of one item, as a list of parts that each have a text and perhaps a color. Its
-  `file` says what the row stands for.
+  `file` says what the row stands for. With it, the row can be dragged to another pane or to the Finder.
+- A row that is too long loses its end. `cut = "start"` takes the start of the path instead, so the name of
+  the directory stays.
 
 ## 8. Show a file
 
@@ -328,7 +330,7 @@ return {
         wrap = true,
         empty = "This file is empty",
         row = function(line)
-          return { { ("%4d "):format(line.number), dim = true }, { line.text } }
+          return { left = { { ("%4d "):format(line.number), dim = true } }, { line.text } }
         end,
       },
     }
@@ -350,11 +352,13 @@ return {
   cannot be made without one.
 - This list has no `selected`, so its keys scroll. `top` names the field with the first line on screen,
   which is how the viewer comes back to the same place after a restart.
+- `wrap = true` continues a long line on the next row. The `left` of a row is what stays beside it, here the
+  line's number, so the text goes on under the text.
 
-## 9. Let one pane drive another
+## 9. Let one pane drive another, and take files
 
-Now the browser can open a viewer beside itself, and have it show each file that you move to. This is the
-whole browser:
+Now the browser can open a viewer beside itself, and have it show each file that you move to. It also copies
+the files that somebody drops on it. This is the whole browser:
 
 ```lua
 -- panes/browser.lua
@@ -395,6 +399,14 @@ local function enter(view)
   end
 end
 
+local function take_files(view, files, target)
+  local into = target and target.directory and target.file or view.fields.root
+  view:task("copy", function()
+    local copied = zeno.fs.copy(files, into)
+    if not copied.ok then view:fail(copied.error) end
+  end)
+end
+
 return {
   content = "rows",
 
@@ -418,7 +430,7 @@ return {
 
   draw = function(view)
     return {
-      ui.line { { view.fields.root.path, bold = true } },
+      ui.line { { view.fields.root.path, bold = true }, cut = "start" },
       ui.list {
         id = "entries",
         source = view.scratch.entries,
@@ -432,6 +444,8 @@ return {
     }
   end,
 
+  drop = take_files,
+
   keys = { h = go_up, enter = enter },
 }
 ```
@@ -442,6 +456,10 @@ return {
   when you have closed the last one.
 - `zeno.pane.call_latest` calls a method and does not wait. When you hold `j` down, the calls that the
   viewer has not begun are dropped for the newest one, so it ends on the file that you stop at.
+- `drop` gets the files that were dropped, from the Finder or another pane, and as `target` the item under the
+  pointer. Here they go into the directory under the pointer, or else into the one on screen. Nothing is
+  copied until `zeno.fs.copy` does it, and a file may come from another machine. Copying waits, so it is a
+  task. `view:fail` ends the task and shows the reason in the pane.
 - **A file says what it is in `kind` only when it came from a list.** One that you named on the command line
   has none. Ask `zeno.fs.stat` when it matters, from a task or a method.
 
@@ -516,6 +534,13 @@ t.case("the viewer follows the selection", function()
   local calls = t.latest_calls()
   t.eq(calls[#calls].method, "show")
   t.eq(calls[#calls].args.file.path, "/work/b.txt")
+end)
+
+t.case("a file dropped on a directory is copied into it", function()
+  local pane = open_browser()
+  t.drop(pane, { file("/work/a.txt") }, { row = 2 })
+  t.key(pane, "enter")
+  t.eq(t.view(pane).rows[2], "a.txt")
 end)
 ```
 
