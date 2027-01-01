@@ -2,6 +2,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::saved::{SavedRegion, SavedTab, side_of};
+use super::workspace::WorkspaceWindow;
 use crate::mirror::Mirror;
 use crate::mirror::backend::{PaneId, TabId};
 
@@ -765,7 +767,7 @@ impl Composition {
             let Some(wanted) = order.tabs.iter().find(|wanted| wanted.id == tab.id) else {
                 continue;
             };
-            tab.regions.sort_by_key(|region| super::saved::side_of(wanted, &region.daemon));
+            tab.regions.sort_by_key(|region| side_of(wanted, &region.daemon));
         }
         self.missing.follow(self.listed());
     }
@@ -971,6 +973,36 @@ impl Composition {
         self.settle_awaited(daemon, mirror, was_showing);
     }
 
+    /// Puts back in `record`, this window's account of itself, what the window does not list only
+    /// because a machine is starting or stopping ([`Mirror::is_complete`]), as `last`, the account
+    /// before it, had it. Without this, a daemon bringing its tabs back would be told to drop them.
+    pub fn keep_missing(&self, record: &mut WorkspaceWindow, last: &WorkspaceWindow) {
+        for said in &last.tabs {
+            let Some(machines) = self.missing.machines.get(&said.id) else { continue };
+            let missing: Vec<SavedRegion> =
+                said.regions.iter().filter(|it| machines.contains(&it.daemon)).cloned().collect();
+            if let Some(tab) = record.tabs.iter_mut().find(|tab| tab.id == said.id) {
+                let keyboard = tab.regions.iter().any(|region| region.keyboard);
+                for region in missing {
+                    if tab.regions.iter().all(|held| held.daemon != region.daemon) {
+                        let keyboard = region.keyboard && !keyboard;
+                        tab.regions.push(SavedRegion { keyboard, ..region });
+                    }
+                }
+                tab.regions.sort_by_key(|region| side_of(said, &region.daemon));
+            } else if !missing.is_empty() {
+                let listed: Vec<TabId> = record.tabs.iter().map(|tab| tab.id.clone()).collect();
+                let at = self.missing.place(&said.id, &listed);
+                record.tabs.insert(at, SavedTab { id: said.id.clone(), regions: missing });
+            }
+        }
+        if let Some((_, awaited)) = &self.awaited
+            && record.tabs.iter().any(|tab| &tab.id == awaited)
+        {
+            record.showing = Some(awaited.clone());
+        }
+    }
+
     /// Goes back to the tab that was on screen before its machine went away, once it returns.
     fn settle_awaited(&mut self, daemon: &DaemonId, mirror: &Mirror, was_showing: Option<TabId>) {
         let is_here = |tab: &TabId| self.tabs.iter().any(|held| &held.id == tab);
@@ -1041,6 +1073,7 @@ mod tests {
     use crate::color::TabColor;
     use crate::mirror::backend::{CopyLayout, Snapshot, Tab};
 
+    use super::super::{FontSizes, Presentation, Saved, WindowName};
     use super::*;
 
     fn tab_ids(composition: &Composition) -> Vec<&str> {
@@ -1201,6 +1234,44 @@ mod tests {
         composition.reconcile(&local, &complete(&["t1", "t3"]));
         composition.reconcile(&remote, &complete(&["t2", "t4"]));
         assert_eq!(tab_ids(&composition), ["t1", "t2", "t3", "t4"]);
+    }
+
+    /// The window's account of itself, as a daemon is told it.
+    fn account(composition: &Composition) -> WorkspaceWindow {
+        let saved = Saved::of(composition, Presentation::default(), &FontSizes::default());
+        WorkspaceWindow::of(WindowName::new("window-1"), &saved, None, None, true)
+    }
+
+    #[test]
+    fn a_window_still_accounts_for_the_tabs_its_daemon_has_yet_to_bring_back() {
+        let local = DaemonId::new("local");
+        let mut composition = holding(&["t3", "t1", "t2"]);
+        composition.show(&TabId::new("t3"));
+        let last = account(&composition);
+
+        for back in [&[][..], &["t1"], &["t1", "t2"]] {
+            composition.reconcile(&local, &restoring(back));
+            let mut record = account(&composition);
+            composition.keep_missing(&mut record, &last);
+            assert_eq!(record, last, "with {back:?} back");
+        }
+
+        composition.reconcile(&local, &complete(&["t1", "t2"]));
+        let mut record = account(&composition);
+        let without = record.clone();
+        composition.keep_missing(&mut record, &last);
+        assert_eq!(record, without, "a tab the daemon finished without is gone");
+    }
+
+    #[test]
+    fn a_window_still_accounts_for_the_half_of_a_tab_a_machine_has_yet_to_bring_back() {
+        let (mut composition, _, remote) = sharing(&["t1", "t2"], "t2");
+        let last = account(&composition);
+        composition.reconcile(&remote, &restoring(&[]));
+        let mut record = account(&composition);
+        assert_ne!(record, last);
+        composition.keep_missing(&mut record, &last);
+        assert_eq!(record, last);
     }
 
     /// A window holding `names` from a laptop, with a devenv attached that holds a part of
