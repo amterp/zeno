@@ -251,6 +251,9 @@ impl<'a> Run<'a> {
                 self.keeper.view.works_again();
             }
         }
+        if let Some(wrong) = self.driver.wrong_frame() {
+            self.complain(wrong);
+        }
     }
 
     /// Says how long the last key took, whose rows were made at `drawn`.
@@ -375,8 +378,8 @@ impl<'a> Run<'a> {
                 "type" => &self.keeper.code.program.pane_type,
                 "pane" => &self.keeper.pane,
                 "error" => &wrong,
-                "impact" => "the message or the input that this is about changed nothing, and the \
-                             pane says so",
+                "impact" => "the message or the input that this is about changed nothing, or the \
+                             rows stay as they were, and the pane says so",
                 "check" => "`zeno docs pane-programs`, and its `--schema`",
             },
         );

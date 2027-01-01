@@ -637,6 +637,33 @@ impl Board {
         wanted
     }
 
+    /// How much text of the fields [`Board::frame`] would copy. With the rows that are made for it
+    /// this may not be over [`crate::MOST_FRAME_BYTES`], which the caller sees to before anything is copied.
+    pub fn field_text_bytes(&self, fields: &JsonMap) -> usize {
+        let texts = self.pieces.iter().zip(self.heights()).map(|(piece, height)| match piece {
+            Piece::Line(_) => 0,
+            Piece::Input(input) => self.shown_text(&input.id, &input.field, height, fields).len(),
+            Piece::List(list) => {
+                let field = self.shown_filter(list);
+                field.map_or(0, |field| self.shown_text(&list.id, field, height, fields).len())
+            }
+        });
+        texts.sum()
+    }
+
+    /// The text of the field in the row of a piece. None for a piece with no row on the screen, as
+    /// any number of them can show one field, unless it has the keys and so the cursor.
+    fn shown_text<'a>(&self, id: &str, field: &str, height: usize, fields: &'a JsonMap) -> &'a str {
+        let is_shown = height > 0 || self.focus.as_deref() == Some(id);
+        if is_shown { text_in(fields, field) } else { "" }
+    }
+
+    /// The field that the filter's row of a list shows, when it has one.
+    fn shown_filter<'a>(&self, list: &'a List) -> Option<&'a String> {
+        let shows = self.places.get(&list.id).is_some_and(|place| place.shows_filter);
+        list.filter.as_ref().filter(|_| shows)
+    }
+
     /// Puts the pane together. `made` has a row for each of `wanted`, in its order. In a list that
     /// wraps, only the rows say what fits on the screen, so this may still move one and set the
     /// field that holds its first item.
@@ -651,7 +678,8 @@ impl Board {
                     if self.focus.as_ref() == Some(&input.id) {
                         frame.cursor = Some(self.cursor(frame.parts.len(), input, fields));
                     }
-                    Part { id: Some(input.id.clone()), ..Part::from(input.row(fields)) }
+                    let text = self.shown_text(&input.id, &input.field, height, fields);
+                    Part { id: Some(input.id.clone()), ..Part::from(input.row(text)) }
                 }
                 Piece::List(list) => {
                     let mut rows = Vec::with_capacity(height);
@@ -672,7 +700,7 @@ impl Board {
                             |others, first, height| fitting(others, first, height, cols, clusters),
                         );
                     }
-                    let part = self.list_part(list, rows, fields);
+                    let part = self.list_part(list, rows, height, fields);
                     if self.filtering && self.focus == part.id && part.filter.is_some() {
                         let input = filter_input(list, list.filter.as_deref().unwrap_or_default());
                         let cursor = self.cursor(frame.parts.len(), &input, fields);
@@ -686,16 +714,22 @@ impl Board {
         frame
     }
 
-    fn list_part(&self, list: &List, mut rows: Vec<FrameRow>, fields: &JsonMap) -> Part {
+    fn list_part(
+        &self,
+        list: &List,
+        mut rows: Vec<FrameRow>,
+        height: usize,
+        fields: &JsonMap,
+    ) -> Part {
         let said = if rows.is_empty() {
             rows.extend(said_in(list).map(|said| Row::dim(said).into()));
             None
         } else {
             said_under(list)
         };
-        let shows_filter = self.places.get(&list.id).is_some_and(|place| place.shows_filter);
-        let filter = list.filter.as_ref().filter(|_| shows_filter);
-        let filter = filter.map(|field| filter_input(list, field).row(fields));
+        let filter = self.shown_filter(list).map(|field| {
+            filter_input(list, field).row(self.shown_text(&list.id, field, height, fields))
+        });
         let listed = Listed {
             source: Arc::clone(&list.source),
             wrap: list.wrap,
@@ -1166,9 +1200,9 @@ impl List {
 }
 
 impl Input {
-    fn row(&self, fields: &JsonMap) -> Row {
+    fn row(&self, text: &str) -> Row {
         let mut spans = self.prompt.clone();
-        spans.push(Span::plain(text_in(fields, &self.field)));
+        spans.push(Span::plain(text));
         Row { spans, ..Row::default() }
     }
 }

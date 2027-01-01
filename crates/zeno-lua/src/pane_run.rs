@@ -16,7 +16,7 @@ use mlua::{Function, Lua, MultiValue, Table, Value};
 use zeno_core::diagnostics::{LogLevel, poison};
 use zeno_core::file_ref::FileRef;
 use zeno_core::names::{Mint, Minter};
-use zeno_rows::{Board, Dropped, Frame, Item, List, Outcome, Piece, Room, Size};
+use zeno_rows::{Board, Dropped, Frame, Item, List, MOST_FRAME_BYTES, Outcome, Piece, Room, Size};
 
 use crate::breaker::Breaker;
 use crate::convert::{json_to_lua, lua_to_json, map_to_lua};
@@ -1485,11 +1485,21 @@ impl Instance {
         let Some(run) = &self.pane else { return Ok(None) };
         let Some(handler) = run.functions.draws() else { return Ok(None) };
         let (pane, made, lua) = (Arc::clone(&run.shared), Arc::clone(&run.made), self.lua.clone());
-        let Some(wanted) = pane.held().board.as_ref().map(Board::wanted) else { return Ok(None) };
+        let (wanted, mut rows_bytes) = {
+            let held = pane.held();
+            let Some(board) = &held.board else { return Ok(None) };
+            (board.wanted(), board.field_text_bytes(&held.fields))
+        };
         let mut rows = Vec::with_capacity(wanted.len());
-        let mut rows_bytes = 0;
+        let fits = |rows_bytes| {
+            if rows_bytes > MOST_FRAME_BYTES {
+                return Err("the rows on screen take more than 16 MiB".to_string());
+            }
+            Ok(())
+        };
         pane.held().only_reads = Some("row");
         let ran = self.run_step(&handler, None, || {
+            fits(rows_bytes).map_err(mlua::Error::runtime)?;
             for wanted in &wanted {
                 let Some(row) = made.get(&wanted.list).and_then(|made| made.row.as_ref()) else {
                     continue;
@@ -1503,10 +1513,7 @@ impl Instance {
                 };
                 let read = read.and_then(|row| {
                     rows_bytes += row.size_bytes();
-                    if rows_bytes > pane_ui::MOST_DRAWN_BYTES {
-                        return Err("the rows on screen take more than 16 MiB".to_string());
-                    }
-                    Ok(row)
+                    fits(rows_bytes).map(|()| row)
                 });
                 rows.push(read.map_err(|why| {
                     let key = wanted.item.key().to_json();

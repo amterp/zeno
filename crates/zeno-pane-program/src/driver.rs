@@ -14,8 +14,8 @@ use zeno_lua::kept_inputs::{Came, KeptInputs};
 use zeno_lua::pane_code::{Answer, Call, CallEnd, Emitted, Place, Queued, Told, Update};
 use zeno_lua::program_type::CONTRACT;
 use zeno_rows::{
-    Bindings, Board, Bound, Clusters, Dropped, JsonMap, Kept, ListOf, ListSource, MemoryList,
-    Outcome, Piece, Room, Size,
+    Bindings, Board, Bound, Clusters, Dropped, JsonMap, Kept, ListOf, ListSource, MOST_FRAME_BYTES,
+    MemoryList, Outcome, Piece, Room, Row, Size,
 };
 
 use crate::asking::{Answered, AskedList};
@@ -134,6 +134,7 @@ pub struct Driver {
     kept_inputs: KeptInputs,
     /// What is wrong with one of those, found as it was done.
     wrong_input: Option<String>,
+    wrong_frame: Option<String>,
     /// What the pane has yet to hear.
     news: Update,
     is_changed: bool,
@@ -226,6 +227,7 @@ impl Driver {
             under_way: UnderWay::default(),
             kept_inputs: KeptInputs::default(),
             wrong_input: None,
+            wrong_frame: None,
             news: Update::default(),
             is_changed: false,
             is_closed: false,
@@ -882,10 +884,17 @@ impl Driver {
         let Pane { board, fields, .. } = &mut self.state;
         if let Some(board) = board {
             let wanted = board.wanted();
-            let made =
-                wanted.iter().map(|wanted| wanted.item.made_row().cloned().unwrap_or_default());
-            let made = made.collect();
-            update.frame = Some(board.frame(fields, wanted, made));
+            let made = || wanted.iter().map(|wanted| wanted.item.made_row());
+            let rows_bytes: usize = made().flatten().map(Row::size_bytes).sum();
+            if rows_bytes + board.field_text_bytes(fields) > MOST_FRAME_BYTES {
+                let mib = MOST_FRAME_BYTES / 1024 / 1024;
+                self.wrong_frame = Some(format!(
+                    "the rows on screen take more than {mib} MiB, so the pane keeps its last ones"
+                ));
+            } else {
+                let made = made().map(|row| row.cloned().unwrap_or_default()).collect();
+                update.frame = Some(board.frame(fields, wanted, made));
+            }
             update.focus = Some(board.focus().unwrap_or_default().to_string());
         }
         update.fields = Some(fields.clone());
@@ -904,6 +913,11 @@ impl Driver {
     /// say that it handled many, and the first waited longest.
     pub fn handled_key(&mut self) -> Option<HandledKey> {
         self.handled_key.take()
+    }
+
+    /// Why [`Driver::update_pane`] gave no rows, since this was last asked.
+    pub fn wrong_frame(&mut self) -> Option<String> {
+        self.wrong_frame.take()
     }
 
     /// The names in the program's messages that Zeno has not known since this was last asked.

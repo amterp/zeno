@@ -17,8 +17,13 @@ pub struct Size {
     pub rows: u16,
 }
 
+/// The most that the rows of one frame may take. Zeno copies the same text for every row that shows
+/// it, so a type could fill the memory of all panes with little of its own.
+pub const MOST_FRAME_BYTES: usize = 16 * 1024 * 1024;
+
 /// Every part of a pane from the top. It holds enough to be laid out at another size at once,
-/// before the type has drawn for that size.
+/// before the type has drawn for that size. Only the text of a field is missing from a part that had
+/// no row on the screen.
 #[derive(Debug, Clone, Default)]
 pub struct Frame {
     pub parts: Vec<Part>,

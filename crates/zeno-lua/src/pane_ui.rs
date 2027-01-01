@@ -329,8 +329,8 @@ pub(crate) fn item_value(lua: &Lua, item: &Item) -> mlua::Result<Value> {
     json_to_lua(lua, &item.to_json())
 }
 
-/// The most that `draw` may return, and the most that the rows on screen may take. One table may be
-/// given many times, which takes little of Lua's memory and is copied each time.
+/// The most that `draw` may return. One table may be given many times, which takes little of Lua's
+/// memory and is copied each time.
 pub(crate) const MOST_DRAWN_BYTES: usize = 16 * 1024 * 1024;
 
 impl Made {

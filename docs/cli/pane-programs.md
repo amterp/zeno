@@ -406,6 +406,8 @@ printf '%s\n' "$open" "$key" | ./fruit-pane
   under `[plugins]` changes.
 - **A line from the program may be 8 MiB long.** A longer one is dropped with an error. Lines from Zeno
   may be longer, when they answer a request for that much, so read them with something that has no limit.
+- **The rows on screen may take 16 MiB.** Past that the pane keeps its last rows and says so. The fields of
+  your update are kept.
 - **256 requests may wait for an answer.** The next is refused with `too_many`. Zeno does 8 `exec`, 8
   requests for files or lists, 4 `copy`, 32 `call` or `open_pane` and 8 questions at once, and the others
   wait their turn. The last `read_list` for the screen of each open list stops counting toward the 8 once

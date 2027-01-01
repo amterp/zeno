@@ -577,6 +577,8 @@ fn rows_that_are_too_much_to_show_leave_the_last_ones() {
     };
     run.says(set(6));
     assert!(run.driver.update_pane().unwrap().frame.is_none(), "18 MiB of rows");
+    let wrong = run.driver.wrong_frame().expect("the program hears why");
+    assert!(wrong.contains("more than 16 MiB"), "{wrong}");
     run.says(set(5));
     assert_eq!(run.shows().len(), 5);
 }
