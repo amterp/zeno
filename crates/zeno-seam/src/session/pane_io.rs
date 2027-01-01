@@ -9,7 +9,7 @@ use zeno_core::composition::{DaemonId, FontSizeChange, PaneKey};
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
 use zeno_core::file_ref::FileRef;
-use zeno_core::input::{ImageInput, InputEvent, InputSink, NotSent, PaneInputSettings};
+use zeno_core::input::{ImageInput, InputEvent, InputSink, NotSent, PaneInput, PaneInputSettings};
 use zeno_core::intent::{
     ActionCaller, BackendIntent, ListFound, PluginActionStep, PluginAnswer, Refusal,
 };
@@ -72,15 +72,16 @@ pub(crate) fn require_links(daemon: &DaemonId, pane: &PaneId) -> Result<(), Stri
     if is_canvas { Ok(()) } else { session.require_terminal(daemon, pane) }
 }
 
-pub(crate) fn canvas_has_keyboard(window: WindowId, daemon: &DaemonId, pane: &PaneId) -> bool {
-    let session = poison::lock(&SESSION, "session");
+/// Where the keys of a canvas go before its page, while the canvas has the keyboard.
+pub(crate) fn canvas_with_keyboard(
+    window: WindowId,
+    daemon: &DaemonId,
+    pane: &PaneId,
+) -> Option<Arc<PaneInput>> {
+    let mut session = poison::lock(&SESSION, "session");
     let focused =
         session.keyboard_key(window).is_some_and(|key| &key.daemon == daemon && &key.pane == pane);
-    focused
-        && session.backends.get(daemon).is_some_and(|backend| {
-            let mirror = poison::lock(&backend.mirror, "mirror");
-            mirror.pane(pane).is_some_and(|record| record.kind.canvas().is_some())
-        })
+    focused.then(|| session.canvas_input(daemon, pane)).flatten()
 }
 
 pub(crate) struct ImageDestination {
@@ -1523,12 +1524,15 @@ pub(crate) fn prompt_of(daemon: &DaemonId, pane: &PaneId) -> Option<String> {
 pub(crate) fn reset_pane_input(settings: &PaneInputSettings) {
     set_pane_input(settings.clone());
 
-    let panes: Vec<Arc<AttachedPane>> = {
+    let (panes, canvases): (Vec<Arc<AttachedPane>>, Vec<Arc<PaneInput>>) = {
         let session = poison::lock(&SESSION, "session");
-        session.panes.values().flat_map(|panes| panes.values().map(Arc::clone)).collect()
+        (
+            session.panes.values().flat_map(|panes| panes.values().map(Arc::clone)).collect(),
+            session.canvas_inputs.values().flat_map(|held| held.values().map(Arc::clone)).collect(),
+        )
     };
-    for held in &panes {
-        held.input.resettle(settings);
+    for input in panes.iter().map(|held| &held.input).chain(canvases.iter().map(Arc::as_ref)) {
+        input.resettle(settings);
     }
     log::info("config.reload.typing", fields! { "panes" => panes.len().to_string() });
 }

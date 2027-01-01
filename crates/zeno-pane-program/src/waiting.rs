@@ -68,7 +68,7 @@ pub(crate) enum ToProgram {
     ListChanged {
         id: u64,
     },
-    /// The last one. The program `restarts` when it is to be started again with the pane's fields.
+    /// The last one. It `restarts` unless the pane closes, if only once its type can run again.
     Close {
         restarts: bool,
     },

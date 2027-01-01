@@ -32,6 +32,10 @@ impl ListSource for Overheard {
         self.list.ask(asked);
     }
 
+    fn asked(&self) -> Option<Asked> {
+        self.list.asked()
+    }
+
     fn shown(&self) -> Arc<Shown> {
         self.list.shown()
     }
@@ -42,6 +46,10 @@ impl ListSource for Overheard {
 
     fn on_screen(&self, is_on_screen: bool) {
         let _ = self.told.send(is_on_screen);
+    }
+
+    fn pages_at_once(&self) -> bool {
+        self.list.pages_at_once()
     }
 
     fn page(&self, asked: Asked, done: Paged) -> Ticket {

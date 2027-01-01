@@ -2870,6 +2870,13 @@ fn a_window_too_old_to_read_a_filter_is_offered_the_action_in_no_menu() {
         [of("fixture.old"), of("fixture.under"), of("fixture.either")]
     };
     let mut current = daemon.connect();
+    until_some("the plugin's actions", || {
+        let request = session(S::ListPluginActions(proto::ListPluginActions {}));
+        match expect(&mut current, request, proto::Outcome::Done).answer.detail {
+            Some(proto::answer::Detail::PluginActions(listed)) => listed.actions.first().cloned(),
+            other => panic!("answered with {other:?} rather than the actions"),
+        }
+    });
     let [old, under, either] = menus(&mut current);
     assert_eq!(
         (old.0, under.0, either.0),

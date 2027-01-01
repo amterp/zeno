@@ -16,7 +16,7 @@ use mlua::{Function, Lua, MultiValue, Table, Value};
 use zeno_core::diagnostics::{LogLevel, poison};
 use zeno_core::file_ref::FileRef;
 use zeno_core::names::{Mint, Minter};
-use zeno_rows::{Board, Dropped, Frame, Item, List, Outcome, Piece, Room, RowsInput, Size};
+use zeno_rows::{Board, Dropped, Frame, Item, List, Outcome, Piece, Room, Size};
 
 use crate::breaker::Breaker;
 use crate::convert::{json_to_lua, lua_to_json, map_to_lua};
@@ -60,6 +60,8 @@ struct Drew {
     moved_a_field: bool,
     /// Why the piece that the handler gave the keys to cannot have them.
     lost_focus: Option<String>,
+    /// It read `view.focus`, and the keys went to another piece of what it gave.
+    for_another_focus: bool,
 }
 
 impl Functions {
@@ -236,6 +238,10 @@ struct Held {
     /// Set while `focus` is what this handler gave the keys to, which it may do before `draw` has
     /// the piece. None there gives them to the first list.
     asked_focus: bool,
+    /// `view.focus` was read since `draw` began.
+    read_focus: bool,
+    /// How much the pieces take that the function that runs has made.
+    made_bytes: usize,
 }
 
 type Note = Box<dyn FnOnce(&Arc<Shared>) + Send>;
@@ -364,6 +370,21 @@ impl PaneShared {
                 Err(format!("`{name}` only says what the pane shows, and may not change it"))
             }
         }
+    }
+
+    /// A function of the type begins, and may make as much as any other.
+    pub(crate) fn begins_step(&self) {
+        self.held().made_bytes = 0;
+    }
+
+    /// Counts a piece that the code has just made. Lua sees next to nothing of what it takes.
+    pub(crate) fn make_piece(&self, size_bytes: usize) -> Result<(), String> {
+        let mut held = self.held();
+        held.made_bytes += size_bytes;
+        if held.made_bytes > pane_ui::MOST_DRAWN_BYTES {
+            return Err("all that this made takes more than 16 MiB".to_string());
+        }
+        Ok(())
     }
 
     /// Err when what runs only says something of the pane.
@@ -497,17 +518,18 @@ pub(crate) fn register_view(lua: &Lua, raw: &Table, pane: &Arc<PaneShared>) -> m
     view.set(
         "get",
         located(lua, move |lua, name: String| {
-            let held = this.held();
+            let mut held = this.held();
+            let text = |text: Option<&String>| match text {
+                Some(text) => lua.create_string(text).map(Value::String),
+                None => Ok(Value::Nil),
+            };
             Ok(match name.as_str() {
                 "pane" => Value::String(lua.create_string(&this.pane)?),
-                "focus" => match &held.focus {
-                    Some(focus) => Value::String(lua.create_string(focus)?),
-                    None => Value::Nil,
-                },
-                "caller" => match held.call.as_ref().and_then(|(_, call)| call.caller.as_ref()) {
-                    Some(caller) => Value::String(lua.create_string(caller)?),
-                    None => Value::Nil,
-                },
+                "focus" => {
+                    held.read_focus = true;
+                    text(held.focus.as_ref())?
+                }
+                "caller" => text(held.call.as_ref().and_then(|(_, call)| call.caller.as_ref()))?,
                 "size" => match held.size {
                     Some(size) => {
                         let table = lua.create_table()?;
@@ -640,6 +662,10 @@ pub(crate) struct PaneRun {
 /// How long an input waits for a list before the next key ends the wait.
 pub const INPUT_WAIT: Duration = Duration::from_secs(2);
 
+/// How many inputs wait for a list before the next one ends the wait. The daemon holds no more than
+/// twice as many that are not done, and once that is full it takes the next when half are done.
+const MOST_KEPT_INPUTS: usize = 500;
+
 /// Makes the state of one pane, and runs its type's file in it.
 fn make(shared: &Arc<Shared>) -> Option<Instance> {
     let pane = Arc::clone(shared.pane()?);
@@ -718,6 +744,9 @@ impl Before {
         }
         run.made = self.made;
         self.lists.put_back();
+        if let Some(board) = &run.shared.held().board {
+            board.ask_again();
+        }
         shared.state().tickers = self.timers;
         let now: Vec<(Value, Value)> =
             GivenTable::of(&run.scratch).pairs().collect::<mlua::Result<_>>()?;
@@ -783,7 +812,6 @@ impl Instance {
             Told::Key { chord } if stopped.is_none() => self.pane_key(&chord),
             Told::Drop { files } if stopped.is_none() => self.pane_drop(&files),
             Told::Input(queued) if stopped.is_none() => self.pane_input(queued),
-            Told::Input(queued) => queued.ignored(),
             Told::Focused => {
                 if let Some(board) = pane.held().board.as_ref().filter(|_| stopped.is_none()) {
                     board.reload();
@@ -795,7 +823,11 @@ impl Instance {
                     self.redraw();
                 }
             }
-            Told::Key { .. } | Told::Drop { .. } | Told::OnScreen(_) | Told::Closing { .. } => {}
+            Told::Key { .. }
+            | Told::Drop { .. }
+            | Told::Input(_)
+            | Told::OnScreen(_)
+            | Told::Closing { .. } => {}
         }
     }
 
@@ -896,23 +928,23 @@ impl Instance {
     /// Does what an input asks. One that runs a function waits while a list moves, so that Down and
     /// then Return act on one row, and those after it wait in turn.
     fn pane_input(&mut self, queued: Queued) {
-        if matches!(queued.input(), Some(RowsInput::Key(_))) {
-            self.end_a_long_wait();
-        }
+        self.end_a_long_wait(queued.is_key());
         self.take_in_turn(queued);
     }
 
     /// Drops the move that the inputs have waited for too long, and them with it. Without the move
     /// they would act on the item that the person has left.
-    fn end_a_long_wait(&mut self) {
+    fn end_a_long_wait(&mut self, is_key: bool) {
         let now = self.env.clock.monotonic();
         let Some(run) = &mut self.pane else { return };
-        if run.waiting_since.is_none_or(|since| now.saturating_sub(since) < INPUT_WAIT) {
+        let is_long =
+            run.waiting_since.is_some_and(|since| now.saturating_sub(since) >= INPUT_WAIT);
+        if !(is_key && is_long) && run.kept_inputs.len() < MOST_KEPT_INPUTS {
             return;
         }
         run.waiting_since = None;
         for queued in std::mem::take(&mut run.kept_inputs) {
-            queued.ignored();
+            queued.dropped();
         }
         if let Some(board) = &mut run.shared.held().board {
             board.drop_moves();
@@ -932,8 +964,6 @@ impl Instance {
         for queued in std::mem::take(&mut run.kept_inputs) {
             if self.shared.state().stopped.is_none() {
                 self.take_in_turn(queued);
-            } else {
-                queued.ignored();
             }
         }
         if let Some(run) = self.pane.as_mut().filter(|run| run.kept_inputs.is_empty()) {
@@ -952,7 +982,7 @@ impl Instance {
         let pane = Arc::clone(&run.shared);
         let outcome = {
             let mut held = pane.held();
-            let Held { board: Some(board), fields, .. } = &mut *held else {
+            let Held { board: Some(board), fields, focus, .. } = &mut *held else {
                 return queued.ignored();
             };
             let outcome = board.input(input, &run.functions.bindings, fields);
@@ -964,9 +994,13 @@ impl Instance {
                     | Outcome::Drop(_))
             );
             if runs && board.is_moving() {
+                queued.waits();
                 run.kept_inputs.push_back(queued);
                 run.waiting_since.get_or_insert_with(|| self.env.clock.monotonic());
                 return;
+            }
+            if focus.as_deref() != board.focus() {
+                *focus = board.focus().map(str::to_string);
             }
             outcome
         };
@@ -1215,6 +1249,7 @@ impl Instance {
             seen.clone_from(&pane.held().fields);
         }
         let (mut last_to_change, mut round, mut lost_focus) = (None, 0, None);
+        let mut drawn_for_focus = 0;
         let frame = loop {
             let now = pane.held().fields.clone();
             let names = pane.declaration.fields.iter().map(|field| field.name.as_str());
@@ -1227,6 +1262,15 @@ impl Instance {
                 }
                 if lost_focus.is_some() {
                     break None;
+                }
+                if drew.for_another_focus {
+                    if drawn_for_focus == MOST_ROUNDS {
+                        let drew = self.pane.as_ref().and_then(|run| run.functions.draws());
+                        let fault = Fault::wrong("the focus keeps changing".to_string());
+                        return Err(Box::new((drew.unwrap_or_else(|| handler.clone()), fault)));
+                    }
+                    drawn_for_focus += 1;
+                    continue;
                 }
                 let frame = self.frame()?;
                 // The rows may say that a list ends elsewhere than it was moved to.
@@ -1315,14 +1359,20 @@ impl Instance {
             return Ok(None);
         };
         let (view, pane) = (run.view.clone(), Arc::clone(&run.shared));
-        pane.held().only_reads = Some(DRAW);
+        let focus_seen = {
+            let mut held = pane.held();
+            held.only_reads = Some(DRAW);
+            held.read_focus = false;
+            held.focus.clone()
+        };
         let gave = self.run_step(&handler, None, || function.call(view));
         pane.held().only_reads = None;
         let at_fault = |fault| Box::new((handler.clone(), fault));
         let wrong = |error| at_fault(Fault::wrong(error));
         let made = pane_ui::drawn(gave.map_err(at_fault)?.front()).map_err(wrong)?;
         let mut held = pane.held();
-        let Held { board: Some(board), fields, focus, asked_focus, .. } = &mut *held else {
+        let Held { board: Some(board), fields, focus, asked_focus, read_focus, .. } = &mut *held
+        else {
             return Ok(None);
         };
         if *asked_focus && focus.is_none() {
@@ -1356,6 +1406,7 @@ impl Instance {
             *asked_focus = false;
         }
         let moved_a_field = *fields != before;
+        let for_another_focus = *read_focus && *focus != focus_seen;
         drop(held);
         if let Some(run) = &mut self.pane {
             let named = |made: Made| Some((made.piece.id()?.to_string(), made));
@@ -1364,7 +1415,7 @@ impl Instance {
         if !ran.iter().any(|ran| ran.label() == Some(DRAW)) {
             ran.push(handler);
         }
-        Ok(Some(Drew { moved_a_field, lost_focus }))
+        Ok(Some(Drew { moved_a_field, lost_focus, for_another_focus }))
     }
 
     /// Puts the rows together, with one from the type for each item on screen.
@@ -1374,6 +1425,7 @@ impl Instance {
         let (pane, made, lua) = (Arc::clone(&run.shared), Arc::clone(&run.made), self.lua.clone());
         let Some(wanted) = pane.held().board.as_ref().map(Board::wanted) else { return Ok(None) };
         let mut rows = Vec::with_capacity(wanted.len());
+        let mut rows_bytes = 0;
         pane.held().only_reads = Some("row");
         let ran = self.run_step(&handler, None, || {
             for wanted in &wanted {
@@ -1387,6 +1439,13 @@ impl Instance {
                     Err(error) if is_memory_error(&error) => return Err(error),
                     Err(error) => Err(describe(&error)),
                 };
+                let read = read.and_then(|row| {
+                    rows_bytes += row.size_bytes();
+                    if rows_bytes > pane_ui::MOST_DRAWN_BYTES {
+                        return Err("the rows on screen take more than 16 MiB".to_string());
+                    }
+                    Ok(row)
+                });
                 rows.push(read.map_err(|why| {
                     let key = wanted.item.key().to_json();
                     mlua::Error::runtime(format!(

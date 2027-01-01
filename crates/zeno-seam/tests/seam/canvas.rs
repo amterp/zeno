@@ -4,14 +4,14 @@ use std::sync::Mutex;
 use prost::Message;
 use zeno::proto::{
     CanvasChanged, CanvasDocument, CanvasKeyTarget, CanvasKind, CanvasPage, CanvasRendered,
-    CanvasScriptError, CanvasScriptErrors, Event, KeyDown, KeyEvent, OpenCanvas, OpenWindow,
-    ReadCanvas, ReadWindow, ReloadConfig, ReportCanvasScriptErrors, Request, Response, Startup,
-    WriteCanvas, canvas_script_error, event, open_canvas, request, response,
+    CanvasScriptError, CanvasScriptErrors, Event, KeyDown, KeyEvent, KeyUp, OpenCanvas, OpenWindow,
+    ReadCanvas, ReadWindow, ReloadConfig, ReportCanvasScriptErrors, Request, Response, SplitPane,
+    Startup, WriteCanvas, canvas_script_error, event, open_canvas, request, response,
 };
 use zeno_daemon_proto::{self as daemon_proto, pane_request};
 use zeno_harness::Daemon;
 use zeno_harness::requests::snapshot;
-use zeno_harness::until_some;
+use zeno_harness::{until, until_some};
 
 #[test]
 fn canvas_can_be_written_by_its_opener_and_read_as_original_bytes_or_a_page() {
@@ -268,6 +268,7 @@ fn a_canvas_with_the_keyboard_gets_keys_bound_to_terminal_text() {
             canvas_target: Some(CanvasKeyTarget {
                 daemon_id: "local".into(),
                 pane_id: pane.into(),
+                ..CanvasKeyTarget::default()
             }),
             ..KeyDown::default()
         };
@@ -278,6 +279,112 @@ fn a_canvas_with_the_keyboard_gets_keys_bound_to_terminal_text() {
     };
     assert!(press(&canvas), "the web view gets the chord");
     assert!(!press(&opener), "a pane without the keyboard gets nothing");
+}
+
+/// Counts its chords in the pane's title.
+const TAKES_KEYS: &str = r#"
+local function count(name)
+  return function(view) view.fields[name] = view.fields[name] + 1 end
+end
+return {
+  content = "web",
+  args = { url = { type = "string", default = "" } },
+  fields = { plain = { type = "int", default = 0 }, command = { type = "int", default = 0 } },
+  open = function(view, args)
+    local page = { kind = "html", body = "<p>text</p>" }
+    if args.url ~= "" then page = { kind = "url", url = args.url } end
+    zeno.canvas.write(view.pane, page)
+  end,
+  title = function(view) return view.fields.plain .. " " .. view.fields.command end,
+  keys = { r = count("plain"), ["cmd+l"] = count("command"), ["cmd+left"] = count("command") },
+}
+"#;
+
+fn key_over(pane: &str, action: &str, key: &str, held: &[&str], in_address_field: bool) -> bool {
+    let key = Some(KeyEvent {
+        action: action.into(),
+        key: key.into(),
+        modifiers: held.iter().map(ToString::to_string).collect(),
+        ..KeyEvent::default()
+    });
+    let canvas_target =
+        Some(CanvasKeyTarget { daemon_id: "local".into(), pane_id: pane.into(), in_address_field });
+    let asked = if action == "release" {
+        request::Payload::KeyUp(KeyUp { key, canvas_target })
+    } else {
+        request::Payload::KeyDown(KeyDown { key, canvas_target, ..KeyDown::default() })
+    };
+    match answer(asked, "") {
+        response::Payload::CanvasKeyHandled(handled) => handled.to_view,
+        other => panic!("a canvas key answered {other:?}"),
+    }
+}
+
+/// The keymap comes first, then the address strip's chords, then the type's, then the page.
+#[test]
+fn a_type_on_a_page_takes_its_chords_before_the_page_does() {
+    let _turn = zeno::testing::fresh_session();
+    let daemon = Daemon::start_built();
+    let config = daemon.zeno_config();
+    let panes = config.parent().unwrap().join("panes");
+    std::fs::create_dir_all(&panes).unwrap();
+    std::fs::write(panes.join("counts.lua"), TAKES_KEYS).unwrap();
+    let opener = start(&config);
+    let open = |url: &str| {
+        let split = SplitPane {
+            pane_id: opener.clone(),
+            side: "right".into(),
+            r#type: "user.counts".into(),
+            args_json: format!(r#"{{"url":"{url}"}}"#),
+            take_focus: true,
+            ..SplitPane::default()
+        };
+        // The daemon may not have read the person's types yet.
+        let pane = until_some("the pane to be made", || {
+            match answer(request::Payload::SplitPane(split.clone()), &opener) {
+                response::Payload::Made(made) => Some(made.pane_id),
+                _ => None,
+            }
+        });
+        let declared = || {
+            let panes = snapshot(&mut daemon.connect()).panes;
+            let held = panes.into_iter().find(|held| held.pane == pane)?;
+            (held.canvas()?.revision == 1).then_some(())
+        };
+        until_some("the type to write its page", declared);
+        until_some("the pane to take the keyboard", || (keyboard() == pane).then_some(()));
+        pane
+    };
+    let counted = |pane: &str, title: &str| {
+        let read = || {
+            let panes = snapshot(&mut daemon.connect()).panes;
+            panes.into_iter().find(|held| held.pane == pane).unwrap().type_title
+        };
+        until(&format!("{pane} to count {title}"), || read() == title, read);
+    };
+
+    let html = open("");
+    let first = || !key_over(&html, "press", "KeyR", &[], false);
+    until("the window to know the type's chords", first, ());
+    counted(&html, "1 0");
+    assert!(!key_over(&html, "repeated", "KeyR", &[], false));
+    counted(&html, "2 0");
+    assert!(!key_over(&html, "release", "KeyR", &[], false), "the page saw no press of it");
+    assert!(key_over(&html, "press", "KeyX", &[], false), "the type does not declare it");
+    assert!(key_over(&html, "press", "KeyR", &[], true), "it is text in the address field");
+    assert!(key_over(&html, "release", "KeyR", &[], true));
+    assert!(!key_over(&html, "press", "KeyL", &["super"], false), "this page has no strip");
+    counted(&html, "2 1");
+    let bound = key_over(&html, "press", "ArrowLeft", &["super"], false);
+    assert!(bound, "the keymap comes before a type, and the page edits text with it");
+
+    let url = open("https://example.com/");
+    let first = || !key_over(&url, "press", "KeyR", &[], false);
+    until("the window to know the type's chords", first, ());
+    counted(&url, "1 0");
+    assert!(!key_over(&url, "press", "KeyL", &["super"], false));
+    assert!(!key_over(&url, "press", "KeyR", &[], false));
+    counted(&url, "2 0");
 }
 
 #[test]

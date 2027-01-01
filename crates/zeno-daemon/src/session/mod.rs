@@ -750,29 +750,36 @@ impl Tab {
 pub(crate) struct Reply {
     pub(crate) outcome: Outcome,
     pub(crate) reason: String,
+    /// Why it was refused, in the word that a verb ends with. None when there is no better one than
+    /// `cannot`.
+    pub(crate) refused_as: Option<zeno_verbs::Reason>,
     pub(crate) detail: Option<Box<Detail>>,
 }
 
 impl Reply {
+    fn with(outcome: Outcome, reason: String) -> Reply {
+        Reply { outcome, reason, refused_as: None, detail: None }
+    }
+
     pub(crate) fn done() -> Reply {
-        Reply { outcome: Outcome::Done, reason: String::new(), detail: None }
+        Reply::with(Outcome::Done, String::new())
     }
 
     fn already() -> Reply {
-        Reply { outcome: Outcome::AlreadySo, reason: String::new(), detail: None }
+        Reply::with(Outcome::AlreadySo, String::new())
     }
 
     pub(crate) fn not_there(what: impl Into<String>) -> Reply {
-        Reply { outcome: Outcome::NotThere, reason: what.into(), detail: None }
+        Reply::with(Outcome::NotThere, what.into())
     }
 
     pub(crate) fn refused(why: impl Into<String>) -> Reply {
-        Reply { outcome: Outcome::Refused, reason: why.into(), detail: None }
+        Reply::with(Outcome::Refused, why.into())
     }
 
     /// Taken, and `why` it is not done yet.
     pub(crate) fn queued(why: String) -> Reply {
-        Reply { outcome: Outcome::Queued, reason: why, detail: None }
+        Reply::with(Outcome::Queued, why)
     }
 
     fn ended(result: Result<(), String>) -> Reply {
@@ -1585,6 +1592,13 @@ impl Session {
         }
     }
 
+    /// The type of a pane that shows a page, which takes the chords it declares and no other input.
+    pub(crate) fn type_of_page(&self, name: &str) -> Option<Arc<crate::pane_view::View>> {
+        let pane = self.find_pane(name).ok()?;
+        pane.body.canvas()?;
+        pane.view.clone()
+    }
+
     /// The screen a pane's text is read from.
     fn screen_of(pane: &Pane) -> Result<&Arc<PaneScreen>, Reply> {
         match pane.body.screen() {
@@ -1793,6 +1807,51 @@ pub(crate) mod tests {
         );
         drop(session);
         (shared, events, pid)
+    }
+
+    #[test]
+    fn only_the_code_that_a_pane_has_now_closes_it() {
+        let dir = scratch("close-for-type");
+        let (shared, _events, _pid) = mixed_tab(&dir);
+        let mut session = shared.lock();
+        session.close_for_type("terminal", || false);
+        assert!(session.runs("terminal"));
+        session.close_for_type("terminal", || true);
+        assert!(!session.runs("terminal"));
+        drop(session);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn code_that_has_ended_asks_nobody_and_calls_no_pane() {
+        use zeno_core::plugin_prompt::PluginAsks;
+
+        let dir = scratch("code-has-ended");
+        let (shared, _events, _pid) = mixed_tab(&dir);
+        let prompt = zeno_lua::prompt::Prompt {
+            id: 1,
+            plugin: zeno_lua::host::PluginId::new("test").unwrap(),
+            layer: zeno_lua::loader::Layer::Local,
+            asks: zeno_lua::prompt::Asks {
+                title: "Name?".into(),
+                kind: PluginAsks::Input { placeholder: String::new() },
+            },
+        };
+        let answered = Box::new(|_| panic!("nobody was asked"));
+        assert!(!shared.lock().ask_in_pane("terminal", prompt, answered, || false));
+
+        let latest = |is_current: bool| {
+            let call = crate::pane_view::Call {
+                method: "show".into(),
+                args: serde_json::Map::new(),
+                caller: None,
+                through: Vec::new(),
+            };
+            crate::verbs::calling::latest(&shared, "terminal", call, &|| is_current)
+        };
+        assert_eq!(latest(false), Err(zeno_verbs::Reason::Cannot));
+        assert_eq!(latest(true), Err(zeno_verbs::Reason::NoMethod));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

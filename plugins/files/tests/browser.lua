@@ -46,6 +46,14 @@ t.case("Return goes into a directory, and h goes up to the directory it left", f
   t.eq(paths(pane), { "/work", "/work/src" })
 end)
 
+t.case("a name with a line break in it shows that, and still stands for its file", function()
+  t.file_fixture(file("/odd/a\nb/new\nline.txt"), "text\n")
+  local pane = open("/odd/a\nb")
+  local view = t.view(pane)
+  t.eq({ view.title, view.rows[1], view.rows[2] }, { "a\\nb", "/odd/a\\nb", "new\\nline.txt" })
+  t.eq(paths(pane), { "/odd/a\nb", "/odd/a\nb/new\nline.txt" })
+end)
+
 t.case("h stays at the top directory", function()
   local pane = open("/")
   t.key(pane, "h")
@@ -134,6 +142,12 @@ end)
 
 t.case("the action opens a browser in the directory of its pane", function()
   local otter = t.pane{ callsign = "otter", directory = "/work" }
+  t.run_action("open", {}, { pane = otter.id })
+  t.expect_intent{ intent = "new", placement = { beside = otter.id, split = "right" } }
+end)
+
+t.case("the action opens a browser in the home directory from a pane with no directory", function()
+  local otter = t.pane{ callsign = "otter", directory = "" }
   t.run_action("open", {}, { pane = otter.id })
   t.expect_intent{ intent = "new", placement = { beside = otter.id, split = "right" } }
 end)

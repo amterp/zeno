@@ -600,6 +600,23 @@ fn send(queue: &Arc<Queue>, owed: &Owed) -> Sent {
             });
         return Sent::Unanswered { connected };
     };
+    let (sent, refused_event) = take_answer(&mut session, owed, base_rev, sizes_sent, answer);
+    drop(session);
+    if let Some(event) = refused_event {
+        ffi::emit(&event);
+    }
+    sent
+}
+
+/// Takes the daemon's answer to `owed`, and says what to tell the shell of a refusal once the
+/// session's lock is let go.
+fn take_answer(
+    session: &mut Session,
+    owed: &Owed,
+    base_rev: Option<u64>,
+    sizes_sent: Option<FontSizes>,
+    answer: daemon_proto::Answer,
+) -> (Sent, Option<Event>) {
     let taken = matches!(
         daemon_proto::Outcome::try_from(answer.outcome),
         Ok(daemon_proto::Outcome::Done | daemon_proto::Outcome::AlreadySo)
@@ -607,7 +624,7 @@ fn send(queue: &Arc<Queue>, owed: &Owed) -> Sent {
     if !taken && answer.reason == HANDING_OVER {
         // Refused without being judged, and with no workspace: the daemon taking over is the
         // one to ask. Dropping the request would undo the change at the next settle.
-        return Sent::Unanswered { connected: true };
+        return (Sent::Unanswered { connected: true }, None);
     }
     let said = match answer.detail {
         Some(daemon_proto::answer::Detail::Workspace(snapshot)) => Some(wire::read(snapshot)),
@@ -645,6 +662,14 @@ fn send(queue: &Arc<Queue>, owed: &Owed) -> Sent {
         }
         session.workspace.queue.settle_later();
     }
+    if taken
+        && let Owed::Change { change: WorkspaceChange::ForgetWindow(name), .. } = owed
+        && session.holding.holders().window(name).is_none()
+    {
+        // Whatever the answer's revision: a later workspace, heard first, may hold a new window
+        // of this name, and then `free_forgotten_names` cannot tell it from the forgotten one.
+        session.workspace.known.remove(name);
+    }
     if taken && let Some(sizes) = sizes_sent {
         // So that a pane put back to its old size while this was on its way reads as sized since.
         session.workspace.sizes_agreed = sizes;
@@ -654,17 +679,11 @@ fn send(queue: &Arc<Queue>, owed: &Owed) -> Sent {
         // An event later than this answer may have been taken first, on the reader's thread.
         if sync.confirmed.as_ref().is_none_or(|confirmed| workspace.rev >= confirmed.rev) {
             sync.confirmed = Some(workspace);
-            free_forgotten_names(&mut session);
+            free_forgotten_names(session);
         }
     }
-    drop(session);
-    if moved_on {
-        return Sent::Unanswered { connected: true };
-    }
-    if let Some(event) = refused_event {
-        ffi::emit(&event);
-    }
-    Sent::Answered
+    let sent = if moved_on { Sent::Unanswered { connected: true } } else { Sent::Answered };
+    (sent, refused_event)
 }
 
 /// Takes what `daemon` now says of the workspace: at each of its bootstraps, and at each
@@ -1656,6 +1675,42 @@ mod tests {
         });
 
         assert_eq!(shared(&sync, &FontSizes::default()).daemons, [before, after]);
+    }
+
+    /// The change that made the new window can be heard before the answer to the forgetting.
+    #[test]
+    fn a_forgotten_windows_name_is_free_when_a_new_window_has_it_before_the_answer() {
+        let _turn = crate::testing::fresh_session();
+        let mut session = poison::lock(&SESSION, "session");
+        let name = WindowName::new("window-2");
+        let snapshot = |rev, windows: &[&str]| daemon_proto::WorkspaceSnapshot {
+            workspace_rev: rev,
+            windows: windows
+                .iter()
+                .map(|window| daemon_proto::workspace_snapshot::Window {
+                    window_id: (*window).to_string(),
+                    open: true,
+                    ..daemon_proto::workspace_snapshot::Window::default()
+                })
+                .collect(),
+            ..daemon_proto::WorkspaceSnapshot::default()
+        };
+        session.workspace.known.insert(name.clone());
+        session.workspace.confirmed = Some(wire::read(snapshot(8, &["window-2"])));
+
+        let forget = Owed::Change {
+            change: WorkspaceChange::ForgetWindow(name.clone()),
+            notify_refusal: true,
+        };
+        let answer = daemon_proto::Answer {
+            outcome: daemon_proto::Outcome::Done.into(),
+            detail: Some(daemon_proto::answer::Detail::Workspace(snapshot(7, &[]))),
+            ..daemon_proto::Answer::default()
+        };
+        take_answer(&mut session, &forget, None, None, answer);
+
+        assert!(!session.workspace.known.contains(&name), "the new window reads as dropped here");
+        assert_eq!(session.workspace.confirmed.as_ref().map(|held| held.rev), Some(8));
     }
 
     fn show(window: &str, tab: &str) -> Owed {

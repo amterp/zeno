@@ -406,7 +406,7 @@ fn starting(
         Handled::Reply(reply) => {
             let refusal = match reply.outcome {
                 proto::Outcome::NotThere => api::Refusal::NotFound,
-                _ => api::Refusal::Unspecified,
+                _ => super::intents::refusal_as(reply.refused_as),
             };
             Err(Box::new(operation.refused(refusal, reply.reason)))
         }

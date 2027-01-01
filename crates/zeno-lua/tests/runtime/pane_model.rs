@@ -103,10 +103,7 @@ const MADE: &[(&str, &[&str])] = &[
     ),
     ("a_load_that_reaches_no_machine_says_so", &["so does a command"]),
     ("an_item_is_found_by_its_key", &["an item can be read by its key"]),
-    (
-        "a_pane_draws_once_for_all_that_its_lists_have_new",
-        &["the diff on screen is drawn once for a key"],
-    ),
+    ("a_key_that_moves_a_list_draws_once", &["the diff on screen is drawn once for a key"]),
     ("a_handler_that_fails_leaves_its_lists_and_rows_as_they_were", &["and a change to a list"]),
     ("a_key_after_a_move_waits_until_the_list_has_loaded", &["and the move is made once it has"]),
     (

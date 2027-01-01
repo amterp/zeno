@@ -68,6 +68,8 @@ final class PaneHeaders {
     chrome.isRows = panes[key]?.pane.isRows ?? false
     chrome.terminal?.holdsRows = chrome.isRows
     chrome.terminal?.takesDrops = panes[key]?.pane.takesDrops ?? false
+    chrome.canvas?.typeNotice = panes[key]?.pane.typeNotice
+    chrome.canvas?.takesDrops = panes[key]?.pane.takesDrops ?? false
     guard let held = panes[key] else {
       chrome.apply(header: nil)
       return

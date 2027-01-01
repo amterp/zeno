@@ -521,6 +521,108 @@ fn disk_reload_exits_nonzero_with_the_source_line_of_a_failed_plugin() {
     assert!(error.contains("init.lua:1:") && error.contains("disk plugin failure"), "{error}");
 }
 
+/// Runs a command with the plugins beside `config` as the person's own.
+fn own(daemon: &zeno_harness::Daemon, config: &Path, args: &[&str]) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_zeno"))
+        .args(args)
+        .env_clear()
+        .env("HOME", daemon.root().join("home"))
+        .env("ZENO_CONFIG", config)
+        .env("ZENO_DAEMON_SOCKET", daemon.socket_path())
+        .output()
+        .unwrap()
+}
+
+/// The files reach the daemon as the app sends them, so a module that is left out shows here.
+#[test]
+fn a_persons_own_pane_type_reaches_the_daemon_with_the_modules_it_requires() {
+    let daemon = zeno_harness::Daemon::start_with_plugins(zeno_harness::built_daemon(), &[]);
+    let config = daemon.zeno_config();
+    let home = config.parent().unwrap();
+    for (path, text) in [
+        (
+            "panes/viewer.lua",
+            "return { content = 'shell', args = {
+               [require('panes.lib.names').file] = 'string', [require('names').line] = 'int',
+             } }",
+        ),
+        ("panes/lib/names.lua", "return { file = 'from_lib' }"),
+        ("names.lua", "return { line = 'from_beside' }"),
+    ] {
+        std::fs::create_dir_all(home.join(path).parent().unwrap()).unwrap();
+        std::fs::write(home.join(path), text).unwrap();
+    }
+    let run = |args: &[&str]| {
+        let output = own(&daemon, &config, args);
+        (output.status.success(), format!("{output:?}"))
+    };
+    let (is_ok, said) = run(&["plugin", "check", home.to_str().unwrap()]);
+    assert!(is_ok, "{said}");
+    let (is_ok, said) = run(&["plugin", "reload", "--from-disk"]);
+    assert!(is_ok, "{said}");
+    zeno_harness::until(
+        "a pane of the type to be made",
+        || {
+            let new = ["pane", "new", "--no-window", "--type", "user.viewer"];
+            let (is_ok, _) = run(&[&new[..], &["from_lib=a", "from_beside=1"]].concat());
+            is_ok
+        },
+        (),
+    );
+}
+
+#[test]
+fn a_type_is_described_with_what_a_caller_may_leave_out() {
+    use serde_json::Value;
+
+    let daemon = zeno_harness::Daemon::start_with_plugins(zeno_harness::built_daemon(), &[]);
+    let config = daemon.zeno_config();
+    let types = config.with_file_name("panes");
+    std::fs::create_dir_all(&types).unwrap();
+    let counter = "return { content = 'shell',
+        args = { from = { type = 'int', default = 0 }, label = 'string' },
+        fields = { count = { type = 'int', default = 0 }, note = 'string' },
+        open = function(view, args) view.fields.note = args.label end,
+        methods = { add = {
+          args = {
+            by = { type = 'int', default = 1 }, why = 'string',
+            at = { type = 'time', optional = true },
+          },
+          run = function(view, args) view.fields.count = view.fields.count + args.by end,
+        } } }";
+    std::fs::write(types.join("counter.lua"), counter).unwrap();
+    let run = |args: &[&str]| own(&daemon, &config, args);
+    let said = run(&["plugin", "reload", "--from-disk"]);
+    assert!(said.status.success(), "{said:?}");
+    let pane = zeno_harness::until_some("a pane of the type", || {
+        let new = ["pane", "new", "--no-window", "--type", "user.counter", "label=a", "--json"];
+        let made = run(&new);
+        let made: Value = serde_json::from_slice(&made.stdout).ok()?;
+        made["pane"].as_str().map(str::to_string)
+    });
+
+    let described = run(&["pane", "describe", &pane]);
+    let described = String::from_utf8(described.stdout).unwrap();
+    assert!(described.contains("add [at=time] [by=int] why=string"), "{described}");
+
+    let described = run(&["pane", "describe", &pane, "--json"]);
+    let described: Value = serde_json::from_slice(&described.stdout).unwrap();
+    let required = |params: &Value| -> Vec<(String, bool)> {
+        let params = params.as_array().unwrap().iter();
+        let required = |param: &Value| param["required"].as_bool().unwrap_or_default();
+        params.map(|param| (param["name"].as_str().unwrap().into(), required(param))).collect()
+    };
+    let named = |name: &str, is_required| (name.to_string(), is_required);
+    assert_eq!(required(&described["args"]), [named("from", false), named("label", true)]);
+    assert_eq!(required(&described["fields"]), [named("count", false), named("note", true)]);
+
+    let refused = run(&["pane", "call", &pane, "add"]);
+    let refused = String::from_utf8(refused.stderr).unwrap();
+    assert!(refused.contains("`add` takes [at=time] [by=int] why=string"), "{refused}");
+    let called = run(&["pane", "call", &pane, "add", "why=so"]);
+    assert!(called.status.success(), "{called:?}");
+}
+
 #[test]
 fn disk_reload_refuses_an_unclosed_link_pattern_at_its_source_line() {
     use zeno_daemon_proto::{
@@ -699,7 +801,7 @@ zeno.action("placed", { title = "Placed", run_on = "workstation" },
         daemon_proto::Outcome::Done,
     );
     let window = window_over_ssh(&laptop, &ssh, Some((pane, &command)));
-    let app = ssh.socket_path().with_file_name("window-release-1.sock");
+    let app = ssh.socket_path().with_file_name("window-daemon-1.sock");
     std::os::unix::fs::symlink(window, &app).unwrap();
     let from_ssh = |args: &[&str]| {
         let mut cli = Command::new(env!("CARGO_BIN_EXE_zeno"));
@@ -765,6 +867,7 @@ zeno.action("placed", { title = "Placed", run_on = "workstation" },
     let status = daemon_cli(&laptop, None, &["plugin", "status", "scratch"]);
     assert!(String::from_utf8_lossy(&status.stdout).contains("disabled"));
 
+    std::fs::remove_file(&app).unwrap();
     let missing_window = ssh.root().join("absent.sock");
     let local = from_ssh(&["plugin", "list"]).env("ZENO_SOCKET", &missing_window).output().unwrap();
     assert!(local.status.success(), "{local:?}");

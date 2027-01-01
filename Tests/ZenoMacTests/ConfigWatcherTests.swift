@@ -241,6 +241,64 @@ func aLinkedConfigIsReadAgainOnceItsTargetComesBack(withItsDirectory: Bool) asyn
 }
 
 @MainActor
+@Test(arguments: [
+  "panes/lib/deeper", "tests", "plugins/mine/panes/lib/deeper", "plugins/mine/lib/deeper",
+])
+func aModuleInAFolderIsReadAgainWhenItIsSaved(in place: String) async throws {
+  let scratch = try Scratch()
+  defer { scratch.remove() }
+  let library = scratch.directory.appendingPathComponent(place, isDirectory: true)
+  try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
+  let module = library.appendingPathComponent("names.lua")
+  try Data("return {}\n".utf8).write(to: module)
+  let calls = Reloads()
+  let watcher = calls.watch(scratch.config)
+  #expect(watcher.start())
+
+  try scratch.writeInPlace("return { 'a' }\n", to: module)
+  await until("a module saved in place to be noticed") { calls.count >= 1 }
+  watcher.stop()
+}
+
+@MainActor
+@Test(arguments: ["panes", "plugins/mine"])
+func aModuleInALinkedFolderIsReadAgainWhenItIsSaved(in place: String) async throws {
+  let scratch = try Scratch()
+  defer { scratch.remove() }
+  let elsewhere = try Scratch()
+  defer { elsewhere.remove() }
+  let files = FileManager.default
+  let holder = scratch.directory.appendingPathComponent(place, isDirectory: true)
+  try files.createDirectory(at: holder, withIntermediateDirectories: true)
+  try files.createSymbolicLink(
+    at: holder.appendingPathComponent("lib"), withDestinationURL: elsewhere.directory)
+  // A link back to its own folder, which must not be followed for ever.
+  try files.createSymbolicLink(
+    at: elsewhere.directory.appendingPathComponent("again"),
+    withDestinationURL: elsewhere.directory)
+  let module = elsewhere.directory.appendingPathComponent("names.lua")
+  try Data("return {}\n".utf8).write(to: module)
+  let calls = Reloads()
+  let watcher = calls.watch(scratch.config)
+  #expect(watcher.start())
+
+  try scratch.writeInPlace("return { 'a' }\n", to: module)
+  await until("a module in a linked folder to be noticed") { calls.count >= 1 }
+  watcher.stop()
+}
+
+@MainActor
+@Test func aFolderOfManyFilesIsWatchedOnlyUpToTheMostPaths() throws {
+  let scratch = try Scratch()
+  defer { scratch.remove() }
+  for number in 0...ConfigWatcher.mostPathsInOnePlugin {
+    try Data().write(to: scratch.directory.appendingPathComponent("\(number).lua"))
+  }
+  let paths = ConfigWatcher.pluginCode(in: scratch.directory)
+  #expect(paths.count == ConfigWatcher.mostPathsInOnePlugin)
+}
+
+@MainActor
 @Test(arguments: ["panes", "plugins/mine/panes"], ["notes.lua", "notes.toml"])
 func aPaneTypeIsReadAgainWhenItIsAddedAndWhenItIsSaved(in place: String, as name: String)
   async throws

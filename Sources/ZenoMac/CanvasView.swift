@@ -293,7 +293,16 @@ final class CanvasView: NSView, PaneContent {
   private let browser: any CanvasBrowser
   private let now: () -> ContinuousClock.Instant
   var openLink: (URL) -> Void
-  private let errorLabel = NSTextField(wrappingLabelWithString: "")
+  let errorLabel = NSTextField(wrappingLabelWithString: "")
+  /// Whether files dropped on the pane are for its type, rather than for the page.
+  var takesDrops = false
+  var onFilesDropped: (@MainActor ([String]) -> Void)?
+  var onPaneFilesDropped: (@MainActor ([PaneFile]) -> Void)?
+  /// What the pane's type says. The pane's header shows it over any page, cut to what fits, and
+  /// this view shows it whole for as long as there is no page.
+  var typeNotice: TypeNotice? {
+    didSet { if typeNotice != oldValue { showEmpty() } }
+  }
   let strip = CanvasStrip(frame: .zero)
   let errorBanner = CanvasErrorBanner(frame: .zero)
   /// What the scripts of the HTML page being loaded or shown have failed with, and the revision
@@ -329,6 +338,7 @@ final class CanvasView: NSView, PaneContent {
   private var stopObserving: (@MainActor () -> Void)?
   private var work: Task<Void, Never>?
   private var loading = false
+  /// The newest revision this view was told of, which is 0 before the canvas's first write.
   private var latest: UInt64?
   /// Whether the newest page could not be read from its daemon, which leaves the error on
   /// screen: no later revision is coming to replace it.
@@ -354,6 +364,7 @@ final class CanvasView: NSView, PaneContent {
   /// Told the title a URL canvas's page gives itself while that is what `title` shows, and nil
   /// once it is not. Only this view knows it, and the agent list draws it too.
   var onPageTitleChanged: ((String?) -> Void)?
+  /// Offers Zeno a key before the page or the address field gets it, and says whether they do.
   var sendKey: ((NSEvent) -> Bool)?
   /// Carries out a call this canvas's page made through `window.zeno`.
   var onBridgeCall: ((PaneKey, CanvasBridgeCall, @escaping CanvasBridgeReply) -> Void)?
@@ -371,6 +382,8 @@ final class CanvasView: NSView, PaneContent {
   private(set) var title: String
   /// Whether `title` came from the page rather than from whoever opened the canvas.
   private(set) var titleIsFromPage = false
+
+  var isEditingAddress: Bool { strip.isEditing }
 
   /// Whether a URL canvas's page is shown, with its strip.
   var showsWebPage: Bool { !strip.isHidden }
@@ -439,6 +452,7 @@ final class CanvasView: NSView, PaneContent {
       self?.scriptFailed(error, revision: revision)
     }
 
+    registerForDraggedTypes([.fileURL, FileDrag.type])
     setPageSource(source)
     request(revision)
   }
@@ -473,6 +487,33 @@ final class CanvasView: NSView, PaneContent {
     errorLabel.frame = bounds.insetBy(dx: min(16, bounds.width / 4), dy: 0)
   }
 
+  // Files dropped for the pane's type. The page's own view passes on the drags this one takes.
+
+  /// Whether what is dragged is files that the pane's type gets.
+  func takesDrag(_ info: NSDraggingInfo) -> Bool {
+    guard !closed, takesDrops else { return false }
+    return !paneFiles(info).isEmpty || !SurfaceView.droppedPaths(info.draggingPasteboard).isEmpty
+  }
+
+  override func draggingEntered(_ info: NSDraggingInfo) -> NSDragOperation {
+    takesDrag(info) ? .copy : []
+  }
+
+  override func draggingUpdated(_ info: NSDraggingInfo) -> NSDragOperation {
+    takesDrag(info) ? .copy : []
+  }
+
+  override func performDragOperation(_ info: NSDraggingInfo) -> Bool {
+    guard takesDrag(info) else { return false }
+    let files = paneFiles(info)
+    if files.isEmpty {
+      onFilesDropped?(SurfaceView.droppedPaths(info.draggingPasteboard))
+    } else {
+      onPaneFilesDropped?(files)
+    }
+    return true
+  }
+
   /// The view inside a canvas's page that `responder` is, or is inside of. Nil for anything
   /// else, the canvas view itself included: that one holds the keyboard while no page is shown.
   static func pageView(holding responder: NSResponder?) -> NSView? {
@@ -504,7 +545,7 @@ final class CanvasView: NSView, PaneContent {
     }
     if !browser.view.isHidden, let target = browser.focusTarget {
       if current !== target, current?.isDescendant(of: target) != true {
-        window.makeFirstResponder(target)
+        window.giveKeyboard(to: target)
       }
     } else if current !== self {
       window.makeFirstResponder(self)
@@ -611,9 +652,16 @@ final class CanvasView: NSView, PaneContent {
       return
     }
     latest = revision
+    showEmpty()
     pendingEvents.removeAll { $0.revision < revision }
     if loading { browser.cancelLoad() }
     fetchIfIdle()
+  }
+
+  private func showEmpty() {
+    guard !closed, latest == 0 else { return }
+    errorLabel.stringValue = typeNotice?.text ?? ""
+    errorLabel.isHidden = typeNotice == nil
   }
 
   /// A picture of the page this canvas shows, once it shows one.
@@ -629,6 +677,9 @@ final class CanvasView: NSView, PaneContent {
     _ ask: () async throws -> Answer
   ) async throws -> Answer {
     guard !closed else { throw CanvasRefusal(reason: "the canvas closed") }
+    guard latest != 0 else {
+      throw CanvasRefusal(reason: "nothing is written to the canvas yet")
+    }
     guard displayed != nil else {
       throw CanvasRefusal(
         reason: readFailed
@@ -698,7 +749,7 @@ final class CanvasView: NSView, PaneContent {
   }
 
   private func fetchIfIdle() {
-    guard !closed, work == nil, let revision = latest else { return }
+    guard !closed, work == nil, let revision = latest, revision > 0 else { return }
     if let processRecovery, processRecovery.revision == revision, processRecovery.exhausted {
       return
     }
@@ -947,7 +998,7 @@ final class CanvasView: NSView, PaneContent {
 
   private func focusPage() {
     guard let window, let target = browser.focusTarget else { return }
-    window.makeFirstResponder(target)
+    window.giveKeyboard(to: target)
   }
 
   /// What somebody typed in the address field becomes a web address: one with no scheme gets

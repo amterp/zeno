@@ -58,7 +58,7 @@ fn the_part_on_the_right_keeps_to_the_edge_and_cuts_the_left() {
 #[test]
 fn the_part_on_the_left_stays_and_leaves_room_for_the_text() {
     let row = Row { left: vec![Span::plain(" 12 ")], ..Row::plain("abcdefgh") };
-    let at = |cols| wrapped(&row, cols, one_cell_each).iter().map(LaidRow::text).collect();
+    let at = |cols| wrapped(&row, cols, 99, one_cell_each).iter().map(LaidRow::text).collect();
     let at: [Vec<String>; 3] = [12, 7, 3].map(at);
     assert_eq!(
         at,
@@ -96,6 +96,43 @@ fn a_long_row_goes_on_below_when_its_list_wraps() {
     assert_eq!(texts(&laid), ["abc", "def", "gh", "xy", "las", "t"]);
 }
 
+thread_local! {
+    static MOST_BYTES_READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn watched(text: &str) -> Vec<(&str, u8)> {
+    MOST_BYTES_READ.with(|most| most.set(most.get().max(text.len())));
+    one_cell_each(text)
+}
+
+#[test]
+fn of_a_long_text_only_what_may_show_is_laid_out() {
+    let long = "x".repeat(1 << 20);
+    for wrap in [true, false] {
+        let laid = frame(vec![listing(&[&long, "next"], 0, wrap)]).laid_out(size(20, 4), watched);
+        assert_eq!(laid.rows[0].text(), "x".repeat(20));
+        assert_eq!(laid.rows[3].text(), if wrap { "x".repeat(20) } else { String::new() });
+        let most = MOST_BYTES_READ.with(std::cell::Cell::take);
+        assert!(most < 20_000, "{most} bytes were cut into clusters for four short rows");
+    }
+}
+
+/// A letter and the accents on it are one cell.
+fn accented(text: &str) -> Vec<(&str, u8)> {
+    let starts = text.char_indices().filter(|(_, c)| *c != '\u{301}').map(|(at, _)| at);
+    let starts: Vec<usize> = starts.chain([text.len()]).collect();
+    starts.windows(2).map(|ends| (&text[ends[0]..ends[1]], 1)).collect()
+}
+
+#[test]
+fn a_letter_with_many_accents_leaves_room_for_the_next() {
+    let text = format!("a{}bc", "\u{301}".repeat(1000));
+    for wrap in [true, false] {
+        let laid = frame(vec![listing(&[&text], 0, wrap)]).laid_out(size(2, 1), accented);
+        assert!(laid.rows[0].text().ends_with('b'), "{wrap}");
+    }
+}
+
 #[test]
 fn text_is_cut_and_wrapped_between_clusters_and_loses_control_characters() {
     fn two_each(text: &str) -> Vec<(&str, u8)> {
@@ -103,9 +140,13 @@ fn text_is_cut_and_wrapped_between_clusters_and_loses_control_characters() {
     }
     let row = Row::plain("a\u{1b}b\nc");
     assert_eq!(line(&row, 5, two_each).text(), "ab");
-    let rows: Vec<String> = wrapped(&row, 5, two_each).iter().map(LaidRow::text).collect();
+    let rows: Vec<String> = wrapped(&row, 5, 99, two_each).iter().map(LaidRow::text).collect();
     assert_eq!(rows, ["ab", "c"]);
-    assert_eq!(wrapped(&row, 1, two_each).len(), 3, "a letter to a row, though it does not fit");
+    assert_eq!(
+        wrapped(&row, 1, 99, two_each).len(),
+        3,
+        "a letter to a row, though it does not fit"
+    );
 }
 
 #[test]

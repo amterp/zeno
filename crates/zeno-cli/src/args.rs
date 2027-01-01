@@ -35,7 +35,7 @@ use zeno_proto::{
     ToggleSidebar, UpgradeZeno, WatchPanes, WriteCanvas, ZoomPane, request,
 };
 
-use crate::pane_type::Task;
+use crate::pane_type::{Misuse, Task, Verb};
 use crate::telemetry::TelemetryTask;
 use crate::{docs, environment};
 
@@ -1339,18 +1339,33 @@ fn with_pane_tip(mut error: clap::Error, argv: &[String]) -> clap::Error {
 /// clap's refusal of a word it did not expect. The words after `pane new --type NAME` are the
 /// type's arguments, so clap itself also accepts one where no type is named.
 fn unexpected_word_after_new(word: &str) -> Failure {
+    misused("new", Misuse::Unexpected(word.to_string()))
+}
+
+/// clap's refusal of the words of a verb of `zeno pane`, for what clap cannot check itself.
+fn misused(verb: &str, misuse: Misuse) -> Failure {
     use clap::error::{ContextKind, ContextValue, ErrorKind};
-    let mut error = clap::Error::new(ErrorKind::UnknownArgument);
+    let (kind, argument) = match misuse {
+        Misuse::Unexpected(word) => (ErrorKind::UnknownArgument, ContextValue::String(word)),
+        Misuse::Missing(name) => {
+            (ErrorKind::MissingRequiredArgument, ContextValue::Strings(vec![name.to_string()]))
+        }
+        Misuse::NoPane(why) => {
+            let why = format!("invalid value '' for '<REF>': {why}\n");
+            return Failure::Usage(Box::new(clap::Error::raw(ErrorKind::ValueValidation, why)));
+        }
+    };
+    let mut error = clap::Error::new(kind);
     let mut command = Cli::command();
     command.build();
-    if let Some(new) =
-        command.find_subcommand_mut("pane").and_then(|pane| pane.find_subcommand_mut("new"))
+    if let Some(verb) =
+        command.find_subcommand_mut("pane").and_then(|pane| pane.find_subcommand_mut(verb))
     {
-        error = error.with_cmd(new);
-        error.insert(ContextKind::Usage, ContextValue::StyledStr(new.render_usage()));
+        error = error.with_cmd(verb);
+        error.insert(ContextKind::Usage, ContextValue::StyledStr(verb.render_usage()));
     }
-    error.insert(ContextKind::InvalidArg, ContextValue::String(word.to_string()));
-    let argv = ["pane", "new"].map(str::to_string);
+    error.insert(ContextKind::InvalidArg, argument);
+    let argv = ["pane", verb].map(str::to_string);
     Failure::Usage(Box::new(with_pane_tip(error, &argv)))
 }
 
@@ -2195,7 +2210,7 @@ enum Doing {
     },
 
     #[command(flatten)]
-    ByType(Task),
+    ByType(Verb),
 
     /// Say what agent detection makes of a pane's screen, rule by rule
     //
@@ -3242,6 +3257,28 @@ impl Asking {
         )
     }
 
+    /// Whether it asks a daemon without first finding its window, so that an environment naming two
+    /// Zenos has to be looked for.
+    pub(crate) fn may_pass_its_window_by(&self) -> bool {
+        if matches!(self, Asking::Plugin(PluginTask::Check(_) | PluginTask::Test { .. })) {
+            return false;
+        }
+        self.asks_a_pane_type()
+            || (self.chosen_without_a_window().is_none()
+                && matches!(
+                    self,
+                    Asking::Action(_)
+                        | Asking::ChangeWindow { .. }
+                        | Asking::CloseWindow(_)
+                        | Asking::Lua(_)
+                        | Asking::MakeWindow(_)
+                        | Asking::Plugin(_)
+                        | Asking::ReopenWindow(_)
+                        | Asking::Schedule(_)
+                        | Asking::WorkspaceVerb { .. }
+                ))
+    }
+
     /// The command and the variable that says which Zeno it acts on, for one that acts on a daemon
     /// or a home without asking a window. `--socket` would otherwise be ignored, and the command
     /// carried out on the Zeno this runs in.
@@ -3819,7 +3856,9 @@ fn pane(
             turn: *turn,
             ..ReadPane::default()
         })),
-        Doing::ByType(task) => Asking::PaneType(task.clone()),
+        Doing::ByType(verb) => {
+            Asking::PaneType(verb.clone().task().map_err(|misuse| misused(verb.name(), misuse))?)
+        }
         Doing::Detect { pane, manifest, screen, .. } => {
             let manifest =
                 manifest.as_ref().map(|path| local_path(path, here, "--manifest")).transpose()?;

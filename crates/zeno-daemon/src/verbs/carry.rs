@@ -13,7 +13,7 @@ use zeno_core::fields;
 use zeno_core::names::{Mint, Minter};
 use zeno_daemon_proto::{self as proto, making, pane_request};
 use zeno_lua::group_change::GroupChange;
-use zeno_lua::host::{Delivery, Intent, TurnBy};
+use zeno_lua::host::{Delivery, Intent, StillRuns, TurnBy};
 use zeno_msg::Away;
 use zeno_verbs::{
     Detail, Ending, Episode, EpisodeWant, GuardWord, Reason, Scalar, Unless, UseId, Want,
@@ -257,6 +257,16 @@ pub(super) fn carry(
     }
 }
 
+/// Refuses what the code of a pane asked for its own pane once other code has followed it there.
+/// Asked under the session's lock, which code is started and stopped with.
+fn check_runs(by_own: Option<&StillRuns>) -> Result<(), Ending> {
+    if by_own.is_none_or(StillRuns::is_current) {
+        return Ok(());
+    }
+    let message = "the code of the pane's type that asked for this has ended".to_string();
+    Err(Ending::refused(Reason::Cannot).with(Detail::Explanation { message }))
+}
+
 /// Carries out a verb that queues nothing on its pane: it acts now, or is refused.
 fn act(
     verbs: &Arc<Verbs>,
@@ -270,18 +280,23 @@ fn act(
         return Carried::Ended(ending);
     }
     match intent {
-        Intent::Close { pane, after_turn: true, .. } => {
-            let queued = shared.lock().queue_close_expecting(pane, &intent.guards().expect);
+        Intent::Close { pane, after_turn: true, by_own, .. } => {
+            let mut session = shared.lock();
+            if let Err(ending) = check_runs(by_own.as_ref()) {
+                return Carried::Ended(ending);
+            }
+            let queued = session.queue_close_expecting(pane, &intent.guards().expect);
+            drop(session);
             if queued.outcome == zeno_verbs::Outcome::Done {
                 shared.doorbell.nudge();
             }
             Carried::Ended(queued)
         }
-        Intent::Close { pane, .. } => {
-            match shared.lock().close_expecting(pane, &intent.guards().expect) {
-                Ok(()) => Carried::Ended(Ending::done()),
-                Err(ending) => Carried::Ended(ending),
-            }
+        Intent::Close { pane, by_own, .. } => {
+            let mut session = shared.lock();
+            let closed = check_runs(by_own.as_ref())
+                .and_then(|()| session.close_expecting(pane, &intent.guards().expect));
+            Carried::Ended(closed.map_or_else(|ending| ending, |()| Ending::done()))
         }
         Intent::Post { .. } | Intent::Ring { .. } => {
             said(&post(verbs, shared, use_id, by, intent, None))
@@ -475,7 +490,9 @@ fn make(verbs: &Arc<Verbs>, shared: &Arc<Shared>, use_id: &UseId, intent: &Inten
         Err(reply) if reply.outcome == proto::Outcome::NotThere => {
             return refused(Reason::NoPane, &reply.reason);
         }
-        Err(reply) => return refused(Reason::Cannot, &reply.reason),
+        Err(reply) => {
+            return refused(reply.refused_as.unwrap_or(Reason::Cannot), &reply.reason);
+        }
     };
     drop(session);
     // Shared with this thread so that a start no thread could be had for gives its pane's id,
@@ -714,7 +731,13 @@ fn close_with_parent(
     if let Err(ending) = verbs.begin(use_id) {
         return Carried::Ended(ending);
     }
-    match shared.lock().close_with_parent(pane, expect, expected) {
+    let mut session = shared.lock();
+    if let Intent::Close { by_own, .. } = intent
+        && let Err(ending) = check_runs(by_own.as_ref())
+    {
+        return Carried::Ended(ending);
+    }
+    match session.close_with_parent(pane, expect, expected) {
         Ok(()) => Carried::Ended(Ending::done()),
         Err(Ok(word)) => Carried::Ended(Ending::guard(word)),
         Err(Err(reason)) => Carried::Ended(ending_for(reason, None)),

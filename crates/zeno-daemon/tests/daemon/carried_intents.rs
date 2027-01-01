@@ -327,7 +327,7 @@ fn far_pending(far: &Daemon) -> Vec<i32> {
 }
 
 /// Sends `far`'s daemon `signal`, such as `-STOP`.
-fn signal(far: &Daemon, signal: &str) {
+pub(crate) fn signal(far: &Daemon, signal: &str) {
     let pid = far.pid().to_string();
     let sent = std::process::Command::new("kill").args([signal, &pid]).status();
     assert!(sent.is_ok_and(|status| status.success()), "kill {signal} {pid}");

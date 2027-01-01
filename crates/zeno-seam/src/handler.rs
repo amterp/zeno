@@ -2094,10 +2094,10 @@ fn canvas_key(
     let pane = PaneId::new(&target.pane_id);
     // Every key, `[text]` chords included: those are bytes for a terminal, and a canvas has none.
     // A field in the page wants ⌘⌫ and ⌥← to edit its text, as every other macOS field does.
-    let mut to_view = session::canvas_has_keyboard(window, &daemon, &pane)
-        && !session::keys_held_for_types().takes(&key);
+    let input = session::canvas_with_keyboard(window, &daemon, &pane);
+    let held_for_a_type = || session::keys_held_for_types().takes(&key);
     // Except a URL canvas's own chords, which are no menu's and so arrive here.
-    if to_view
+    if input.is_some()
         && let Some(action) = session::canvas_navigation::action_for_key(&key)
         && session::canvas_navigation::require_url_canvas(&daemon, &pane).is_ok()
     {
@@ -2111,8 +2111,21 @@ fn canvas_key(
         if !matches!(ran.payload, Some(response::Payload::Ok(_))) {
             return ran;
         }
-        to_view = false;
+        // No release came for a key let go under ⌘, and this press ends that one.
+        held_for_a_type();
+        return canvas_key_handled(false);
     }
+    canvas_key_handled(match input {
+        Some(_) if target.in_address_field => !held_for_a_type(),
+        Some(input) => !input.send_to_type(&key),
+        None => {
+            held_for_a_type();
+            false
+        }
+    })
+}
+
+fn canvas_key_handled(to_view: bool) -> Response {
     Response {
         payload: Some(response::Payload::CanvasKeyHandled(proto::CanvasKeyHandled { to_view })),
     }
@@ -4115,6 +4128,7 @@ fn read_window(window: WindowId, layout: bool) -> Response {
             groups: now.groups,
             quick_terminal: now.quick_terminal.map(Box::new),
             parent_callsigns,
+            knows_pane_types: true,
         })),
     }
 }
@@ -5038,7 +5052,7 @@ fn canvas_navigate(window: WindowId, navigate: &proto::CanvasNavigate, from: &st
     // that already has it: any pane can ask, and one asking for another would take the keys
     // from whatever somebody is typing into.
     if navigate.step() == proto::CanvasStep::FocusUrl
-        && !session::canvas_has_keyboard(window, &found.daemon, pane)
+        && session::canvas_with_keyboard(window, &found.daemon, pane).is_none()
     {
         return Response::failure(
             "the address field takes the keyboard only in the canvas that already has it; \

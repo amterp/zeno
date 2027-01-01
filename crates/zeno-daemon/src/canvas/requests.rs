@@ -7,7 +7,7 @@ use zeno_core::fields;
 use zeno_core::telemetry::event::{ErrorCode, Subsystem};
 use zeno_daemon_proto as proto;
 
-use super::{Canvas, Document, Stage, WriteError, validate};
+use super::{Canvas, Document, Stage, WriteError, nothing_written_refusal, validate};
 use crate::api::Cause;
 use crate::clock;
 use crate::session::{Reply, Session, Shared};
@@ -137,6 +137,9 @@ fn read_back(
     canvas: &Canvas,
     recovering: &mut bool,
 ) -> Answer {
+    if !*recovering && held_revision(shared, name, serial)? == 0 {
+        return Err(Failure::invalid(nothing_written_refusal(name)));
+    }
     let document = read_document(shared, name, serial, recovering, None)?;
     Ok(Reply {
         detail: Some(Box::new(Detail::CanvasRead(proto::CanvasRead {
@@ -146,6 +149,11 @@ fn read_back(
         }))),
         ..Reply::done()
     })
+}
+
+fn held_revision(shared: &Shared, name: &str, serial: u64) -> Result<u64, Failure> {
+    let session = shared.lock();
+    session.canvas_record(name, serial).map(|held| held.revision).map_err(Failure::request)
 }
 
 fn read_document(
@@ -194,15 +202,12 @@ fn written(
     let content =
         content.ok_or_else(|| Failure::invalid("the request carries no canvas document"))?;
     validate(&content).map_err(Failure::invalid)?;
-    let revision = shared
-        .lock()
-        .canvas_record(name, serial)
-        .map_err(Failure::request)?
-        .revision
+    let held = held_revision(shared, name, serial)?;
+    let revision = held
         .checked_add(1)
         .ok_or_else(|| Failure::invalid(format!("canvas {name} has no revisions left")))?;
     let document = Document { revision, content };
-    match shared.canvases.write(name, &document, false, |stage| fault(shared, stage, false)) {
+    match shared.canvases.write(name, &document, held == 0, |stage| fault(shared, stage, false)) {
         Ok(()) => changed(shared, name, serial, &document, cause)?,
         Err(failed) => {
             let mut refusal = write_refusal(shared, name, &failed);

@@ -5006,7 +5006,8 @@ message ProgramStatus {
 // What a pane's record says of the document it holds. Since 1.17.
 message Canvas {
   // Counts the document's writes from 1, which CreateCanvas's is. Written to the canvas's file
-  // with the document, so it goes on from where it was after a restart or a handoff.
+  // with the document, so it goes on from where it was after a restart or a handoff. Since 1.32 it
+  // is 0, with no kind, for a pane made from its type (`Create.type`) before its first write.
   uint64 revision = 1;
   CanvasKind kind = 2;
   string title = 3;
@@ -7207,6 +7208,9 @@ message TabPartReply {
   uint64 window_float_rev = 7;
   // Since 1.28.
   Reopened reopened = 12;
+  // Since 1.32. Why it was refused, in the word that a verb ends with, when there is a better one
+  // than `cannot`.
+  string refused_as = 13;
 }
 
 message PeerCall {

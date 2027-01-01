@@ -82,9 +82,23 @@ pub(crate) fn ask_routed(
         let response = live.answer.and_then(|response| as_asked(&live.path, &request, response))?;
         return Ok((live.path, response));
     }
+    refuse_a_type_it_would_skip(&live, &request)?;
     let stream = live.connect()?;
     let response = exchange(&live.path, stream, &request, patience)?;
     Ok((live.path, response))
+}
+
+/// An app from before pane types skips the type of a new pane, makes a shell and says it is done.
+fn refuse_a_type_it_would_skip(live: &Live, request: &Request) -> Result<(), Trouble> {
+    let Some(request::Payload::SplitPane(split)) = &request.payload else { return Ok(()) };
+    if split.r#type.is_empty() || live.window().is_none_or(|window| window.knows_pane_types) {
+        return Ok(());
+    }
+    Err(Trouble::Refused(format!(
+        "the Zeno app at {} is from before pane types and cannot make a pane of the type {}, so \
+         nothing was made. Update the app, with `zeno upgrade` on the machine it runs on.",
+        live.path, split.r#type
+    )))
 }
 
 /// A watch that has been sent, and the answers still to come on its connection.
@@ -523,14 +537,7 @@ fn reach(
     if let Some(path) = own {
         match probed(path, probe, within).and_then(|live| of_the_daemon(live, environment)) {
             Ok(live) => return Ok(live),
-            Err(miss @ Miss::Elsewhere(_)) => {
-                return Err(Trouble::Refused(format!(
-                    "{} That is the window ${} names. Name the window you mean with --socket, or \
-                     unset one of the two.",
-                    miss.said(path),
-                    environment::WINDOW_SOCKET
-                )));
-            }
+            Err(miss @ Miss::Elsewhere(_)) => return Err(two_zenos(path, &miss)),
             Err(miss) => missed.push((path.clone(), miss)),
         }
     }
@@ -544,6 +551,34 @@ fn reach(
     let any_will_do = request.payload.as_ref().is_some_and(zeno_proto::any_window_will_do);
     let subject = subject(request);
     choose(live, subject, any_will_do).map_err(|live| several(&live, subject))
+}
+
+fn two_zenos(path: &str, miss: &Miss) -> Trouble {
+    Trouble::Refused(format!(
+        "{} That is the window ${} names. Name the window you mean with --socket, or unset one of \
+         the two.",
+        miss.said(path),
+        environment::WINDOW_SOCKET
+    ))
+}
+
+/// An error when the environment names a window and the daemon of another Zeno. For a command that
+/// asks the daemon, which would not find out.
+pub(crate) fn refuse_two_zenos(environment: &BTreeMap<String, String>) -> Result<(), Trouble> {
+    let named = |variable| environment.get(variable).filter(|path: &&String| !path.is_empty());
+    let (Some(path), Some(daemon)) =
+        (named(environment::WINDOW_SOCKET), named(crate::daemon::SOCKET))
+    else {
+        return Ok(());
+    };
+    if is_forwarded_to(path, daemon) {
+        return Ok(());
+    }
+    let asked = probed(path, &probe(environment), ALIVE_WITHIN);
+    match asked.and_then(|live| of_the_daemon(live, environment)) {
+        Err(miss @ Miss::Elsewhere(_)) => Err(two_zenos(path, &miss)),
+        _ => Ok(()),
+    }
 }
 
 /// The window, unless `$ZENO_DAEMON_SOCKET` names a daemon that it is not attached to. A command
@@ -585,23 +620,37 @@ pub(crate) fn shows_the_daemon(
     window: &zeno_proto::Window,
     environment: &BTreeMap<String, String>,
 ) -> bool {
-    use std::path::Path;
     let Some(daemon) = environment.get(crate::daemon::SOCKET).filter(|path| !path.is_empty())
     else {
         return true;
     };
-    let real = |path: &str| std::fs::canonicalize(path).unwrap_or_else(|_| path.into());
-    let daemon = real(daemon);
     let mut attached =
         window.daemons.iter().filter(|machine| !machine.socket.is_empty()).peekable();
-    let path = Path::new(path);
-    let is_forwarded =
-        path.file_name().is_some_and(|name| name.to_string_lossy().starts_with("window-"))
-            && path.parent().map(|parent| real(&parent.to_string_lossy())).as_deref()
-                == daemon.parent();
-    is_forwarded
+    is_forwarded_to(path, daemon)
         || attached.peek().is_none()
-        || attached.any(|machine| real(&machine.socket) == daemon)
+        || attached.any(|machine| real(machine.socket.as_ref()) == real(daemon.as_ref()))
+}
+
+fn real(path: &std::path::Path) -> std::path::PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.into())
+}
+
+/// Whether the window's socket at `path` is one forwarded over ssh to the daemon at `daemon`:
+/// `window-<install>-*.sock` beside it, as [`beside_the_daemon`] finds them.
+fn is_forwarded_to(path: &str, daemon: &str) -> bool {
+    let (path, daemon) = (std::path::Path::new(path), real(daemon.as_ref()));
+    let Some(install) = daemon.file_stem().and_then(|stem| stem.to_str()) else { return false };
+    path.file_name()
+        .is_some_and(|name| name.to_string_lossy().starts_with(&format!("window-{install}-")))
+        && path.parent().map(real).as_deref() == daemon.parent()
+}
+
+/// The daemon that the window's socket at `path` is forwarded to.
+fn forwarded_to(path: &str) -> Option<String> {
+    let directory = std::path::Path::new(path).parent()?;
+    let mut daemons = sockets_in(directory, "", None);
+    daemons.retain(|daemon| is_forwarded_to(path, daemon));
+    daemons.into_iter().max_by_key(String::len)
 }
 
 /// The environment that a pane of the Zeno with a window at `socket` has: what a command names with
@@ -634,12 +683,15 @@ fn environment_in(
     }
     let here =
         |machine: &&zeno_proto::Machine| machine.host.is_empty() && !machine.socket.is_empty();
-    let Some(machine) = window.daemons.iter().find(here) else {
+    // A window on another machine lists the daemons of that machine as its own.
+    let daemon = forwarded_to(socket)
+        .or_else(|| window.daemons.iter().find(here).map(|machine| machine.socket.clone()));
+    let Some(daemon) = daemon else {
         return Err(Trouble::Refused(format!(
             "the Zeno at {socket} is attached to no daemon on this machine"
         )));
     };
-    of_it.insert(crate::daemon::SOCKET.to_string(), machine.socket.clone());
+    of_it.insert(crate::daemon::SOCKET.to_string(), daemon);
     if names_a_daemon {
         of_it.remove(environment::PANE_NAME);
     }
@@ -648,16 +700,19 @@ fn environment_in(
 
 /// [`environment_of`] the window that a command sent to no particular one reaches, where nothing
 /// says which daemon it is about. Unchanged when no window answers.
-fn environment_reached(environment: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+fn environment_reached(
+    environment: &BTreeMap<String, String>,
+) -> Result<BTreeMap<String, String>, Trouble> {
     if environment.get(crate::daemon::SOCKET).is_some_and(|socket| !socket.is_empty()) {
-        return environment.clone();
+        return Ok(environment.clone());
     }
-    let reached = ask_routed(&crate::read_window(), None, environment, PATIENCE);
-    let Ok((socket, Response { payload: Some(response::Payload::Window(window)) })) = reached
-    else {
-        return environment.clone();
-    };
-    environment_in(&socket, &window, environment).unwrap_or_else(|_| environment.clone())
+    match ask_routed(&crate::read_window(), None, environment, PATIENCE) {
+        Ok((socket, Response { payload: Some(response::Payload::Window(window)) })) => {
+            environment_in(&socket, &window, environment)
+        }
+        Ok(_) | Err(Trouble::NoWindow { .. }) => Ok(environment.clone()),
+        Err(trouble) => Err(trouble),
+    }
 }
 
 /// The environment of the Zeno that a request goes to: the one at `named`, or the one it reaches.
@@ -669,7 +724,7 @@ pub(crate) fn environment_asked(
     match named {
         Some(socket) => environment_of(socket, environment),
         None if no_window => Ok(environment.clone()),
-        None => Ok(environment_reached(environment)),
+        None => environment_reached(environment),
     }
 }
 

@@ -380,6 +380,7 @@ impl Keeper {
             self.code.programs.shared.clone(),
             self.pane.clone(),
             self.code.plugin.clone(),
+            self.view.clone(),
             Arc::clone(&self.mail),
             between.on_screen,
         );

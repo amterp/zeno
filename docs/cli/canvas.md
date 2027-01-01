@@ -26,7 +26,8 @@ zeno pane close --pane otter
 `open` prints the new pane's callsign. It splits the calling pane in half to the right. With a
 window, a command run outside a Zeno pane uses the focused pane. Use `--left`, `--right`, `--up`,
 `--down`, `--tab`, `--floating`, or `--hidden` to place it elsewhere. The keyboard stays where it
-was unless you pass `--focus`.
+was unless you pass `--focus`. A page that focuses a field by itself does not move it either: the field
+has the keyboard once somebody goes to the canvas.
 Use `--pane` to choose a pane to split. With both `--pane` and `--daemon`, the canvas goes beside that pane and runs on the
 named daemon.
 

@@ -1139,14 +1139,15 @@ a block it turns the plugin off for that block's panes. `init.lua` is the plugin
 beside this file by its name, which is pushed with it. A plugin directory in the `plugins/` beside
 this file, holding a `plugin.toml`, is pushed too, and replaces a built-in plugin of the same name.
 Zeno sends all of it to every daemon it attaches when it reads this file, and again when this
-file, a `.lua` file beside it or a plugin is saved, though a file in a folder of a plugin's own that
-an editor writes in place waits for `zeno reload`. A daemon keeps the last push, so one that
-restarts with no window attached runs it. A daemon from before Zeno 0.31 is sent none, and no
-compaction thresholds either: it goes on with whatever thresholds it already held, and `zeno
-window` says so of its machine. A key the plugin's `plugin.toml` does not
-declare, a value not of the type it declares, or a table for a plugin that is not installed, refuses
-the file as any key nobody reads does. `zeno-daemon --no-scripts`, or `ZENO_NO_SCRIPTS=1` in its
-environment, runs the built-in plugins only, for an `init.lua` that broke.
+file, a `.lua` file beside it, a test in `tests/`, or a `.lua` or `.toml` file in `panes/` or a
+plugin is saved, in their folders too. Any other file of a plugin's that an editor writes in place
+waits for `zeno reload`. A daemon keeps the last push, so one that restarts with no window attached
+runs it. A daemon from before Zeno 0.31 is sent none, and no compaction thresholds either: it goes
+on with whatever thresholds it already held, and `zeno window` says so of its machine. A key the
+plugin's `plugin.toml` does not declare, a value not of the type it declares, or a table for a
+plugin that is not installed, refuses the file as any key nobody reads does. `zeno-daemon
+--no-scripts`, or `ZENO_NO_SCRIPTS=1` in its environment, runs the built-in plugins only, for an
+`init.lua` that broke.
 
 The built-in `helpers` plugin waits 10 seconds before it tells a parent about a blocked, stuck or
 unreported helper. It tells the parent about a declared wait after 10 minutes, or about one given a

@@ -249,6 +249,21 @@ const REMEMBERS: &str = "zeno.on('pane.opened', function(ev)
 /// A pane with no harness - a shell, a canvas, a pane whose agent exited - has no `can`, in a
 /// test as in a daemon, so a plugin that reads it unguarded fails its test rather than only live.
 #[test]
+fn a_test_can_give_a_pane_with_no_directory() {
+    passes(
+        "zeno.on('pane.opened', function(ev)
+           zeno.emit('test', 'opened', { directory = zeno.pane(ev.pane).directory })
+         end)",
+        "t.case('no shell', function()
+           t.pane{ directory = '' }
+           t.pane{}
+           t.eq(t.emitted()[1].value.directory, '')
+           t.eq(t.emitted()[2].value.directory, '/home/test/project')
+         end)",
+    );
+}
+
+#[test]
 fn a_pane_without_a_harness_has_no_can() {
     passes(
         "zeno.watch_panes({ 'pane.harness' }, {}, function(pane)
@@ -393,6 +408,65 @@ fn a_line_a_daemon_cannot_type_ends_the_try_refused_in_a_test_too() {
          end)"
         ),
     );
+}
+
+#[test]
+fn a_test_ends_a_call_with_what_the_method_returned() {
+    let plugin = r#"
+      zeno.action("add", { title = "Add", pane = "required" }, function(ctx)
+        zeno.pane.call(ctx.pane, "add", { by = 1 }, { operation = "add" })
+      end)
+      zeno.action("write", { title = "Write", pane = "required" }, function(ctx)
+        zeno.canvas.write(ctx.pane, { operation = "write", kind = "markdown", body = "text" })
+      end)
+      zeno.on("intent.ended", function(ev)
+        zeno.store:set(ev.operation, { result = ev.result, revision = ev.revision })
+      end)
+      zeno.action("ended", { title = "Ended", args = { of = { type = "string" } } }, function(ctx)
+        return { json = zeno.store:get(ctx.args.of) }
+      end)
+    "#;
+    let cases = r#"
+        local function ended(of) return t.run_action("ended", { of = of }).json end
+        local function refused(saying, ...)
+          local ok, why = pcall(t.finish, ...)
+          assert(not ok and why:find(saying, 1, true), tostring(why))
+        end
+        t.case("a call", function()
+          local otter = t.pane{ callsign = "otter" }
+          t.run_action("add", {}, { pane = otter })
+          local call = t.expect_intent{ intent = "call", operation = "add" }
+          refused("a `result` takes a `revision`", call, "done", { result = 3 })
+          refused("is text, such as", call, "done", { revision = 3 })
+          refused("`done`", call, "refused", { result = 3, revision = "a.1" })
+          refused("no other detail field", call, "done", { result = 3, revision = "a.1", pane = "p" })
+          refused("no other detail field", call, "done",
+            { result = 3, revision = "a.1", helpers = { "p" } })
+          local task = { id = "p1", callsign = "otter", title = "task" }
+          t.finish(call, "done", { result = { first = task, all = { task } }, revision = "a.1" })
+          t.eq(ended("add"), { result = { first = task, all = { task } }, revision = "a.1" })
+        end)
+        t.case("a call that returned what reads like a pane", function()
+          t.run_action("add", {}, { pane = t.pane{ callsign = "otter" } })
+          local task = { id = "p1", callsign = "otter", title = "task" }
+          t.finish("add", "done", { result = task, revision = "a.1" })
+          t.eq(ended("add"), { result = task, revision = "a.1" })
+        end)
+        t.case("a call that returned nothing", function()
+          t.run_action("add", {}, { pane = t.pane{ callsign = "otter" } })
+          t.finish("add", "done", { revision = "a.2" })
+          t.eq(ended("add"), { revision = "a.2" })
+        end)
+        t.case("the write of a canvas", function()
+          local board = t.pane{ callsign = "board", canvas = { kind = "markdown" } }
+          t.run_action("write", {}, { pane = board })
+          refused("only a `zeno.pane.call`", "write", "done", { revision = "a.1" })
+          t.finish("write", "done", { revision = 2 })
+          t.eq(ended("write"), { revision = 2 })
+        end)
+    "#;
+    let report = run("0.14", plugin, cases);
+    assert!(report.passed(), "{}", report.render());
 }
 
 #[test]

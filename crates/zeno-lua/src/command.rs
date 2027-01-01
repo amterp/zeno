@@ -113,6 +113,7 @@ pub struct Param {
     pub kind: ParamType,
     /// The words an `enum` may be.
     pub values: Vec<String>,
+    /// It may not be nil. [`Param::has_to_be_given`] is what a caller wants to know.
     pub required: bool,
     pub default: Option<Json>,
     pub help: String,
@@ -280,6 +281,12 @@ impl Param {
         Ok(param)
     }
 
+    /// Whether whoever gives the values has to give this one. One with a default need not, even when
+    /// it may not be nil.
+    pub fn has_to_be_given(&self) -> bool {
+        self.required && self.default.is_none()
+    }
+
     fn takes_list(&self) -> bool {
         self.repeatable || self.variadic
     }
@@ -378,18 +385,9 @@ impl Param {
     }
 
     fn read_one(&self, given: &Json, clock: &dyn Clock) -> Result<Json, String> {
-        let right = match (self.kind, given) {
-            (ParamType::File, _) => return self.fits_one(given),
-            (_, Json::String(text)) => return self.read(text, clock),
-            (ParamType::Int, Json::Number(number)) => number.is_i64() || number.is_u64(),
-            (ParamType::Number | ParamType::Duration | ParamType::Time, Json::Number(_))
-            | (ParamType::Bool, Json::Bool(_)) => true,
-            _ => false,
-        };
-        if right {
-            Ok(given.clone())
-        } else {
-            Err(format!("`{}` takes a {}, and was given {given}", self.name, self.kind.as_str()))
+        match given {
+            Json::String(text) if self.kind != ParamType::File => self.read(text, clock),
+            given => self.fits_one(given),
         }
     }
 }
@@ -1446,8 +1444,28 @@ mod tests {
         assert_eq!(args(json!({})).unwrap()["minutes"], json!(10));
         assert_eq!(args(json!({ "minutes": "20" })).unwrap()["minutes"], json!(20));
         assert_eq!(args(json!({ "minutes": 30 })).unwrap()["minutes"], json!(30));
-        assert!(args(json!({ "minutes": true })).unwrap_err().contains("takes a int"));
+        assert!(args(json!({ "minutes": true })).unwrap_err().contains("takes a whole number"));
         assert!(args(json!({ "hours": 1 })).unwrap_err().contains("no argument `hours`"));
+    }
+
+    #[test]
+    fn a_number_from_code_is_checked_as_a_field_is() {
+        let params = json!({ "wait": { "type": "duration" }, "at": { "type": "time" } });
+        let spec = json!({ "title": "Wait", "args": params });
+        let action = ActionSpec::parse(&plugin(), "wait", &spec).unwrap();
+        let clock = FakeClock::new();
+        for name in ["wait", "at"] {
+            let read = |given: Json| {
+                let given = JsonMap::from_iter([(name.to_string(), given)]);
+                action.read_args(&given, &clock).map(|args| args[name].clone())
+            };
+            for wrong in [json!(-0.5), json!(0.5), json!(-1)] {
+                let said = read(wrong.clone()).expect_err(&format!("`{name}` is not {wrong}"));
+                assert!(said.contains("in milliseconds") && said.contains(&wrong.to_string()));
+            }
+            assert_eq!(read(json!(1500)), Ok(json!(1500)));
+            assert_eq!(read(json!(1500.0)), Ok(json!(1500)), "3 / 2 * 1000 in Lua");
+        }
     }
 
     #[test]

@@ -21,6 +21,10 @@ use crate::writer::{Input, OwnedKey, Scroll};
 /// As many inputs as wait for a type's code.
 pub(crate) const MOST: usize = 1000;
 
+/// Once the queue has been full, it takes input again when no more than these are left. The code may
+/// keep as many until a list has loaded, and the next key is what ends that.
+const MOST_KEPT: usize = MOST / 2;
+
 /// What the bottom row says while input is dropped.
 pub(crate) const BEHIND: &str =
     "This pane is behind. What you type is dropped until it catches up.";
@@ -36,7 +40,7 @@ pub(crate) type Over = Box<dyn Fn(Ended) + Send + Sync>;
 #[derive(Debug, Default)]
 pub(crate) struct Queue {
     waiting: AtomicUsize,
-    /// It was full, and takes nothing until the code has finished them all.
+    /// It was full, and takes nothing until the code has finished half of them.
     behind: AtomicBool,
 }
 
@@ -49,13 +53,14 @@ impl Queue {
         self.behind.store(true, Ordering::Release);
     }
 
-    /// Whether the code has just finished all there was, after the queue had been full.
+    /// Whether the code has just finished enough of them, after the queue had been full.
     pub(crate) fn catches_up(&self) -> bool {
-        self.waiting.load(Ordering::Acquire) == 0 && self.behind.swap(false, Ordering::AcqRel)
+        self.waiting.load(Ordering::Acquire) <= MOST_KEPT
+            && self.behind.swap(false, Ordering::AcqRel)
     }
 
     /// Gives all of `inputs` a place, or none. `emptied` is called once a queue that had been full
-    /// is empty.
+    /// has room again.
     pub(crate) fn enter(
         self: &Arc<Self>,
         inputs: Vec<RowsInput>,
@@ -67,16 +72,29 @@ impl Queue {
             return None;
         }
         self.waiting.fetch_add(count, Ordering::AcqRel);
-        let queue = Arc::clone(self);
-        Some(Queued::together(inputs, move |ended| {
-            let left = queue.waiting.fetch_sub(count, Ordering::AcqRel) - count;
-            if left == 0 && queue.is_behind() {
-                emptied();
-            }
+        let emptied: Arc<dyn Fn() + Send + Sync> = Arc::new(emptied);
+        let place = || Place { queue: Arc::clone(self), emptied: Arc::clone(&emptied) };
+        let queued = Queued::together(inputs, move |ended| {
             if let Some(over) = &over {
                 over(ended);
             }
-        }))
+        });
+        Some(queued.into_iter().map(|input| input.holding(place())).collect())
+    }
+}
+
+/// What one input takes of a queue until the code has done it.
+struct Place {
+    queue: Arc<Queue>,
+    emptied: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        let were = self.queue.waiting.fetch_sub(1, Ordering::AcqRel);
+        if were == MOST_KEPT + 1 && self.queue.is_behind() {
+            (self.emptied)();
+        }
     }
 }
 
@@ -181,8 +199,8 @@ pub(crate) struct Sent {
 /// Why a `pane send` that was queued is not known to be done.
 #[derive(Debug)]
 pub(crate) enum NotDone {
-    /// Nothing of it was done.
-    Nothing(String),
+    /// It was not done, or not all of it.
+    Refused(String),
     /// It is still in the queue.
     Queued(String),
 }
@@ -203,8 +221,8 @@ pub(crate) fn send(pane: &str, view: &View, send: input_event::Send) -> Result<S
              {pane}` starts it again."
         )),
         Err(Dropped::Behind) => Err(format!(
-            "pane {pane} is behind, and takes no input until its type has done what waits, so \
-             nothing was sent"
+            "pane {pane} is behind, and takes no input until its type has done half of what \
+             waits, so nothing was sent"
         )),
     }
 }
@@ -215,16 +233,17 @@ impl Sent {
         let pane = &self.pane;
         match self.ended.recv_timeout(COMES_WITHIN) {
             Ok(Ended::Done) => Ok(()),
-            Ok(Ended::NoText) => Err(NotDone::Nothing(format!(
+            Ok(Ended::NoText) => Err(NotDone::Refused(format!(
                 "nothing in pane {pane} takes text now, so nothing was sent. `--key` presses a \
                  key there, such as `--key j` or `--key /`."
             ))),
-            Ok(Ended::Unread) | Err(RecvTimeoutError::Disconnected) => {
-                Err(NotDone::Nothing(format!(
-                    "the code of pane {pane}'s type was stopped before it came to this, so \
-                     nothing was sent"
-                )))
-            }
+            Ok(Ended::Dropped) => Err(NotDone::Refused(format!(
+                "this waited for a list in pane {pane} that took too long to load, and was dropped \
+                 when another key came"
+            ))),
+            Ok(Ended::Unread) | Err(RecvTimeoutError::Disconnected) => Err(NotDone::Refused(
+                format!("the code of pane {pane}'s type was stopped before it had done this"),
+            )),
             Err(RecvTimeoutError::Timeout) => Err(NotDone::Queued(format!(
                 "pane {pane}'s type has not come to this within {} seconds. It is still in the \
                  pane's queue, so sending it again may do it twice.",
@@ -236,7 +255,7 @@ impl Sent {
     pub(crate) fn reply(&self) -> Reply {
         match self.wait() {
             Ok(()) => Reply::done(),
-            Err(NotDone::Nothing(why)) => Reply::refused(why),
+            Err(NotDone::Refused(why)) => Reply::refused(why),
             Err(NotDone::Queued(why)) => Reply::queued(why),
         }
     }
@@ -247,6 +266,46 @@ mod tests {
     use zeno_core::input::Chord;
 
     use super::*;
+
+    /// The code may keep some of them until a list has loaded, and the next key ends that.
+    #[test]
+    fn a_full_queue_takes_input_again_once_half_of_it_is_done() {
+        let queue = Arc::new(Queue::default());
+        let told = Arc::new(AtomicUsize::new(0));
+        let enter = || {
+            let told = Arc::clone(&told);
+            let key = RowsInput::Key(KeyEvent::press(Key::Enter));
+            queue.enter(vec![key], None, move || {
+                told.fetch_add(1, Ordering::Relaxed);
+            })
+        };
+        let mut sent: Vec<_> = (0..MOST).map(|_| enter().unwrap()).collect();
+        assert!(enter().is_none());
+        queue.fall_behind();
+        sent.truncate(MOST / 2 + 1);
+        assert!(!queue.catches_up() && enter().is_none());
+        sent.truncate(MOST / 2);
+        assert_eq!(told.load(Ordering::Relaxed), 1);
+        assert!(queue.catches_up() && enter().is_some());
+        drop(sent);
+        assert_eq!(told.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn what_the_code_has_done_of_a_send_leaves_room_in_the_queue() {
+        let queue = Arc::new(Queue::default());
+        let enter = |count| {
+            let key = RowsInput::Key(KeyEvent::press(Key::Enter));
+            queue.enter(vec![key; count], None, || ()).unwrap()
+        };
+        let mut pair = enter(2);
+        let mut single = enter(MOST - 2);
+        queue.fall_behind();
+        single.truncate(MOST / 2 - 1);
+        assert!(!queue.catches_up());
+        pair.remove(0);
+        assert!(queue.catches_up(), "no more than half are left");
+    }
 
     #[test]
     fn a_chord_that_edits_a_line_is_that_chord_and_not_the_code_a_shell_reads() {

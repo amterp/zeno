@@ -13,6 +13,7 @@ use mlua::debug::Debug as LuaDebug;
 use mlua::{
     Function, HookTriggers, IntoLuaMulti, Lua, MultiValue, Table, Thread, Value, Variadic, VmState,
 };
+use zeno_api::pane_request::Request as PaneTypeAsked;
 use zeno_core::diagnostics::LogLevel;
 use zeno_core::diagnostics::poison;
 use zeno_core::diagnostics::sink::RECORD_KEYS;
@@ -37,8 +38,8 @@ use crate::host::{
     Adoptees, Beside, CanvasDocument, CanvasDocumentKind, CanvasImageType, CanvasMove, Cause,
     Clock, Decoration, DecorationKind, Delivery, ExecId, Guards, HistoryAsked, Host, Intent, Json,
     JsonMap, Kind, NewPaneType, Observation, Pane, PaneAnswer, PanePlacement, PaneRead, PluginId,
-    PluginIdentity, PluginStore, ProcessId, Publication, Raise, Refused, Settings, Side, Subject,
-    Tone, TurnBy, Wanted, World, caps, pane_facts,
+    PluginIdentity, PluginStore, ProcessId, Publication, Raise, Refused, Settings, Side, StillRuns,
+    Subject, Tone, TurnBy, Wanted, World, caps, pane_facts,
 };
 use crate::instance::{Outbox, Task, Work};
 use crate::loader::PluginSource;
@@ -973,6 +974,13 @@ impl Shared {
             }
             None => Ok(Some(act(self))),
         }
+    }
+
+    /// Refuses what goes on afterwards, such as a program or a timer, while the code that runs only
+    /// says what the pane shows.
+    pub(crate) fn check_may_start(&self, what: &str) -> mlua::Result<()> {
+        let may = self.pane().map_or(Ok(()), |pane| pane.check_may_change());
+        may.map_err(|why| wrong(format!("{what}: {why}")))
     }
 
     /// Whether `pane` is one that is being made, also one whose call has not gone out yet.
@@ -2050,6 +2058,7 @@ fn function_arg(what: &str, value: Value) -> mlua::Result<Function> {
 }
 
 fn overlay_handler(shared: &Shared) -> mlua::Result<()> {
+    shared.check_may_start("zeno.ui.overlay")?;
     if matches!(shared.state().phase, Phase::Handling | Phase::Reconfiguring) {
         Ok(())
     } else {
@@ -2447,6 +2456,7 @@ fn intent_from(
             pane: needs_pane(pane)?,
             with_parent: opts.flag("with_parent")?,
             after_turn: opts.flag("after_turn")?,
+            by_own: None,
             guards: opts.guards(now_ms)?,
         },
         "post" => post_intent(pane, opts, now_ms)?,
@@ -3343,8 +3353,8 @@ fn ask_in_pane(lua: &Lua, shared: &Arc<Shared>, what: &str, asks: Asks) -> mlua:
         });
         if let Some(pane) = shared.pane() {
             let host = shared.env.host();
-            host.ask_in_pane(&pane.pane, prompt, answered);
-            // The host may have taken back this pane's questions just before this one reached it.
+            host.ask_in_pane(&pane.pane, prompt, answered, &|| !shared.gate.is_left_behind());
+            // The host takes back this pane's questions once its next code starts, which can be long.
             if shared.gate.is_left_behind() {
                 host.withdraw_question(id);
             }
@@ -3381,6 +3391,23 @@ fn ask_host<T: Send + 'static>(
         }));
     })?;
     Ok((Value::Boolean(true), Value::Nil))
+}
+
+/// Reads a pane's type, its fields or its lists. Any of a pane's functions may read what this daemon
+/// holds, and only one that may wait reads the rest.
+fn read_pane_type(
+    lua: &Lua,
+    shared: &Arc<Shared>,
+    what: &str,
+    asked: PaneTypeAsked,
+) -> mlua::Result<(Value, Value)> {
+    if shared.pane().is_some()
+        && let Some(read) = shared.env.host().read_pane_type_at_once(&asked)
+    {
+        return read_json(lua, shared, read);
+    }
+    let ask = move |host: &dyn Host| host.read_pane_type(&asked);
+    ask_host(lua, shared, what, ask, read_json)
 }
 
 /// What a call returns that a reason stopped.
@@ -3759,6 +3786,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             name,
             located(lua, move |lua, (length, func): (Value, Value)| {
                 let what = format!("zeno.{name}");
+                this.check_may_start(&what)?;
                 if repeating && this.pane().is_none() {
                     registering(&this, &what)?;
                 }
@@ -3795,6 +3823,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     raw.set(
         "at",
         located(lua, move |lua, (at_ms, func): (Value, Value)| {
+            this.check_may_start("zeno.at")?;
             let at_ms = match at_ms {
                 Value::Integer(at_ms) => u64::try_from(at_ms).ok(),
                 // A time worked out in Lua may be a float that holds a whole number.
@@ -4251,6 +4280,12 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                 *caller = Some(own.pane.clone());
                 *through = own.leads_through();
             }
+            if let (Intent::Close { pane, by_own, .. }, Some(own)) = (&mut intent, this.pane())
+                && *pane == own.pane
+            {
+                let gate = Arc::clone(&this.gate);
+                *by_own = Some(StillRuns::new(move || !gate.is_left_behind()));
+            }
             if operation.as_deref() == Some("") {
                 return Err(wrong(format!("{what}: `operation` is a name, and is empty")));
             }
@@ -4518,7 +4553,9 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             let caller = own.map(|own| own.pane.clone());
             let through = own.map(|own| own.leads_through()).unwrap_or_default();
             let call = crate::host::LatestCall { pane, method, args, caller, through };
-            let sent = this.send(move |this| this.env.host().call_latest(call))?;
+            let sent = this.send(move |this| {
+                this.env.host().call_latest(call, &|| !this.gate.is_left_behind())
+            })?;
             done_or_reason(lua, sent.unwrap_or(Ok(())))
         })?,
     )?;
@@ -4527,7 +4564,8 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     raw.set(
         "describe_pane",
         located(lua, move |lua, pane: String| {
-            read_json(lua, &this, this.env.host().describe_pane(&pane))
+            let asked = zeno_api::DescribePane { pane, r#type: None };
+            read_pane_type(lua, &this, "zeno.pane.describe", PaneTypeAsked::Describe(asked))
         })?,
     )?;
 
@@ -4535,7 +4573,8 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     raw.set(
         "pane_fields",
         located(lua, move |lua, (pane, field): (String, Option<String>)| {
-            read_json(lua, &this, this.env.host().pane_fields(&pane, field.as_deref()))
+            let asked = zeno_api::GetPaneFields { pane, field };
+            read_pane_type(lua, &this, "zeno.pane.get", PaneTypeAsked::Get(asked))
         })?,
     )?;
 
@@ -4543,12 +4582,13 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     raw.set(
         "pane_items",
         located(lua, move |lua, (pane, list, opts): (String, Option<String>, Value)| {
-            let mut opts = Opts::new("zeno.pane.items", &opts)?;
+            let what = "zeno.pane.items";
+            let mut opts = Opts::new(what, &opts)?;
             let from = opts.whole("from")?.unwrap_or_default();
             let limit = opts.count("limit")?.unwrap_or_default();
             opts.done()?;
             let asked = zeno_api::ListPaneItems { pane, list, from, limit };
-            read_json(lua, &this, this.env.host().pane_items(asked))
+            read_pane_type(lua, &this, what, PaneTypeAsked::Items(asked))
         })?,
     )?;
 

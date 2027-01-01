@@ -341,9 +341,10 @@ A setting's `type` is `string`, `string_list`, `int`, `number`, `bool`, `duratio
 `"pane"`), which refuses per-harness, per-directory, and per-pane placement.
 
 Both commands also take a lone `init.lua`, or a directory holding one and no `plugin.toml`, and read
-it as Zeno pushes the `user` plugin, which declares no settings: the `init.lua` and the `.lua`
-files directly beside it, which it can `require` by name, and the `tests/*.lua` beside it. Nothing
-else in the directory is read, so `zeno plugin test ~/.zeno` reads none of the plugins or
+it as Zeno pushes the `user` plugin, which declares no settings: the `init.lua`, the `panes/`
+with the modules in its folders, the `.lua` files directly beside them, which both can `require` by
+name, and the `tests/*.lua` beside them. A directory with a type in `panes/` needs no `init.lua`.
+Nothing else in the directory is read, so `zeno plugin test ~/.zeno` reads none of the plugins or
 packages kept there.
 
 The Lua API reference below opens with the plugin API version this Zeno serves and the oldest one it

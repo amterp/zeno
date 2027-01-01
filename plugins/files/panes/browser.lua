@@ -54,7 +54,7 @@ end
 return {
   content = "rows",
 
-  title = function(view) return view.fields.root.path:match("[^/]+$") or "/" end,
+  title = function(view) return ui.printable(view.fields.root.path:match("[^/]+$") or "/") end,
 
   args = { root = { type = "file", optional = true } },
 
@@ -76,13 +76,13 @@ return {
 
   draw = function(view)
     return {
-      ui.line { { view.fields.root.path, bold = true }, cut = "start" },
+      ui.line { { ui.printable(view.fields.root.path), bold = true }, cut = "start" },
       ui.list {
         id = "entries", source = view.scratch.entries,
         selected = "selected", filter = "filter",
         empty = "Nothing here",
         row = function(entry)
-          return { { entry.name, fg = entry.directory and "blue" }, file = entry.file }
+          return { { ui.printable(entry.name), fg = entry.directory and "blue" }, file = entry.file }
         end,
       },
     }
@@ -100,8 +100,9 @@ return {
         if not above then return go_to(view, args.file) end
         -- A path from the command line does not say what is there, and `show` has to know.
         local found = zeno.fs.stat(args.file)
-        if not found.ok then view:fail(args.file.path .. ": " .. (found.error or found.reason)) end
-        if not found.exists then view:fail(args.file.path .. " is not there") end
+        local path = ui.printable(args.file.path)
+        if not found.ok then view:fail(path .. ": " .. found.error) end
+        if not found.exists then view:fail(path .. " is not there") end
         local file = {
           daemon = args.file.daemon, machine = args.file.machine, path = args.file.path,
           kind = found.kind == "directory" and "directory" or "file",

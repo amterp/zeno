@@ -1,4 +1,5 @@
 import AppKit
+import WebKit
 
 /// When a half-typed numbered chord is over, decided from the keyboard alone.
 ///
@@ -82,12 +83,34 @@ public final class KeyboardWindow: NSWindow {
     onModifiersChanged?(event.modifierFlags)
   }
 
+  private var isHandlingEvent = false
+  fileprivate var isGivingKeyboard = false
+
+  /// Refuses the keyboard to a web page that asks for it by itself, which WebKit does when the
+  /// page focuses a field: somebody may be typing in another pane. A page that still loads behind
+  /// the one it replaces asks too, and AppKit would take the keyboard from its holder before that
+  /// page's view refused it. Only a click or a key in this window and Zeno itself, by
+  /// `giveKeyboard(to:)`, put it in a page. So may VoiceOver, whose request looks like the page's.
+  public override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
+    if let page = responder as? WKWebView,
+      (firstResponder as? NSView)?.isDescendant(of: page) != true
+    {
+      let isMeant =
+        isHandlingEvent || isGivingKeyboard || NSWorkspace.shared.isVoiceOverEnabled
+      guard page.acceptsFirstResponder, isMeant else { return false }
+    }
+    return super.makeFirstResponder(responder)
+  }
+
   /// Takes the two buttons even over a program that asked for the mouse. No program in a pane
   /// hears them anyway - a pane's daemon is told only about the first three, which is all a
   /// terminal reports - so the history costs nothing, and no program can take it from you.
   ///
   /// On the press, and the release is swallowed with it, so no view sees half a click.
   public override func sendEvent(_ event: NSEvent) {
+    let wasHandlingEvent = isHandlingEvent
+    isHandlingEvent = true
+    defer { isHandlingEvent = wasHandlingEvent }
     if event.type == .keyDown, onKeyDown?(event) == true { return }
     if event.type == .keyDown || event.type == .keyUp,
       let canvas = Self.canvas(containing: firstResponder as? NSView),
@@ -144,5 +167,17 @@ public final class KeyboardWindow: NSWindow {
     case 4: return true
     default: return nil
     }
+  }
+}
+
+extension NSWindow {
+  /// Puts the keyboard in `view`, which may be a web page.
+  @discardableResult
+  func giveKeyboard(to view: NSView) -> Bool {
+    guard let window = self as? KeyboardWindow else { return makeFirstResponder(view) }
+    let wasGiving = window.isGivingKeyboard
+    window.isGivingKeyboard = true
+    defer { window.isGivingKeyboard = wasGiving }
+    return window.makeFirstResponder(view)
   }
 }

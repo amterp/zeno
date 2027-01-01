@@ -95,7 +95,7 @@ mod pane_questions;
 pub(crate) use overlays::{attached_as, identity};
 pub(crate) use pane_io::{
     ImageDestination, OpenUrlContext, adjust_font_size, answer_plugin_prompt, attached_pane,
-    cancel_copy_on, cancel_image, canvas_has_keyboard, canvas_opened_by, capture_pane,
+    cancel_copy_on, cancel_image, canvas_opened_by, canvas_with_keyboard, capture_pane,
     catalog_actions, context_menu_actions, drop_files, emit_canvas, file_at, find_in_list,
     find_pane, forward_link_port, forward_pane_port, image_destination, image_held,
     image_queued_inputs, is_open_as, is_remote, keyboard_pane, lua_backend, open_url_context,
@@ -429,6 +429,10 @@ pub(crate) struct Session {
     /// two lookups and no allocation - a pair key would have to be built, and building one
     /// means cloning both ids on a path that runs per keystroke.
     panes: BTreeMap<DaemonId, BTreeMap<PaneId, Arc<AttachedPane>>>,
+
+    /// How the keys of a canvas reach its type, from the first one pressed in it. Its page gets
+    /// the others from the web view.
+    canvas_inputs: BTreeMap<DaemonId, BTreeMap<PaneId, Arc<PaneInput>>>,
 
     /// Names the next pane's socket. A counter rather than the pane's id: a Unix socket path
     /// has about a hundred bytes to spend and the temporary directory has already spent half
@@ -929,6 +933,9 @@ impl Session {
         }
         let Some(mirror) = mirrors.remove(daemon) else { return };
         drop(mirrors);
+        if let Some(inputs) = self.canvas_inputs.get_mut(daemon) {
+            inputs.retain(|pane, _| mirror.pane(pane).is_some());
+        }
         let attached = self.panes.entry(daemon.clone()).or_default();
         attached.retain(|pane, _| {
             let held = mirror.pane(pane);
@@ -1042,6 +1049,21 @@ impl Session {
         // earliest moment the wait for a bridge can be said to have started.
         watchdog::opened(PaneKey::new(daemon, pane));
         Ok(())
+    }
+
+    /// The path of a canvas's keys to its type. None for a pane that is no canvas.
+    fn canvas_input(&mut self, daemon: &DaemonId, pane: &PaneId) -> Option<Arc<PaneInput>> {
+        let backend = self.backends.get(daemon)?;
+        let mut mirror = poison::lock(&backend.mirror, "mirror");
+        mirror.pane(pane)?.kind.canvas()?;
+        let inputs = self.canvas_inputs.entry(daemon.clone()).or_default();
+        let input = inputs.entry(pane.clone()).or_insert_with(|| {
+            let (sink, held) = (Arc::clone(&backend.input), Arc::clone(&KEYS_HELD_FOR_TYPES));
+            let input = PaneInput::new(pane.clone(), sink, &pane_input(), held);
+            mirror.keep_type_keys(pane, input.type_keys());
+            Arc::new(input)
+        });
+        Some(Arc::clone(input))
     }
 
     fn channel(&self, daemon: &DaemonId, pane: &PaneId) -> Option<&Arc<AttachedPane>> {

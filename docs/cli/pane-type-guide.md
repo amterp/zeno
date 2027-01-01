@@ -2,7 +2,7 @@
 
 A pane type is a kind of pane that you write in Lua: a shell with keys and commands of its own, or a pane
 that draws its own rows. It can remember things through a restart, and other panes, agents and scripts can
-use it from outside. This page builds three from an empty directory. You need to know a little Lua, and
+use it from outside. This page builds four from an empty directory. You need to know a little Lua, and
 nothing about how Zeno works.
 
 `zeno docs pane-types` is about using a pane by its type. `zeno docs plugins` has everything else a
@@ -10,7 +10,8 @@ plugin can do, and the reference of every call.
 
 Steps 1 to 6 make `desk.tests`: a shell that runs a project's tests when you press ⌘⌃R, shows the result
 in its title, and tells whoever is waiting for it. Steps 7 to 11 make `desk.browser` and `desk.viewer`, which
-draw their own rows: a list of files, and beside it the file that you are on.
+draw their own rows: a list of files, and beside it the file that you are on. Step 12 makes `desk.todo`, whose
+list your own code fills.
 
 ## 1. Make the plugin
 
@@ -53,10 +54,14 @@ return {
 Check the plugin, and open a pane:
 
     zeno plugin check ~/.zeno/plugins/desk
-    zeno pane new --type desk.tests "command=cargo test"
+    zeno pane new --type desk.tests --cwd ~/src/project --focus "command=cargo test"
+
+`--cwd` is the directory that the shell starts in, which is otherwise the one of the pane you are in. `--focus`
+puts the keyboard in the new pane. The command prints the new pane's callsign.
 
 Zeno loads a plugin again when you save one of its files, and the panes that are open get the new code.
-Their shells go on running.
+Their shells go on running. `zeno plugin check` loads nothing. Zeno notices a save a moment later, so if a
+command says that there is no such type, or a pane still runs the old code, run `zeno plugin reload`.
 
 ## 3. Remember something
 
@@ -159,14 +164,18 @@ return {
 ## 5. Use it from outside
 
 The file above also has a **method**, which others can call. An agent can now run the tests in this pane
-and read the answer, and a script can wait for the next run. For a pane called `otter`:
+and read the answer. With the callsign that `zeno pane new` printed in place of `otter`:
 
     zeno pane describe otter
     zeno pane call otter run
     zeno pane get otter result
-    zeno pane next-event otter finished --timeout 10m
 
 A method may wait, as a task may. What it returns is what the caller gets.
+
+A script can also wait for the next run, whoever starts it. This hears only what happens after it began, so
+start it first, and then press the key in the pane:
+
+    zeno pane next-event otter finished --timeout 10m
 
 ## 6. Test it
 
@@ -249,11 +258,11 @@ return {
 
   changed = { root = list_root },
 
-  title = function(view) return view.fields.root.path:match("[^/]+$") or "/" end,
+  title = function(view) return ui.printable(view.fields.root.path:match("[^/]+$") or "/") end,
 
   draw = function(view)
     return {
-      ui.line { { view.fields.root.path, bold = true }, cut = "start" },
+      ui.line { { ui.printable(view.fields.root.path), bold = true }, cut = "start" },
       ui.list {
         id = "entries",
         source = view.scratch.entries,
@@ -261,7 +270,7 @@ return {
         filter = "filter",
         empty = "Nothing here",
         row = function(entry)
-          return { { entry.name, fg = entry.directory and "blue" }, file = entry.file }
+          return { { ui.printable(entry.name), fg = entry.directory and "blue" }, file = entry.file }
         end,
       },
     }
@@ -271,7 +280,7 @@ return {
 }
 ```
 
-    zeno pane new --type desk.browser root=~/.zeno
+    zeno pane new --type desk.browser --focus root=~/.zeno
 
 - `draw` returns the pieces of the pane from top to bottom: here one line, and a list that gets the rest.
   It runs again after each of your functions, so nothing else has to say what to draw.
@@ -281,11 +290,13 @@ return {
   the screen, so a directory of any size opens at once.
 - **The list answers to keys by itself**: `j`, `k`, the arrows, `g` and `G` move, and `/` filters. It
   puts the item that it is on into the field that `selected` names, and what was typed after `/` into the
-  one that `filter` names. When you set such a field, the list follows.
+  one that `filter` names. When you set such a field, the list follows. The filter is for the person who
+  searches, and takes `todo` and `TODO` for the same.
 - `changed` runs a function when a field has a new value, whoever set it. So `go_to` sets `root`, and the
   list of the new directory follows from that.
 - `row` gives the row of one item, as a list of parts that each have a text and perhaps a color. Its
   `file` says what the row stands for. With it, the row can be dragged to another pane or to the Finder.
+- A file's name may hold a line break, which a row leaves out. `ui.printable` writes it as `\n`.
 - A row that is too long loses its end. `cut = "start"` takes the start of the path instead, so the name of
   the directory stays.
 
@@ -319,7 +330,7 @@ return {
 
   changed = { file = open_file },
 
-  title = function(view) return view.fields.file.path:match("[^/]+$") end,
+  title = function(view) return ui.printable(view.fields.file.path:match("[^/]+$")) end,
 
   draw = function(view)
     return {
@@ -347,6 +358,9 @@ return {
   },
 }
 ```
+
+    zeno pane new --type desk.viewer --focus file=~/.zeno/plugins/desk/panes/viewer.lua
+    zeno pane call otter show file=~/.zeno/plugins/desk/plugin.toml
 
 - `args = { file = "file" }` is short for `{ file = { type = "file" } }`. It has no default, so the pane
   cannot be made without one.
@@ -426,11 +440,11 @@ return {
 
   changed = { root = list_root, selected = show_selected },
 
-  title = function(view) return view.fields.root.path:match("[^/]+$") or "/" end,
+  title = function(view) return ui.printable(view.fields.root.path:match("[^/]+$") or "/") end,
 
   draw = function(view)
     return {
-      ui.line { { view.fields.root.path, bold = true }, cut = "start" },
+      ui.line { { ui.printable(view.fields.root.path), bold = true }, cut = "start" },
       ui.list {
         id = "entries",
         source = view.scratch.entries,
@@ -438,7 +452,7 @@ return {
         filter = "filter",
         empty = "Nothing here",
         row = function(entry)
-          return { { entry.name, fg = entry.directory and "blue" }, file = entry.file }
+          return { { ui.printable(entry.name), fg = entry.directory and "blue" }, file = entry.file }
         end,
       },
     }
@@ -472,10 +486,12 @@ title in the omni bar (⌘P), and can be given a key in `config.toml`:
 -- init.lua
 zeno.action("browse", { title = "Browse Files", pane = "optional" }, function(ctx)
   local pane = ctx.pane or ctx.caller_pane
+  local directory = pane and pane.directory or ""
+  if directory == "" then directory = "~" end
   local made = zeno.pane.new{
     operation = "browse:" .. zeno.now_ms(),
     type = ".browser",
-    args = { root = zeno.fs.file(pane and pane.directory or "~") },
+    args = { root = zeno.fs.file(directory) },
     beside = pane,
     split = pane and "right",
     await = true,
@@ -489,7 +505,7 @@ end)
     zeno action run desk.browse
 
 - `pane = "optional"` gives the action the pane that you are in as `ctx.pane`, when there is one.
-  `ctx.caller_pane` is the pane that a command was run from.
+  `ctx.caller_pane` is the pane that a command was run from. A pane with no shell has the `directory` `""`.
 - **`zeno.pane.new` needs an `operation`**, a name for this one request. Asking again under the same name
   does not make a second pane, so a request that may have been lost can be repeated. Here each run is meant
   to make a pane, so the time is part of the name. `view:open_pane` needs none.
@@ -544,12 +560,105 @@ t.case("a file dropped on a directory is copied into it", function()
 end)
 ```
 
+## 12. Fill a list yourself
+
+The lists so far came from `zeno.fs`. For items of any other kind, make a list with `zeno.list` and give it the
+items. This type shows the lines of a file that have `TODO` in them:
+
+```lua
+-- panes/todo.lua
+local ui = require("zeno.ui")
+
+local function read_todos(view)
+  view:load("read", function()
+    local read = zeno.fs.read(view.fields.file)
+    if not read.ok then view:fail(read.error) end
+
+    local todos, number = {}, 0
+    for text in (read.content .. "\n"):gmatch("(.-)\n") do
+      number = number + 1
+      if text:find("TODO", 1, true) then
+        todos[#todos + 1] = { number = number, text = text }
+      end
+    end
+    view.scratch.todos:set(todos)
+  end)
+end
+
+return {
+  content = "rows",
+
+  args = { file = "file" },
+
+  fields = {
+    file     = { type = "file" },
+    selected = { type = "int", optional = true },
+  },
+
+  open = function(view, args)
+    view.fields.file = view.fields.file or args.file
+    view.scratch.todos = zeno.list{ key = "number", text = "text" }
+    read_todos(view)
+  end,
+
+  title = function(view) return "TODO" end,
+
+  draw = function(view)
+    return {
+      ui.list {
+        id = "todos",
+        source = view.scratch.todos,
+        selected = "selected",
+        empty = "No TODO in this file",
+        row = function(todo)
+          return { { ("%4d "):format(todo.number), dim = true }, { todo.text } }
+        end,
+      },
+    }
+  end,
+
+  keys = { r = read_todos },
+}
+```
+
+    zeno pane new --type desk.todo --focus file=~/src/project/main.rs
+
+- `zeno.list` is made once, in `open`. `key` names the part of an item that no other item has, and that is what
+  goes into the field `selected`. Here it is a number, so the field is an `int`. `text` names the part that a
+  filter would search.
+- `:set(items)` replaces what the list holds. After `r` the selection stays on the same line, if that line is
+  still there.
+- `zeno.fs.read` reads a whole file into Lua, of at most 4 MiB. The list of `zeno.fs.open_lines` is for showing a
+  file: your code sees only the lines that are near the screen.
+- Reading waits, so it is in a `view:load`. If you press `r` again before the file is read, the first read is
+  dropped.
+
+```lua
+-- tests/todo.lua
+local t = require("zeno.test")
+
+t.case("the lines with TODO are listed, and r reads them again", function()
+  local file = { daemon = "here", path = "/work/notes.txt" }
+  t.file_fixture(file, "first\nTODO sweep\ntodo\nTODO mop\n")
+  local pane = t.open_type("desk.todo", { args = { file = file } })
+  t.eq(t.view(pane).rows, { "   2 TODO sweep", "   4 TODO mop" })
+
+  t.key(pane, "j")
+  t.eq(t.view(pane).fields.selected, 4)
+
+  t.file_fixture(file, "TODO dust\nfirst\n\nTODO mop\n")
+  t.key(pane, "r")
+  t.eq(t.view(pane).rows, { "   1 TODO dust", "   4 TODO mop" })
+  t.eq(t.view(pane).fields.selected, 4)
+end)
+```
+
 Zeno's own file browser is a plugin like this one, made with the same calls. `zeno plugin show files` prints it,
 and is a good next thing to read.
 
 ## When something is wrong
 
-- **The type is not there.** `zeno plugin status desk` says whether the plugin loaded, and names the
+- **The type is not there.** Run `zeno plugin reload`. `zeno plugin status desk` says whether the plugin loaded, and names the
   file and line of a mistake. While a file is broken, open panes keep their shells.
 - **An error is too long for the pane.** `zeno plugin logs desk` has all of it.
 - **A key does nothing.** Zeno's own shortcuts and those in your `config.toml` go first, so a key that one

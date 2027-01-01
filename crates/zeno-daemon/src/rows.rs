@@ -143,6 +143,15 @@ pub(crate) struct Notice {
 /// never takes more than half of them either.
 const MOST_NOTICE_ROWS: usize = 5;
 
+/// As much of what a pane says as is kept to be shown, which is more than its rows have room for.
+pub(crate) fn kept_to_show(said: String) -> String {
+    const MOST_BYTES: usize = 16 * 1024;
+    if said.len() <= MOST_BYTES {
+        return said;
+    }
+    said[..said.floor_char_boundary(MOST_BYTES)].to_string()
+}
+
 /// What a pane that holds rows shows, and what of it is on the screen.
 #[derive(Debug, Default)]
 pub(crate) struct Drawing {
@@ -247,8 +256,8 @@ impl Drawing {
             return one_row(said.clone());
         }
         let text = Row { spans: said.spans.clone(), ..Row::default() };
-        let mut rows = wrapped(&text, size.cols, zeno_vt::clusters);
         let most = usize::from(size.rows / 2).clamp(1, MOST_NOTICE_ROWS);
+        let mut rows = wrapped(&text, size.cols, most + 1, zeno_vt::clusters);
         if rows.len() > most {
             rows.truncate(most);
             let last = rows.pop().unwrap_or_default();
@@ -383,6 +392,17 @@ mod tests {
         drawing.set_frame(framed([Row::plain("one"), Row::plain("2")]));
         let frame = drawing.output(GRID);
         assert!(frame.contains("\x1b[2;1H") && !frame.contains("one"), "{frame:?}");
+    }
+
+    /// It is laid out again with each draw, while the screen is held.
+    #[test]
+    fn of_a_very_long_error_only_what_may_show_is_kept() {
+        let mut drawing = Drawing::default();
+        let kept = kept_to_show("é".repeat(1 << 20));
+        assert!(kept.capacity() <= 16 * 1024, "{} bytes", kept.capacity());
+        drawing.set_notice(Some(saying(Row::plain(kept))));
+        let size = Size { cols: 20, rows: 10 };
+        assert_eq!(drawing.notice_laid(size).len(), 5);
     }
 
     #[test]

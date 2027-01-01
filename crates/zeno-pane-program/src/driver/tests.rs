@@ -41,6 +41,7 @@ fn fruit(content: Content) -> Program {
             param("filter", ParamType::String, Some("".into())),
             param("draft", ParamType::String, Some("".into())),
             param("count", ParamType::Int, Some(0.into())),
+            param("follow", ParamType::Bool, None),
         ],
         events: vec![Event {
             name: "eaten".into(),
@@ -992,6 +993,19 @@ fn add() -> Json {
     json!({ "type": "input", "id": "add", "field": "draft" })
 }
 
+/// An update, sent once the program has read `ask`, that puts the piece to type in below the list.
+fn gives_the_keys_to_add(ask: &Json) -> Json {
+    json!({
+        "type": "update", "handled": ask["seq"], "focus": "add",
+        "pieces": [list(json!({ "asks": true })), add()],
+    })
+}
+
+/// The names of the keys among what the program heard.
+fn keys_in(heard: &[Json]) -> Vec<&str> {
+    heard.iter().filter_map(|told| told["name"].as_str()).collect()
+}
+
 #[test]
 fn a_return_sent_with_a_text_that_does_not_fit_is_not_done() {
     let mut run = Run::opened();
@@ -1015,10 +1029,7 @@ fn a_key_that_waits_keeps_its_meaning_when_another_piece_gets_the_keys() {
     run.presses("end");
     run.presses("enter");
     let ask = run.hears().pop().unwrap();
-    run.says(json!({
-        "type": "update", "handled": ask["seq"], "focus": "add",
-        "pieces": [list(json!({ "asks": true })), add()],
-    }));
+    run.says(gives_the_keys_to_add(&ask));
     run.says(page(&ask, 982));
     let heard = run.hears();
     let told: Vec<_> =
@@ -1049,6 +1060,35 @@ fn a_key_that_waits_does_not_go_to_a_piece_that_gets_the_keys_later() {
         heard.iter().map(|told| &told["type"]).filter(|kind| *kind != "ask").collect();
     assert_eq!(told, ["changed", "key"], "{heard:?}");
     assert_eq!(*ended.lock().unwrap(), Some(Ended::NoText));
+}
+
+#[test]
+fn the_sender_of_a_key_that_is_dropped_hears_that_nothing_came_to_it() {
+    let mut run = at_the_first_of_many();
+    run.presses("end");
+    run.presses("enter");
+    let ended = Arc::new(Mutex::new(None));
+    let over = Arc::clone(&ended);
+    let enter = RowsInput::Key(Chord::parse("enter").unwrap().pressed());
+    for later in Queued::together(vec![enter], move |how| *over.lock().unwrap() = Some(how)) {
+        run.driver.tell(Told::Input(later)).unwrap();
+    }
+    let ask = run.hears().pop().unwrap();
+    run.says(gives_the_keys_to_add(&ask));
+    assert_eq!(*ended.lock().unwrap(), Some(Ended::Unread));
+}
+
+#[test]
+fn files_dropped_while_a_list_moves_come_whatever_piece_has_the_keys() {
+    let mut run = at_the_first_of_many();
+    run.presses("end");
+    run.takes_a_file_on(1);
+    run.takes_a_file_on(2);
+    let ask = run.hears().pop().unwrap();
+    run.says(gives_the_keys_to_add(&ask));
+    let heard = run.loads(&ask);
+    let dropped_on: Vec<_> = heard.iter().filter_map(|told| told["item"].as_str()).collect();
+    assert_eq!(dropped_on, ["n1", "n2"], "{heard:?}");
 }
 
 #[test]
@@ -1103,8 +1143,7 @@ fn a_key_gets_through_when_the_one_before_it_has_waited_long() {
     run.clock.advance(Duration::from_millis(100));
     run.presses("ctrl+e");
     let heard = run.hears();
-    let told: Vec<_> = heard.iter().map(|told| &told["name"]).filter(|it| !it.is_null()).collect();
-    assert_eq!(told, ["edit"], "those that waited are dropped: {heard:?}");
+    assert_eq!(keys_in(&heard), ["edit"], "those that waited are dropped: {heard:?}");
 
     run.says(page(&ask, 982));
     let heard = run.hears();
@@ -1115,6 +1154,43 @@ fn a_key_gets_through_when_the_one_before_it_has_waited_long() {
     }
     let ask = run.hears().pop().unwrap();
     assert_eq!(run.loads(&ask)[1]["name"], "eat", "the next wait is counted from its own start");
+}
+
+#[test]
+fn each_key_that_waits_has_its_own_two_seconds() {
+    let mut run = at_the_first_of_many();
+    run.presses("end");
+    run.presses("enter");
+    let ask = run.hears().pop().unwrap();
+    run.clock.advance(Duration::from_millis(1_900));
+    run.presses("home");
+    run.presses("enter");
+    run.says(page(&ask, 982));
+    let heard = run.hears();
+    assert_eq!(keys_in(&heard), ["eat"], "{heard:?}");
+
+    run.clock.advance(Duration::from_millis(100));
+    run.presses("ctrl+e");
+    assert_eq!(run.hears(), [] as [Json; 0], "the second Return has waited for 0.1 seconds");
+    let heard = run.loads(heard.last().unwrap());
+    assert_eq!(keys_in(&heard), ["eat", "edit"], "{heard:?}");
+    assert_eq!(heard[0]["fields"]["selected"], "n0");
+}
+
+#[test]
+fn a_key_gets_through_a_list_that_is_held_at_its_end() {
+    let mut run = Run::opened();
+    let follows = list(json!({ "asks": true, "follow": "follow" }));
+    run.says(json!({ "type": "update", "handled": 1, "pieces": [follows] }));
+    let ask = run.hears().pop().unwrap();
+    run.says(page(&ask, 0));
+    run.presses("end");
+    run.presses("enter");
+    run.clock.advance(Duration::from_secs(2));
+    run.hears();
+    run.presses("ctrl+e");
+    let heard = run.hears();
+    assert_eq!(keys_in(&heard), ["edit"], "{heard:?}");
 }
 
 #[test]

@@ -1149,12 +1149,15 @@ private let pluginStatus60 = Zeno_PaneDecoration.with {
   }
 }
 
-@Test("what a pane's type says takes a plugin status's place, whole on hover, red when broken")
-@MainActor func aTypesNotice() {
+@Test(
+  "what a pane's type says takes a plugin status's place, whole on hover, red when broken",
+  arguments: [false, true])
+@MainActor func aTypesNotice(onAPage: Bool) {
   let fault = "No plugin provides the pane type files.browser."
   var row = testHeaderRow("p1", decorations: [pluginStatus60])
   row.typeNotice = TypeNotice(text: fault, isFault: true)
   let header = PaneHeaderView(frame: NSRect(x: 0, y: 0, width: 900, height: 24))
+  if onAPage { header.showCanvas(title: "Preview") }
   header.show(row)
   header.layout()
   #expect(header.shownPluginStatus == fault)
@@ -1170,5 +1173,5 @@ private let pluginStatus60 = Zeno_PaneDecoration.with {
   row.typeNotice = nil
   header.show(row)
   header.layout()
-  #expect(header.shownPluginStatus == "Deploy")
+  #expect(header.shownPluginStatus == (onAPage ? nil : "Deploy"))
 }

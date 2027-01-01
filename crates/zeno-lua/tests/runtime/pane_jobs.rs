@@ -6,6 +6,7 @@ use std::time::Duration;
 use serde_json::json;
 use zeno_lua::host::{ExecResult, Intent, IoFailure, Json};
 use zeno_lua::pane_code::{Behavior, Call, CallEnd, Told};
+use zeno_lua::testing::FixturePane as Pane;
 use zeno_verbs::{Ending, Reason};
 
 use crate::bench::Bench;
@@ -170,6 +171,50 @@ fn what_waits_is_refused_outside_a_load_a_task_or_a_method() {
         assert!(said.contains(saying), "`{does}`: {said}");
         assert!(typed.programs().is_empty());
     }
+}
+
+/// What a daemon keeps of its own panes is there at once, and a pane on another machine has to be
+/// asked about.
+#[test]
+fn a_pane_on_another_machine_is_read_only_where_a_pane_may_wait() {
+    let mut typed = typed(
+        "methods = { pane = { args = { id = 'string' }, run = function(view, args)
+             view.scratch.pane = args.id
+           end } },
+         keys = {
+           ['cmd+j'] = function(view) zeno.pane.describe(view.scratch.pane) note(view, 'described') end,
+           ['cmd+k'] = function(view) zeno.pane.get(view.scratch.pane) note(view, 'got') end,
+           ['cmd+l'] = function(view)
+             local _, why = zeno.pane.items(view.scratch.pane)
+             note(view, 'items ' .. why)
+           end,
+           ['cmd+m'] = function(view)
+             view:task('read', function()
+               note(view, #zeno.pane.describe(view.scratch.pane).fields .. ' fields')
+               note(view, type(zeno.pane.get(view.scratch.pane).fields))
+               local _, why = zeno.pane.items(view.scratch.pane)
+               note(view, why)
+             end)
+           end,
+         }",
+    );
+    typed.bench.pane("near");
+    typed.bench.pane_like(Pane { callsign: "far".into(), owned: false, ..Pane::default() });
+
+    typed.call(1, "pane", json!({ "id": "id-near" }));
+    for chord in ["cmd+j", "cmd+k", "cmd+l"] {
+        assert_eq!(typed.key(chord), None);
+    }
+    assert_eq!(typed.log(), "described;got;items invalid;");
+
+    typed.call(2, "pane", json!({ "id": "id-far" }));
+    for (chord, name) in [("cmd+j", "describe"), ("cmd+k", "get"), ("cmd+l", "items")] {
+        let said = typed.key(chord).unwrap_or_else(|| panic!("`{name}` is refused"));
+        let saying = format!("zeno.pane.{name} waits, so call it in a load, a task or a method");
+        assert!(said.contains(&saying), "{said}");
+    }
+    typed.key("cmd+m");
+    assert_eq!(typed.log(), "described;got;items invalid;0 fields;table;invalid;");
 }
 
 #[test]

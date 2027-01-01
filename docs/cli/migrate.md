@@ -85,11 +85,14 @@ another, in a fixed order. One plugin still hears its own events in the order th
 from the daemon API. `type` is the name of the pane's type (`terminal`, `canvas`, `conversation`, or
 a plugin's, such as `files.browser`), `type_source` says where that type came from, and `content`
 says what the pane holds: `shell`, `rows`, `web` or `conversation`. The empty `terminal` object is
-gone from `zeno window --json` too. In the API, the oneof `kind` of a `Pane` is called `body`.
+gone from `zeno window --json` too. In the API, the oneof `kind` of a `Pane` is called `body`, and
+so it is in `zeno events --json`: `.pane.kind` is `.pane.body`, and in a snapshot `.panes[].kind` is
+`.panes[].body`. It names the object that is there, as before, and the empty `terminal` object
+stays there.
 
-**Who is affected:** scripts that read `kind` from `zeno window --json`, plugins that read
-`pane.kind` or filter by `kind`, and API clients. A plugin gets an error that names both new fields.
-A script that reads the missing key gets nothing.
+**Who is affected:** scripts that read `kind` from `zeno window --json` or `zeno events --json`,
+plugins that read `pane.kind` or filter by `kind`, and API clients. A plugin gets an error that
+names both new fields. A script that reads the missing key gets nothing.
 
 **What to do:** read `content` to learn what can be done with a pane, and `type` to find panes of
 one type. `kind = "terminal"` is `content = "shell"`, and `kind = "canvas"` is `content = "web"` or
@@ -100,6 +103,12 @@ one type. `kind = "terminal"` is `content = "shell"`, and `kind = "canvas"` is `
 
     # after
     zeno window --json | jq '.panes[] | select(.type == "canvas")'
+
+    # before
+    zeno events --json | jq 'select(.pane.kind == "canvas")'
+
+    # after
+    zeno events --json | jq 'select(.pane.body == "canvas")'
 
     -- before
     zeno.panes{ kind = "terminal" }
@@ -119,13 +128,29 @@ say 0.18 in its Hello. Fields that used to be listed in `features.options` and `
 now served to every client, so code that looks for one of those entries before it uses the field
 must stop looking.
 
+### A plugin action refuses a `duration` or `time` that is negative or has a fraction
+
+**What changed:** an argument of the type `duration` or `time` given to a plugin's action as a
+number has to be whole milliseconds, 0 or more. Any number was taken before. A number with nothing
+after the point, such as `1500.0`, still is.
+
+**Who is affected:** scripts, plugins and API clients that run a plugin's action with such a number.
+The action is refused, and the message names the argument.
+
+**What to do:** give a whole number that is not negative, or the text a person would type: `"2s"` for
+a `duration`, `"17:15"` for a `time`.
+
 ### A linked machine from before this release shares nothing until it is upgraded
 
 **What changed:** a machine whose daemon speaks a protocol older than 1.32 is shown as `too_old`.
-Its panes and groups are not listed and no command reaches it. Messages still pass.
+No command reaches it. Messages still pass. Its panes and groups are not listed, unless they were
+read before, from a newer daemon that an older one has since replaced. Those stay listed as they
+were last known.
 
 **Who is affected:** anybody with machines linked over SSH whose daemons were started by an older
-Zeno.
+Zeno, and clients that read those panes from the API or `zeno events --json`. Before such a client
+takes a listed pane or group as current, it has to check the state of its source, which is
+`SOURCE_STATE_TOO_OLD` here, or `too_old` in the JSON.
 
 **What to do:** attach a window of this release to the machine. It installs its own daemon there,
 which takes over the running panes. If two Macs attach to one machine, upgrade both.

@@ -861,6 +861,19 @@ machine is.
 A file whose name is not valid UTF-8 is missing from the file browser and from every list that
 `zeno.fs.open_list` gives, because no other call could name it. `ls` in a shell pane shows it.
 
+## A list of another machine's files does not follow changes
+
+A file browser, or another list, that shows files of a machine other than its pane's reads them again
+when its pane gets the keyboard, and not when they change. A directory of the pane's own machine keeps
+up while it is on screen. A browser opens on the machine its directory is on unless you name another.
+
+## An older Zeno cannot bring back a pane whose type is not built in
+
+The daemon refuses to hand over to one from before pane types while it holds or can reopen a pane such
+as a file browser, and names the panes. Close them and wait until they can no longer be reopened, or
+keep the newer daemon. If it is ended and an older one started, that one has no tabs, leaves the saved
+file as it is and says so in its log. The newer Zeno still reads the file.
+
 ## A program on another machine takes 2 MiB of arguments and environment
 
 A pane type that runs a program on another machine with more than that is refused `too_large`, and

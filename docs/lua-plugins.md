@@ -645,8 +645,8 @@ the file is right again, open panes keep what they hold and the keys that the ty
 keys do not fall through to the shell. When the plugin is off, does not load or is gone, its types go
 with it, and the keys are the shell's again.
 
-`content` is `"shell"` for a terminal and `"rows"` for rows that the type draws. A type that asks for `web` is
-refused by that name so far.
+`content` is `"shell"` for a terminal, `"rows"` for rows that the type draws and `"web"` for a page that it
+writes, as `zeno canvas write` does.
 
 **A pane opens on the machine its files are on.** When whoever opens it names no machine, that is the one
 machine that all its `file` arguments are on, so its programs work beside them. A pane with no files, or
@@ -669,11 +669,11 @@ drop = function(view, files, target)
 end,
 ```
 
-In a pane of rows `target` is the item under the pointer, as its source gives it, and nil anywhere else. In a shell it
-is always nil. `drop` is a handler, so it may not wait itself.
+In a pane of rows `target` is the item under the pointer, as its source gives it, and nil anywhere else. In a shell and
+over a page it is always nil. `drop` is a handler, so it may not wait itself.
 
 A shell whose type has no `drop` gets the paths typed, as a shell of no type does, and a pane of rows without one takes
-no files. While a type with a `drop` is stopped, starting or behind with its input, a drop is refused and the person is
+no files. A page whose type has no `drop` gets the files itself, as in a browser. While a type with a `drop` is stopped, starting or behind with its input, a drop is refused and the person is
 told why. When no plugin provides the type any more, or its plugin is off, a shell gets the paths typed again.
 
 #### What a type does in its pane
@@ -732,7 +732,9 @@ A change of the plugin's settings loads it again, its panes too, unless its `ini
 **Only a load, a task or a method may wait.** These calls wait there, and raise in any other function of the
 type: `zeno.exec` without `on_exit`, `zeno.spawn` with `await = true`, a verb with `await = true`,
 `zeno.fs.read`, `write` and `stat`, a question of `zeno.ui`, and what asks the app or a group's log, such as
-`zeno.pane.read` and `zeno.canvas.screenshot`.
+`zeno.pane.read` and `zeno.canvas.screenshot`. `zeno.pane.describe`, `get` and `items` wait for a pane on another
+machine, and `items` also for a list of files or of a program. Of this daemon's own panes the rest is in its memory, so
+any function may read it: what the type declares, its fields, and the items of a `zeno.list`.
 
 ```lua
 keys = {
@@ -802,10 +804,10 @@ return {
     open_directory(view)
   end,
   changed = { directory = open_directory },
-  title = function(view) return view.fields.directory.path end,
+  title = function(view) return ui.printable(view.fields.directory.path) end,
   draw = function(view)
     return {
-      ui.line({ { view.fields.directory.path, bold = true } }),
+      ui.line({ { ui.printable(view.fields.directory.path), bold = true } }),
       ui.list({
         id = "entries",
         source = view.scratch.entries,
@@ -814,7 +816,7 @@ return {
         row = function(entry)
           local bytes = view.size.cols >= 40 and entry.file.size_bytes
           return {
-            { entry.name, fg = entry.directory and "blue" },
+            { ui.printable(entry.name), fg = entry.directory and "blue" },
             right = bytes and { { bytes .. " B", dim = true } },
             file = entry.file,
           }
@@ -839,7 +841,7 @@ return {
 
 **`draw` runs after every handler, and when a list has something new.** So a handler only sets fields and fills
 lists, and never says what to draw again. `draw` and `row` may read `view` and keep what they worked out in
-`view.scratch`, and change nothing else. An entry of what `draw` returns that is `nil` or `false` is skipped.
+`view.scratch`, and change nothing else and start no program or timer. An entry of what `draw` returns that is `nil` or `false` is skipped.
 
 **A narrow pane shows less when `draw` and `row` look at `view.size`.** They run again when the pane gets a new size,
 so this example shows the size of each file only while the pane has 40 columns or more.
@@ -861,6 +863,10 @@ which suits a path: `ui.line({ { path }, cut = "start" })`. In a list with `wrap
 width of its `left`, so a line's number there has the text beside it and nothing under it:
 `{ left = { { "  12 ", dim = true } }, { line.text } }`.
 
+**Rows and titles leave out control characters**, so a file named `new<line break>line.txt` would read
+`newline.txt`. `ui.printable(text)` writes each one out, such as a line break as `\n`. Use it only for what is shown, and
+keep the name as it is for what opens the file.
+
 **A row with a `file` can be dragged by the mouse**: onto another pane, which takes it as it takes a file from the
 Finder, or to the Finder, which copies it from whatever machine it is on. The `file` has to be the row's own and not
 only a part's. On such a row a plain drag no longer selects text. A drag with a modifier held, such as Shift, still
@@ -869,7 +875,7 @@ does, and so does one that starts with a second click.
 | Option of `ui.list` | |
 |---|---|
 | `id` | A name of its own in the pane. |
-| `source` | What `zeno.list`, `zeno.fs.open_list` or `zeno.fs.open_lines` returned. |
+| `source` | What `zeno.list`, `zeno.fs.open_list` or `zeno.fs.open_lines` returned. Each list of a pane needs one of its own. |
 | `row` | `row(item)` returns the row of an item. It runs only for items on screen. |
 | `selected` | The field with the key of the selected item. It has no value while the list is empty, so it is `optional` or has a `default`. Without this option the list only scrolls. |
 | `filter` | The `string` field that `/` edits. The list shows the items that match it. |
@@ -896,7 +902,8 @@ view.scratch.prs:set(zeno.json.decode(ran.stdout))
 arrive. Two items with one key are refused. `text` names what a filter searches, which is otherwise the key. Past
 `max_items` the oldest go. It says that it loads until the first `:set(items)`, which replaces what it holds, or `:append(items)`, which adds to it. All such lists of a
 pane hold at most 64 MiB together, which `pane_lists_mib` under `[plugins]` sets, and none of it counts as the
-plugin's memory.
+plugin's memory. One call gives no more than that either, also to a list with `max_items`. What `draw` returns may
+take 16 MiB, and so may the rows on screen, and the pieces that one function makes.
 
 **`source:get(key)` returns the item with that key**, and never waits. On a list of files it looks among the items
 that the pane holds now, which are those around the screen, and returns nil for any other.
@@ -922,6 +929,46 @@ returned that piece. The handler fails when `draw` then does not return it.
 **A mistake in a piece is an error at the line that made it**, and one in `row` names the list and the item's key.
 `draw` and `row` share one circuit breaker. When it opens, the type stops: the pane keeps its last rows and says why
 until its code starts again. A handler that fails takes back what it put in the type's lists too.
+
+#### A type on a page
+
+**With `content = "web"` the type writes its page with `zeno.canvas.write(view.pane, document)`**, which takes any
+document a canvas takes. This one shows a server that somebody else runs, and its method sends it to another path:
+
+```lua
+return {
+  content = "web",
+  args = { url = "string" },
+  fields = { url = { type = "string", default = "" } },
+  open = function(view, args)
+    if view.fields.url == "" then view.fields.url = args.url end
+    if not zeno.pane(view.pane).canvas then
+      zeno.canvas.write(view.pane, { kind = "url", url = view.fields.url })
+    end
+  end,
+  title = function(view) return view.fields.url end,
+  methods = {
+    go = { args = { path = "string" }, run = function(view, args)
+      local url = view.fields.url:match("^%a+://[^/]+") .. args.path
+      local written = zeno.canvas.write(view.pane, { kind = "url", url = url, await = true })
+      if written.outcome ~= "done" then view:fail("The page was not changed.") end
+    end },
+  },
+}
+```
+
+- **The pane is empty until the first write.** `zeno.pane(view.pane).canvas` is nil until then, so `open` can tell a new
+  pane from one that a restart brought back with its page. `zeno canvas read` and `screenshot` refuse an empty pane.
+- **The page stays up while the type's code stops, starts again or fails.** A write that is refused leaves it too. The
+  pane's header says what went wrong, as it shows `view:fail`. In a pane with nothing written yet its middle says it too.
+- **A type on a page has no `draw` and no `run`**, which are for rows and a shell. It has no `resized` and its
+  `view.size` is nil, since a page is told its own size and has no columns.
+- Such a pane is made from its type by `zeno pane new --type`, `zeno.pane.new`, `view:open_pane` and the API. It runs no
+  program, so it takes no directory, command, first prompt or parent.
+- **The type's `keys` come before the page**, after Zeno's own chords and the address strip's. Bind chords and not
+  letters, as over a shell: a letter that the type takes cannot be typed into a field of the page, nor complete an
+  accent there. The address field keeps what is typed into it.
+- The page itself cannot call the type's methods.
 
 ## HTML canvas events
 
@@ -2016,9 +2063,9 @@ its exit. A PID with no fixture is already gone.
 directories named, in their place.
 
 Both commands take the user plugin too, as `~/.zeno/init.lua` or the directory holding it, and
-read it as the app pushes it (section 10.2): `init.lua`, the `.lua` files directly beside it, and
-`panes/`. A directory with a `panes/` needs no `init.lua`. Its tests are the `tests/*.lua` beside it,
-and nothing else in Zeno's home is read.
+read it as the app pushes it (section 10.2): `init.lua`, `panes/` with the modules in its folders, the
+`.lua` files directly beside them, and the `tests/*.lua` beside them, which are its tests. A directory with a
+`panes/` needs no `init.lua`. Nothing else in Zeno's home is read.
 
 ```lua
 local t = require("zeno.test")
@@ -2041,7 +2088,7 @@ end)
 
 | Call | |
 |---|---|
-| `t.pane{...}`, `t.group{...}`, `t.close(pane)`, `t.forget(pane)` | Build the world. `t.pane{ machine = "devenv", owned = false }` makes a mirrored pane and adds `devenv` to `zeno.machines()`. |
+| `t.pane{...}`, `t.group{...}`, `t.close(pane)`, `t.forget(pane)` | Build the world. `t.pane{ machine = "devenv", owned = false }` makes a mirrored pane and adds `devenv` to `zeno.machines()`. `directory = ""` is what a pane with no shell has. |
 | `t.pane_text(pane, { rows, [oldest_row], [turn_row], [turn_moved], [alternate] })` | Set what `zeno.pane.read` finds in a pane. `rows` is a list of strings, oldest first, numbered from `oldest_row` (0 when left out). Without `turn_row`, a read of the turn returns `cannot`. |
 | `t.pane_type(pane, { [description], [fields], [revision], [items] })` | Set what `zeno.pane.describe`, `zeno.pane.get` and `zeno.pane.items` find for a pane. `description` has any fields that `zeno.pane.describe` returns, and lists left out are empty. `items` is a table of lists by their ids. |
 | `t.latest_calls()` | List what `zeno.pane.call_latest` was asked for, oldest first, each as `{ pane, method, args }`. |
@@ -2067,7 +2114,7 @@ end)
 | `t.opened_urls()` | Read the URLs `zeno.open_url` opened, in order. A refused URL is left out. |
 | `t.expect_cancel(operation)`, `t.cancels()` | Assert on what the plugin cancelled since the last assertion. |
 | `t.answer_post(operation, { answer \| reply })` | The person answers the tracked post under `operation` with an option or their own words. The runtime delivers `msg.answered`. |
-| `t.finish(which, outcome, [why])` | End a try, delivering `intent.ended`. `which` is an operation, a submission number or an intent `t.expect_intent` returned; `why` is a reason or a table of `reason`, `guard`, `step`, `message`, and on a `done` ending `pane`, `callsign` and `revision`, or `id`, `listen` and `url` for a forward. A try that ended `no_answer` delivers no event; `pane:intent` then reads the ending given. |
+| `t.finish(which, outcome, [why])` | End a try, delivering `intent.ended`. `which` is an operation, a submission number or an intent `t.expect_intent` returned; `why` is a reason or a table of `reason`, `guard`, `step`, `message`, and on a `done` ending `pane`, `callsign` and `revision`, or `id`, `listen` and `url` for a forward. A `zeno.pane.call` ends with the method's `result` and with a `revision` that is text, such as `"a.4"`. A try that ended `no_answer` delivers no event; `pane:intent` then reads the ending given. |
 | `t.posted()`, `t.records()`, `t.decorations(pane)`, `t.logged()` | Read what the plugin published. |
 | `t.restart([downtime])` | Restart with the same store and a new daemon instance. The clock advances by the optional duration while the daemon is down. Each pane's `context_generation` rises once. |
 | `t.run_action(name, args)`, `t.run_command(argv)` | Invoke as a person would. |
@@ -2604,7 +2651,7 @@ Each step is a card. Steps 1 to 4 are the runtime and have no card yet. The rest
    built-in plugins in its daemon's data, of the installed packages' and of the local ones, and
    refuses the file for one nobody declares, as it does an unknown key; the daemon checks a
    pane's own value against the plugin it loaded. It pushes the packages' plugins, `init.lua` with
-   the other `.lua` files beside it and those directly in the `panes/` beside it, the `plugins/` beside `config.toml` and the
+   the other `.lua` files, the `panes/` and the `tests/` beside it, the `plugins/` beside `config.toml` and the
    settings when it reads the file, and `ConfigWatcher` watches them. `[lua]` replaces the budgets
    of section 7.2, and a change to it loads every plugin again. A daemon older than `version::PLUGINS` is sent
    nothing, and `zeno window` and `zeno reload` say so. `zeno plugin status` names who

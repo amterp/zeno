@@ -410,7 +410,7 @@ fn ask(hears: &Receiver<Told>, view: &ViewHandle) {
                     let answers = vec![Answer { id: call, end: CallEnd::Done(said) }];
                     view.update(Update { answers, ..Update::default() });
                 });
-                shared.lock().ask_in_pane(&pane, prompt, answered);
+                shared.lock().ask_in_pane(&pane, prompt, answered, || true);
             }
             Told::CancelCall { id } => {
                 if let Some(question) = open.remove(&id) {

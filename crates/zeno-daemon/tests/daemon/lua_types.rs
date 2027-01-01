@@ -9,9 +9,10 @@ use zeno_core::input::Key;
 use zeno_harness::Input;
 use zeno_harness::requests::machine_link;
 
-use crate::api_linked::{LogsOnFailure, identity};
+use crate::api_linked::{LogsOnFailure, identity, until_machine};
+use crate::carried_intents::signal;
 use crate::machine_links::{Ssh, set};
-use crate::pane_calls::call;
+use crate::pane_calls::{call, called, known};
 use crate::pane_types::{Listening, keys_of, until_says};
 use crate::persistence::record;
 use crate::plugin_isolation::HeldFile;
@@ -21,7 +22,7 @@ use crate::pushed_plugins::{
 };
 use crate::reopen::{close, reopened};
 use crate::support::*;
-use crate::workspace::{put, workstation};
+use crate::workspace::{a_window_with_two_tiles, eval, put, workstation};
 
 /// The user plugin with `types`, each by its file's name in `panes/`.
 pub(crate) fn with_types(types: &[(&str, &str)]) -> Vec<PushedPlugin> {
@@ -93,6 +94,104 @@ fn counter(says: &str) -> String {
 fn until_called(pane: &mut Listening, title: &str) {
     let called = || record(&snapshot(&mut pane.control), "keys").type_title == title;
     until(&format!("the pane to be called {title}"), called, ());
+}
+
+#[test]
+fn a_close_that_replaced_code_asked_for_by_the_id_of_its_pane_is_refused() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    let leaves = "return { content = 'shell',
+       fields = { starts = { type = 'int', default = 0 } },
+       open = function(view) view.fields.starts = view.fields.starts + 1 end,
+       title = function(view) return 'start ' .. view.fields.starts end,
+       keys = {
+         ['cmd+j'] = function(view)
+           zeno.pane.restart_type(view.pane)
+           zeno.pane(view.pane):close()
+         end,
+         ['cmd+k'] = function(view) zeno.pane.rename(view.pane, 'later') end,
+       } }";
+    pushed(&mut control, with_types(&[("leaves", leaves)]), &Value::Null);
+    make_of_type(&mut control, "first", "user.leaves");
+    let mut pane = Listening::of_type(&daemon, "user.leaves", &serde_json::json!({}));
+    until_called(&mut pane, "start 1");
+    pane.take("cmd+j");
+    until_called(&mut pane, "start 2");
+    // A plugin's requests are carried out in order, so the close has had its turn once this has.
+    pane.take("cmd+k");
+    let is_renamed =
+        || record(&snapshot(&mut pane.control), "keys").name.as_deref() == Some("later");
+    until("the pane to have its new name", is_renamed, ());
+}
+
+#[test]
+fn a_client_is_told_which_kind_of_refusal_a_new_pane_got() {
+    use api::Refusal;
+
+    let (daemon, mut control) = a_window_with_two_tiles();
+    let text = "return { content = 'shell', args = { depth = { type = 'int', default = 1 } },
+        keys = { ['cmd+j'] = function() end } }";
+    let most_one = serde_json::json!({ "pane_limits": { "max_panes": 1 } });
+    pushed(&mut control, with_types(&[("one", text), ("broken", "return {")]), &most_one);
+    make_of_type(&mut control, "first", "user.one");
+
+    let mut client = daemon.api();
+    for (operation, r#type, args_json, refusal, saying) in [
+        ("wrong", "user.one", r#"{ "depth": "deep" }"#, Refusal::Invalid, "`depth`"),
+        ("unknown-arg", "user.one", r#"{ "height": 1 }"#, Refusal::Invalid, "`height`"),
+        ("no-object", "user.one", "[1]", Refusal::Invalid, "not a JSON object"),
+        ("canvas", "canvas", "", Refusal::Invalid, "zeno canvas open"),
+        ("no-type", "user.none", "", Refusal::NotFound, "user.none"),
+        ("broken", "user.broken", "", Refusal::Unspecified, "panes/broken.lua:1:"),
+        ("full", "user.one", "", Refusal::Limit, "`max_typed_panes`"),
+    ] {
+        let asked = |operation: String| api::NewPane {
+            operation,
+            r#type: Some(r#type.into()),
+            args_json: args_json.into(),
+            ..Default::default()
+        };
+        let beside = Some("pane-of-one".to_string());
+        let split = Some("right".to_string());
+        for asked in [
+            asked(operation.to_string()),
+            api::NewPane { beside, split, ..asked(format!("{operation}-split")) },
+        ] {
+            let operation = asked.operation.clone();
+            let answer = client.ask(new_pane(asked));
+            assert_eq!(answer.outcome(), api::Outcome::Refused, "{operation}: {:?}", answer.answer);
+            assert_eq!(answer.refusal(), refusal, "{operation}: {:?}", answer.answer);
+            assert!(answer.answer.reason.contains(saying), "{operation}: {:?}", answer.answer);
+        }
+    }
+}
+
+#[test]
+fn lua_is_told_why_a_new_pane_of_a_type_was_refused() {
+    let (_daemon, mut control) = a_window_with_two_tiles();
+    let text = "return { content = 'shell', keys = { ['cmd+j'] = function() end } }";
+    let most_one = serde_json::json!({ "pane_limits": { "max_panes": 1 } });
+    pushed(&mut control, with_types(&[("one", text), ("broken", "return {")]), &most_one);
+    make_of_type(&mut control, "first", "user.one");
+    for (asked, reason) in [
+        ("type = 'user.one', args = { height = 1 }", "invalid"),
+        ("type = 'user.none'", "no_type"),
+        ("type = 'user.broken'", "cannot"),
+        ("type = 'user.one'", "limit"),
+    ] {
+        for placed in ["", "split = 'right', beside = 'pane-of-one',"] {
+            let ended = eval(
+                &mut control,
+                &format!(
+                    "local r = zeno.pane.new({{ {asked}, {placed} await = true,
+                                                operation = [[{asked} {placed}]] }})
+                     return {{ outcome = r.outcome, reason = r.reason }}"
+                ),
+            );
+            let refused = serde_json::json!({ "outcome": "refused", "reason": reason });
+            assert_eq!(ended, refused, "{asked} {placed}");
+        }
+    }
 }
 
 #[test]
@@ -230,6 +329,97 @@ fn a_pane_of_rows_shows_what_its_type_draws() {
     press_in_rows(&mut input, "rows", Key::Enter, "");
     until_text(&mut control, "rows", "opened notes.md");
     assert_eq!(record(&snapshot(&mut control), "rows").type_title, "2 opened");
+}
+
+/// Keeps in its title what its keys read of another pane, and what they were refused.
+const READS: &str = "
+    local function note(view, text) view.fields.log = view.fields.log .. text .. ';' end
+    local function reads(view, name, call, ...)
+      local ok, held = pcall(zeno.pane[call], view.scratch.pane, ...)
+      local waits = not ok and held:find('zeno.pane.' .. call .. ' waits', 1, true)
+      note(view, name .. ' ' .. (waits and 'waits' or ok and held and 'read' or tostring(held)))
+    end
+    return {
+      content = 'shell',
+      args = { pane = { type = 'string' } },
+      fields = { log = { type = 'string', default = '' } },
+      open = function(view, args) view.scratch.pane = args.pane end,
+      title = function(view) return view.fields.log end,
+      keys = {
+        ['cmd+j'] = function(view)
+          reads(view, 'type', 'describe')
+          reads(view, 'fields', 'get')
+          reads(view, 'given', 'items', 'given')
+          reads(view, 'files', 'items', 'files')
+        end,
+        ['cmd+k'] = function(view)
+          view:task('read', function()
+            note(view, zeno.pane.get(view.scratch.pane) and 'read' or 'not read')
+          end)
+        end,
+        ['cmd+l'] = function(view) note(view, 'key') end,
+      } }";
+
+const TWO_LISTS: &str = "
+    local ui = require('zeno.ui')
+    return {
+      content = 'rows',
+      open = function(view)
+        view.scratch.given = zeno.list()
+        view.scratch.given:set({ { text = 'one' } })
+        view.scratch.files = zeno.fs.open_list(zeno.fs.file('~'))
+      end,
+      draw = function(view) return {
+        ui.list({ id = 'given', source = view.scratch.given, height = 1,
+          row = function(item) return { { item.text } } end }),
+        ui.list({ id = 'files', source = view.scratch.files,
+          row = function(file) return { { file.name } } end }),
+      } end }";
+
+fn reading(daemon: &Daemon, pane: &str) -> Listening {
+    let args = serde_json::json!({ "pane": pane });
+    let args_json = args.to_string();
+    let mut control = daemon.connect();
+    pushed(&mut control, with_types(&[("reads", READS), ("lists", TWO_LISTS)]), &Value::Null);
+    let made = || {
+        let first = Create { args_json: args_json.clone(), ..of_type("first", "user.reads") };
+        control.ask(create_request(first)).answer.outcome() == Outcome::Done
+    };
+    until("a pane that reads", made, ());
+    Listening::of_type(daemon, "user.reads", &args)
+}
+
+#[test]
+fn a_key_reads_what_this_daemon_holds_and_may_not_wait_for_a_list_of_files() {
+    let daemon = daemon();
+    let mut pane = reading(&daemon, "lists");
+    make_of_type(&mut pane.control, "lists", "user.lists");
+    until_text(&mut pane.control, "lists", "one\n");
+    pane.take("cmd+j");
+    until_called(&mut pane, "type read;fields read;given read;files waits;");
+}
+
+#[test]
+fn a_read_of_a_pane_on_another_machine_holds_up_no_key() {
+    let (near, far) = (daemon(), daemon());
+    let mut client = near.api();
+    client.subscribe(&[api::Topic::Panes]);
+    let _link = crate::linked::link(&near, &far, &mut following(&near), 1);
+    until_machine(&[&near, &far], &mut client, &identity(&far), api::SourceState::Current);
+    make(&mut far.connect(), create("there", in_new_tab("t2")));
+    known(&mut near.api(), "there");
+
+    let mut pane = reading(&near, "there");
+    pane.take("cmd+j");
+    let refused = "type waits;fields waits;given waits;files waits;";
+    until_called(&mut pane, refused);
+
+    signal(&far, "-STOP");
+    pane.take("cmd+k");
+    pane.take("cmd+l");
+    until_called(&mut pane, &format!("{refused}key;"));
+    signal(&far, "-CONT");
+    until_called(&mut pane, &format!("{refused}key;read;"));
 }
 
 #[test]
@@ -502,6 +692,43 @@ fn the_run_of_a_type_is_the_first_command_of_its_shell() {
     let snapshot = snapshot(&mut control);
     assert_eq!(record(&snapshot, "p2").command.as_deref(), Some("echo came-to-$((5 * 5))"));
     assert!(!snapshot.panes.iter().any(|pane| pane.pane == "p4"));
+}
+
+#[test]
+fn a_length_of_time_is_checked_when_a_pane_is_made_and_when_it_is_called() {
+    let text = "return { content = 'shell', args = { wait = 'duration' },
+        methods = { hold = { args = { wait = 'duration' }, run = function(view, args)
+          return args.wait
+        end } } }";
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    pushed(&mut control, with_types(&[("waits", text)]), &Value::Null);
+    let mut made = |wait: &Value| {
+        let args_json = serde_json::json!({ "wait": wait }).to_string();
+        let create = Create { args_json, ..of_type("p1", "user.waits") };
+        control.ask(create_request(create)).answer
+    };
+    let wrong = [serde_json::json!(0.5), serde_json::json!(-1)];
+    let says = "`wait` takes a length of time in milliseconds";
+    until("the type to be there", || !made(&wrong[0]).reason.contains("no pane type"), ());
+    for wait in &wrong {
+        let refused = made(wait);
+        assert_eq!(refused.outcome(), Outcome::Refused, "{wait}");
+        assert!(refused.reason.contains(says), "{}", refused.reason);
+    }
+    assert_eq!(made(&serde_json::json!("1s")).outcome(), Outcome::Done);
+
+    let mut client = daemon.api();
+    let mut held = |operation: &str, wait: &Value| {
+        called(&mut client, call("p1", "hold", &serde_json::json!({ "wait": wait }), operation, 0))
+    };
+    for (at, wait) in wrong.iter().enumerate() {
+        let (outcome, reason, why) = held(&format!("wrong-{at}"), wait);
+        assert_eq!((outcome, reason), (api::Outcome::Refused, "invalid".into()), "{why}");
+        assert!(why.contains(says), "{why}");
+    }
+    let (outcome, result, _) = held("right", &serde_json::json!("1s"));
+    assert_eq!((outcome, result), (api::Outcome::Done, 1000.into()));
 }
 
 #[test]

@@ -27,13 +27,12 @@ const ROUND: Duration = Duration::from_mins(1);
 const CALL_WAIT_MS: u32 = 30_000;
 
 /// The verbs of `zeno pane` that use a pane by what its type declares.
-#[derive(Debug, Clone, PartialEq, Eq, clap::Subcommand)]
-pub enum Task {
+#[derive(Debug, Clone, clap::Subcommand)]
+pub(crate) enum Verb {
     /// Say what a pane's type declares: its fields, methods, events and keys
     Describe {
-        /// The pane
-        #[arg(value_name = "REF", value_parser = reference)]
-        pane: String,
+        #[command(flatten)]
+        named: Named,
     },
 
     /// Print the fields that a pane's type makes public, or one of them
@@ -41,9 +40,8 @@ pub enum Task {
     /// One field prints its value alone. With --json, `revision` says what the pane was at, for
     /// `zeno pane next-event --after`.
     Get {
-        /// The pane
-        #[arg(value_name = "REF", value_parser = reference)]
-        pane: String,
+        #[command(flatten)]
+        named: Named,
 
         /// The field; omit for every one
         field: Option<String>,
@@ -55,9 +53,8 @@ pub enum Task {
     /// last line says how to read on. With --json, `items` holds them, and `matching` and `total`
     /// say how many there are with the filter and without it.
     Items {
-        /// The pane
-        #[arg(value_name = "REF", value_parser = reference)]
-        pane: String,
+        #[command(flatten)]
+        named: Named,
 
         /// The list; omit when the pane has one
         list: Option<String>,
@@ -77,13 +74,14 @@ pub enum Task {
     ///
     /// `zeno pane describe` lists the methods and what each takes. A method that has not ended
     /// after 30 seconds goes on, and this exits 4 with how to ask for its result.
+    #[command(override_usage = "zeno pane call [OPTIONS] <REF|--pane <REF>> <METHOD> \
+                                [NAME=VALUE]...")]
     Call {
-        /// The pane
-        #[arg(value_name = "REF", value_parser = reference)]
-        pane: String,
+        #[command(flatten)]
+        named: Named,
 
         /// The method
-        method: String,
+        method: Option<String>,
 
         /// Its arguments. A name given more than once makes a list
         #[arg(value_name = "NAME=VALUE")]
@@ -102,9 +100,8 @@ pub enum Task {
     /// no longer knows of: read the fields again with `zeno pane get`. Pass the revision to --after
     /// to miss nothing in between.
     NextEvent {
-        /// The pane
-        #[arg(value_name = "REF", value_parser = reference)]
-        pane: String,
+        #[command(flatten)]
+        named: Named,
 
         /// The event or the field to wait for; omit for any
         name: Option<String>,
@@ -117,6 +114,100 @@ pub enum Task {
         #[arg(long = "timeout", value_name = "TIME", value_parser = milliseconds)]
         timeout_ms: Option<u64>,
     },
+}
+
+/// A pane named by the verb's first word or by `--pane`.
+#[derive(Debug, Clone, clap::Args)]
+#[group(required = true, multiple = true)]
+pub(crate) struct Named {
+    /// The pane
+    //
+    // Not checked by `reference` here, since with `--pane` it is a word of the type's own.
+    #[arg(value_name = "REF")]
+    bare_pane: Option<String>,
+
+    /// The pane, in place of the first word
+    #[arg(long, value_name = "REF", value_parser = reference)]
+    pane: Option<String>,
+}
+
+impl Named {
+    /// The pane, and the words after it. clap fills its words in order, so with `--pane` the first
+    /// one holds what comes after the pane.
+    fn and(
+        self,
+        others: impl IntoIterator<Item = String>,
+    ) -> Result<(String, impl Iterator<Item = String>), Misuse> {
+        let words: Vec<_> = self.pane.into_iter().chain(self.bare_pane).chain(others).collect();
+        let mut words = words.into_iter();
+        let pane = words.next().ok_or(Misuse::Missing("<REF>"))?;
+        let pane = reference(&pane).map_err(Misuse::NoPane)?;
+        Ok((pane, words))
+    }
+
+    /// The pane, and the one word that may come after it.
+    fn and_one(self, other: Option<String>) -> Result<(String, Option<String>), Misuse> {
+        let (pane, mut words) = self.and(other)?;
+        let word = words.next();
+        words.next().map_or(Ok((pane, word)), |extra| Err(Misuse::Unexpected(extra)))
+    }
+}
+
+/// What is wrong with the words of a verb.
+#[derive(Debug)]
+pub(crate) enum Misuse {
+    Unexpected(String),
+    Missing(&'static str),
+    /// The pane's name is no name, and why.
+    NoPane(String),
+}
+
+/// What a [`Verb`] asks for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Task {
+    Describe { pane: String },
+    Get { pane: String, field: Option<String> },
+    Items { pane: String, list: Option<String>, from: u64, limit: u32 },
+    Call { pane: String, method: String, args: Vec<String>, operation: Option<String> },
+    NextEvent { pane: String, name: Option<String>, after: Option<String>, timeout_ms: Option<u64> },
+}
+
+impl Verb {
+    pub(crate) fn name(&self) -> &'static str {
+        match self {
+            Verb::Describe { .. } => "describe",
+            Verb::Get { .. } => "get",
+            Verb::Items { .. } => "items",
+            Verb::Call { .. } => "call",
+            Verb::NextEvent { .. } => "next-event",
+        }
+    }
+
+    pub(crate) fn task(self) -> Result<Task, Misuse> {
+        Ok(match self {
+            Verb::Describe { named } => match named.and_one(None)? {
+                (pane, None) => Task::Describe { pane },
+                (_, Some(extra)) => return Err(Misuse::Unexpected(extra)),
+            },
+            Verb::Get { named, field } => {
+                let (pane, field) = named.and_one(field)?;
+                Task::Get { pane, field }
+            }
+            Verb::Items { named, list, from, limit } => {
+                let (pane, list) = named.and_one(list)?;
+                Task::Items { pane, list, from, limit }
+            }
+            Verb::Call { named, method, args, operation } => {
+                let (pane, mut words) = named.and(method.into_iter().chain(args))?;
+                let method = words.next().ok_or(Misuse::Missing("<METHOD>"))?;
+                Task::Call { pane, method, args: words.collect(), operation }
+            }
+            Verb::NextEvent { named, name, after, timeout_ms } => {
+                let (pane, name) = named.and_one(name)?;
+                Task::NextEvent { pane, name, after, timeout_ms }
+            }
+        })
+    }
 }
 
 pub(crate) fn run(

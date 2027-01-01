@@ -25,6 +25,11 @@ impl Pane {
         let mut value = api::json::message_json("zeno.api.Pane", &self.record);
         let fields = value.as_object_mut().expect("a pane is a JSON object");
         fields.insert("owned".into(), self.owned.into());
+        if let Some(api::pane::Body::Canvas(canvas)) = &self.record.body
+            && *canvas == api::Canvas::default()
+        {
+            fields.remove("canvas");
+        }
         if let Some(floating) = &self.floating {
             fields.insert(
                 "floating".into(),

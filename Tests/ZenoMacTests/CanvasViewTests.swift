@@ -842,12 +842,15 @@ struct CanvasViewTests {
     Core.speaking(for: "window-2") {
       #expect(!Core.sendCanvasKey(down, to: canvasPane))
       #expect(Core.sendCanvasKey(up, to: canvasPane))
+      #expect(!Core.sendCanvasKey(down, to: canvasPane, inAddressField: true))
     }
 
     let requests = dispatcher.requests
-    #expect(requests.map(\.window) == ["window-2", "window-2"])
+    #expect(requests.map(\.window) == ["window-2", "window-2", "window-2"])
     let pressed = try #require(requests.first?.keyDown)
-    let released = try #require(requests.last?.keyUp)
+    let released = try #require(requests.dropFirst().first?.keyUp)
+    #expect(!pressed.canvasTarget.inAddressField)
+    #expect(requests.last?.keyDown.canvasTarget.inAddressField == true)
     #expect(pressed.canvasTarget.daemonID == canvasPane.daemon)
     #expect(pressed.canvasTarget.paneID == canvasPane.pane)
     #expect(released.canvasTarget == pressed.canvasTarget)
@@ -931,6 +934,74 @@ struct CanvasViewTests {
 
     await #expect(throws: CanvasRefusal.self) { try await canvas.screenshot(fullPage: false) }
     #expect(browser.screenshots == 3)
+  }
+
+  @Test("a canvas with nothing written asks for no page until the first write")
+  func anEmptyCanvasAsksForNothing() async throws {
+    let source = TestCanvasSource()
+    let browser = TestCanvasBrowser()
+    let canvas = makeCanvas(source, browser, revision: 0)
+    defer { canvas.tearDown() }
+    source.notify(0, reset: true)
+    canvas.daemonReturned()
+    await #expect(throws: CanvasRefusal(reason: "nothing is written to the canvas yet")) {
+      try await canvas.screenshot(fullPage: false)
+    }
+
+    source.notify(1)
+    await until("the fetch") { !source.requested.isEmpty }
+    #expect(source.requested == [1])
+    try source.answer(1, with: page(1, kind: .html))
+    await until("the page to show") { canvas.title == "Page 1" }
+  }
+
+  @Test("files dropped on a canvas go to its type, when that takes files")
+  func aTypeTakesFilesDroppedOnItsCanvas() {
+    let canvas = makeCanvas(TestCanvasSource(), TestCanvasBrowser(), revision: 0)
+    defer { canvas.tearDown() }
+    var paths: [[String]] = []
+    var files: [[PaneFile]] = []
+    canvas.onFilesDropped = { paths.append($0) }
+    canvas.onPaneFilesDropped = { files.append($0) }
+    let fromFinder = FakeDrop(pasteboard: board([NSURL(fileURLWithPath: "/tmp/a b.txt")]))
+    let file = PaneFile(machine: "devenv", path: "/srv/log", isFolder: false, link: "")
+    let carried = board([FileDrag.writer(for: file)])
+    let fromAPane = FakeDrop(pasteboard: carried, from: NSView())
+    #expect(canvas.draggingEntered(fromFinder) == [])
+    #expect(!canvas.performDragOperation(fromFinder))
+
+    canvas.takesDrops = true
+    #expect(canvas.draggingEntered(fromFinder) == .copy)
+    #expect(canvas.performDragOperation(fromFinder))
+    #expect(canvas.performDragOperation(fromAPane))
+    #expect(!canvas.performDragOperation(FakeDrop(pasteboard: carried)), "another app's")
+    #expect(!canvas.performDragOperation(FakeDrop(pasteboard: board(["text" as NSString]))))
+    #expect(paths == [["/tmp/a b.txt"]])
+    #expect(files == [[file]])
+  }
+
+  @Test("a type's notice stands in its canvas until the first page shows")
+  func anEmptyCanvasSaysWhatItsTypeSays() async throws {
+    let source = TestCanvasSource()
+    let browser = TestCanvasBrowser()
+    let canvas = makeCanvas(source, browser, revision: 0)
+    defer { canvas.tearDown() }
+    #expect(canvas.errorLabel.isHidden)
+
+    canvas.typeNotice = TypeNotice(text: "preview.lua:3: no such command", isFault: true)
+    #expect(!canvas.errorLabel.isHidden)
+    #expect(canvas.errorLabel.stringValue == "preview.lua:3: no such command")
+    canvas.typeNotice = nil
+    #expect(canvas.errorLabel.isHidden)
+
+    canvas.typeNotice = TypeNotice(text: "preview.lua:3: no such command", isFault: true)
+    source.notify(1)
+    await until("the fetch") { !source.requested.isEmpty }
+    try source.answer(1, with: page(1, kind: .html))
+    await until("the page to show") { canvas.title == "Page 1" }
+    #expect(canvas.errorLabel.isHidden)
+    canvas.typeNotice = TypeNotice(text: "preview.lua:9: it failed again", isFault: true)
+    #expect(canvas.errorLabel.isHidden, "a page stays up under its type's fault")
   }
 
   @Test("a scroll is refused until the page shows, then says where the browser's page is")
@@ -1791,14 +1862,21 @@ struct CanvasViewTests {
     }
   }
 
+  private func board(_ items: [any NSPasteboardWriting]) -> NSPasteboard {
+    let board = NSPasteboard.withUniqueName()
+    board.clearContents()
+    board.writeObjects(items)
+    return board
+  }
+
   private func makeCanvas(
     _ source: TestCanvasSource, _ browser: TestCanvasBrowser,
     now: @escaping () -> ContinuousClock.Instant = { .now },
-    title: String = "Opening",
+    title: String = "Opening", revision: UInt64 = 1,
     open: @escaping (URL) -> Void = { _ in }
   ) -> CanvasView {
     CanvasView(
-      pane: canvasPane, revision: 1, title: title, source: source,
+      pane: canvasPane, revision: revision, title: title, source: source,
       terminalAppearance: Appearance(), browser: browser, now: now, openLink: open)
   }
 }

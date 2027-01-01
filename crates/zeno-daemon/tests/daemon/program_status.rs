@@ -348,8 +348,8 @@ fn seeing_a_shell_command_clears_its_finish_and_leaves_other_statuses() {
         }))
     };
 
-    write(&daemon, "\\033]133;C\\007");
-    records(&mut control, &[(COMMAND, State::Working)]);
+    write(&daemon, "\\033]133;C;cmdline_url=task\\007");
+    running(&mut control, "task");
     expect(&mut control, seen(), proto::Outcome::AlreadySo);
     records(&mut control, &[(COMMAND, State::Working)]);
 

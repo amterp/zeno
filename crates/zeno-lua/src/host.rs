@@ -17,6 +17,7 @@ use crate::forward::ForwardChange;
 use crate::group_change::GroupChange;
 use crate::prompt::Prompt;
 use crate::store::{StoreError, Stored};
+use zeno_api::pane_request::Request as PaneTypeAsked;
 use zeno_core::file_ref::FileRef;
 use zeno_core::overlay::{Draft, Owner, Rejection, RejectionCode};
 use zeno_rows::ListSource;
@@ -91,29 +92,25 @@ pub trait Host: Send + Sync {
     fn read_pane(&self, _asked: &zeno_api::ReadPane) -> Result<PaneRead, Reason> {
         Err(Reason::NoPane)
     }
-    /// What the type of a pane declares, as the API's `PaneDescription`. The reason is `no_pane`
-    /// for a pane nobody knows, and `unreachable` or `peer_too_old` for one on another machine.
-    fn describe_pane(&self, _pane: &str) -> Result<Json, Reason> {
+    /// What the type of a pane declares, its fields, or items of a list in it, as the JSON of the
+    /// API's answer to `asked`. The reason is `no_pane` for a pane nobody knows, `unreachable` or
+    /// `peer_too_old` for one on another machine, `invalid` for a field or a list it does not have,
+    /// and `cannot` for a list that cannot be read.
+    fn read_pane_type(&self, _asked: &PaneTypeAsked) -> Result<Json, Reason> {
         Err(Reason::NoPane)
     }
-    /// The fields of a pane and its revision, as the API's `PaneFields`, or only `field`. The
-    /// reason is `invalid` for a field its type does not have, and otherwise those of
-    /// [`Host::describe_pane`].
-    fn pane_fields(&self, _pane: &str, _field: Option<&str>) -> Result<Json, Reason> {
-        Err(Reason::NoPane)
-    }
-    /// Items of a list in a pane, as the API's `PaneItems`. The reason is `invalid` when there is no
-    /// such list, `cannot` for one that cannot be read, and otherwise those of
-    /// [`Host::describe_pane`].
-    fn pane_items(&self, _asked: zeno_api::ListPaneItems) -> Result<Json, Reason> {
-        Err(Reason::NoPane)
+    /// The same when this daemon holds the answer, and None when it may have to wait for a disk or
+    /// for another machine.
+    fn read_pane_type_at_once(&self, asked: &PaneTypeAsked) -> Option<Result<Json, Reason>> {
+        Some(self.read_pane_type(asked))
     }
     /// Has what is pressed in these panes, whose code makes way for what their plugin loads next,
     /// wait for the code that is started then.
     fn pause_panes(&self, _panes: &[String]) {}
     /// Runs a method in a pane that follows another, and tells nobody how it ended. A newer call for
-    /// the pane replaces one that has not begun. The reason is why it was dropped at once.
-    fn call_latest(&self, _call: LatestCall) -> Result<(), Reason> {
+    /// the pane replaces one that has not begun. The reason is why it was dropped at once, which is
+    /// also so once `is_current` says that the code that calls has ended.
+    fn call_latest(&self, _call: LatestCall, _is_current: &dyn Fn() -> bool) -> Result<(), Reason> {
         Err(Reason::NoPane)
     }
     /// A page of a group's log, in this daemon's names. The reason is `no_group` for a group
@@ -173,10 +170,17 @@ pub trait Host: Send + Sync {
     /// Asks the person at the window that shows `pane`. `answered` is called once, on a thread
     /// that holds no lock, unless the question is withdrawn, and then it is dropped.
     ///
-    /// The daemon withdraws what a pane's code asked after it has told that code
-    /// [`Told::Closing`](crate::pane_code::Told::Closing). A question asked at that moment can come
-    /// in later still, so code that finds itself closed withdraws what it asked.
-    fn ask_in_pane(&self, _pane: &str, _prompt: Prompt, answered: PaneAnswered) {
+    /// Nobody is asked once `is_current` says that the code that asks is not the pane's any more. The
+    /// daemon withdraws what a pane's code asked when it starts the next. Code may have been told
+    /// [`Told::Closing`](crate::pane_code::Told::Closing) long before that, so it withdraws what it
+    /// asked when it finds itself closed.
+    fn ask_in_pane(
+        &self,
+        _pane: &str,
+        _prompt: Prompt,
+        answered: PaneAnswered,
+        _is_current: &dyn Fn() -> bool,
+    ) {
         answered(PaneAnswer::NoWindow);
     }
     /// Takes back a question of [`Host::ask_in_pane`]. A number that names none is passed over.
@@ -1112,6 +1116,33 @@ pub struct Guards {
     pub give_up_after_ms: Option<u64>,
 }
 
+/// Says whether the code of a pane that asked for something is the pane's still.
+#[derive(Clone)]
+pub struct StillRuns(Arc<dyn Fn() -> bool + Send + Sync>);
+
+impl StillRuns {
+    pub(crate) fn new(runs: impl Fn() -> bool + Send + Sync + 'static) -> StillRuns {
+        StillRuns(Arc::new(runs))
+    }
+
+    #[must_use]
+    pub fn is_current(&self) -> bool {
+        (self.0)()
+    }
+}
+
+impl std::fmt::Debug for StillRuns {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_tuple("StillRuns").field(&self.is_current()).finish()
+    }
+}
+
+impl PartialEq for StillRuns {
+    fn eq(&self, other: &StillRuns) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
 /// A request to change something (section 6.2).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "intent", rename_all = "snake_case")]
@@ -1187,6 +1218,9 @@ pub enum Intent {
         with_parent: bool,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         after_turn: bool,
+        /// Of a pane whose own code asks for this.
+        #[serde(skip)]
+        by_own: Option<StillRuns>,
         #[serde(flatten)]
         guards: Guards,
     },

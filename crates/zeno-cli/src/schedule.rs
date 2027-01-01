@@ -226,7 +226,7 @@ fn here(asked: &Asked) -> Result<Daemon, Trouble> {
 
 /// The daemon `--daemon` names, by the id `zeno window` gives it.
 fn daemon_named(named: &str, asked: &Asked) -> Result<Daemon, Trouble> {
-    if let Some((_, Some(far))) = seen(asked) {
+    if let Some((_, Some(far))) = seen(asked)? {
         return if named == far.daemon_id {
             own(&far, asked)
         } else {
@@ -242,7 +242,7 @@ fn daemon_named(named: &str, asked: &Asked) -> Result<Daemon, Trouble> {
 /// or this machine's alone when no window says or this runs on a machine the window reaches
 /// over SSH.
 fn daemons(asked: &Asked) -> Result<Vec<Daemon>, Trouble> {
-    match seen(asked) {
+    match seen(asked)? {
         Some((_, Some(far))) => return Ok(vec![own(&far, asked)?]),
         Some((window, None)) => {
             let daemons: Vec<Daemon> = window
@@ -260,17 +260,21 @@ fn daemons(asked: &Asked) -> Result<Vec<Daemon>, Trouble> {
     here(asked).map(|daemon| vec![daemon])
 }
 
-/// What the window is showing, and the machine this runs on when that is not the window's.
-fn seen(asked: &Asked) -> Option<(zeno_proto::Window, Option<Far>)> {
+/// What the window is showing, and the machine this runs on when that is not the window's. An
+/// error for a window named with `--socket` that does not say.
+fn seen(asked: &Asked) -> Result<Option<(zeno_proto::Window, Option<Far>)>, Trouble> {
     use zeno_proto::response::Payload;
     if asked.no_window {
-        return None;
+        return Ok(None);
     }
     let read = crate::read_window();
-    let Ok(zeno_proto::Response { payload: Some(Payload::Window(window)) }) =
-        dial::ask_within(&read, asked.socket, asked.environment, WINDOW_PATIENCE)
-    else {
-        return None;
+    let answer = dial::ask_within(&read, asked.socket, asked.environment, WINDOW_PATIENCE);
+    let window = match answer {
+        Ok(zeno_proto::Response { payload: Some(Payload::Window(window)) }) => window,
+        Err(trouble) if asked.socket.is_some() || matches!(trouble, Trouble::Refused(_)) => {
+            return Err(trouble);
+        }
+        _ => return Ok(None),
     };
     let far = asked.environment.get(environment::PANE_NAME).and_then(|own| {
         let held = dial::panes_held(&window);
@@ -279,7 +283,7 @@ fn seen(asked: &Asked) -> Option<(zeno_proto::Window, Option<Far>)> {
         (!machine.host.is_empty())
             .then(|| Far { daemon_id: machine.daemon_id.clone(), host: machine.host.clone() })
     });
-    Some((window, far))
+    Ok(Some((window, far)))
 }
 
 const THIS_MACHINE: &str = "this machine";
@@ -316,7 +320,7 @@ fn out_of_reach(daemon_id: &str, far: &Far) -> Trouble {
 /// The daemon that owns the pane somebody typed, and the pane as that daemon is to be asked for
 /// it. With no window to say, this machine's daemon is asked and reads the name itself.
 fn holder_of_pane(typed: &str, asked: &Asked) -> Result<(Daemon, String), Trouble> {
-    let Some((window, far)) = seen(asked) else {
+    let Some((window, far)) = seen(asked)? else {
         return Ok((here(asked)?, typed.to_string()));
     };
     let candidates = dial::panes_held(&window);

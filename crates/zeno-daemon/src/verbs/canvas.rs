@@ -82,7 +82,7 @@ pub(super) fn open(
     };
     let (verbs, shared, use_id) = (Arc::clone(verbs), Arc::clone(shared), use_id.clone());
     let url = content.kind == CanvasDocumentKind::Url;
-    in_turn("canvas_open", move || {
+    carried(in_turn("canvas_open", move || {
         let _canvas = shared.canvases.operation();
         if let Some(refused) = denied(&shared, "canvas_open", url) {
             return verbs.ended(use_id, refused);
@@ -114,10 +114,10 @@ pub(super) fn open(
             ending
         });
         verbs.ended(use_id, ending);
-    })
+    }))
 }
 
-/// Replaces a canvas's document, on a thread of its own for the same reason.
+/// Replaces a canvas's document for a verb.
 pub(super) fn write(
     verbs: &Arc<Verbs>,
     shared: &Arc<Shared>,
@@ -125,6 +125,19 @@ pub(super) fn write(
     pane: &str,
     content: &CanvasDocument,
 ) -> Carried {
+    let (verbs, use_id) = (Arc::clone(verbs), use_id.clone());
+    carried(replace_document(shared, pane, content, move |ending| verbs.ended(use_id, ending)))
+}
+
+/// Replaces the document of the canvas `pane` after every canvas verb taken up before it, and
+/// hands `ended` how that went, from the thread that carries the canvas verbs out. A write
+/// refused before its turn is the error instead, and `ended` is never called.
+pub(crate) fn replace_document(
+    shared: &Arc<Shared>,
+    pane: &str,
+    content: &CanvasDocument,
+    ended: impl FnOnce(Ending) + Send + 'static,
+) -> Result<(), Ending> {
     // Checked here so that a pane with no canvas is told apart from a document the daemon will
     // not hold, which the write itself refuses.
     if let Err(failure) = shared.lock().canvas_target(pane) {
@@ -141,18 +154,18 @@ pub(super) fn write(
                 "why" => failure.reply.reason,
             },
         );
-        return Carried::Ended(Ending::refused(reason));
+        return Err(Ending::refused(reason));
     }
     let write = pane_request::WriteCanvas {
         pane: pane.to_string(),
         document: Some(proto::canvas::encode(content.clone())),
     };
-    let (verbs, shared, use_id) = (Arc::clone(verbs), Arc::clone(shared), use_id.clone());
+    let shared = Arc::clone(shared);
     let pane = pane.to_string();
     let url = content.kind == CanvasDocumentKind::Url;
     in_turn("canvas_write", move || {
         if let Some(refused) = denied(&shared, "canvas_write", url) {
-            return verbs.ended(use_id, refused);
+            return ended(refused);
         }
         let mut ending = Ending::unknown(Reason::Interrupted);
         canvas::serve(&shared, pane_request::Request::WriteCanvas(write), None, |answer| {
@@ -166,7 +179,7 @@ pub(super) fn write(
                 Err(failure) => refusal("canvas_write", &pane, &failure),
             };
         });
-        verbs.ended(use_id, ending);
+        ended(ending);
     })
 }
 
@@ -385,10 +398,17 @@ fn from_proto(read: proto::CanvasRead) -> Result<CanvasRead, Reason> {
 
 type Work = Box<dyn FnOnce() + Send>;
 
+fn carried(begun: Result<(), Ending>) -> Carried {
+    match begun {
+        Ok(()) => Carried::Working,
+        Err(ending) => Carried::Ended(ending),
+    }
+}
+
 /// Hands `work` to the one thread that carries the canvas verbs out. Each syncs a file, which
 /// the thread that serves every other verb should not wait on, and one thread takes them in the
 /// order they were taken up, so two writes to a canvas in a row leave the later document.
-fn in_turn(verb: &str, work: impl FnOnce() + Send + 'static) -> Carried {
+fn in_turn(verb: &str, work: impl FnOnce() + Send + 'static) -> Result<(), Ending> {
     static TURNS: OnceLock<Option<mpsc::Sender<Work>>> = OnceLock::new();
     let turns = TURNS.get_or_init(|| {
         let (turns, taken) = mpsc::channel::<Work>();
@@ -401,7 +421,7 @@ fn in_turn(verb: &str, work: impl FnOnce() + Send + 'static) -> Carried {
         Some(turns)
     });
     if turns.as_ref().is_some_and(|turns| turns.send(Box::new(work)).is_ok()) {
-        return Carried::Working;
+        return Ok(());
     }
     log::warn(
         "verb.canvas.no_thread",
@@ -413,7 +433,7 @@ fn in_turn(verb: &str, work: impl FnOnce() + Send + 'static) -> Carried {
                            check its thread and memory limits and its log for a panic",
         },
     );
-    Carried::Ended(Ending::refused(Reason::Cannot))
+    Err(Ending::refused(Reason::Cannot))
 }
 
 /// The ending of a canvas verb the daemon's canvas code failed. Only a write whose file was

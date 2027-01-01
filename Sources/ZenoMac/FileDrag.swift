@@ -348,18 +348,29 @@ enum FileLinks {
   }
 }
 
+extension NSView {
+  /// The files dragged here out of a pane. Only from this app: another one could write the same
+  /// type and name any file.
+  func paneFiles(_ info: NSDraggingInfo) -> [PaneFile] {
+    cameFromThisApp(info) ? FileDrag.files(on: info.draggingPasteboard) : []
+  }
+}
+
+extension FileDrag {
+  /// Tells the person that the files they dropped went nowhere, if they did not.
+  static func tell(_ failure: PaneActionFailure?, over window: NSWindow?) {
+    guard let failure else { return }
+    Beep.play()
+    failure.show(title: notDropped, in: window, loggedAs: "file_drop.refused")
+  }
+}
+
 extension SurfaceView {
   /// Lets files be dragged out of this view, which shows `pane`, and dropped on it.
   func takeFiles(for pane: PaneKey, alertsOver window: @escaping @MainActor () -> NSWindow?) {
     findFiles = { FileLinks.find($0, in: pane, answer: $1) }
     findRowFile = { FileLinks.find(row: $0, of: pane, answer: $1) }
-    let refused = { (failure: PaneActionFailure?) in
-      guard let failure else { return }
-      Beep.play()
-      failure.show(
-        title: FileDrag.notDropped, in: window(), loggedAs: "file_drop.refused")
-    }
-    onFilesDropped = { refused(Core.dropFiles($0, on: pane, at: $1)) }
-    onPaneFilesDropped = { refused(Core.dropFiles($0, on: pane, at: $1)) }
+    onFilesDropped = { FileDrag.tell(Core.dropFiles($0, on: pane, at: $1), over: window()) }
+    onPaneFilesDropped = { FileDrag.tell(Core.dropFiles($0, on: pane, at: $1), over: window()) }
   }
 }

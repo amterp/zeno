@@ -1780,6 +1780,9 @@ impl Instance {
         let withheld = suspending.as_ref().and_then(|run| run.withholds_error);
         self.begin_handler(handler, suspending);
         interrupts.runs(shared.born(), shared.id());
+        if let Some(pane) = shared.pane() {
+            pane.begins_step();
+        }
         let started_cpu = self.env.clock.thread_cpu();
         let result = step();
         let cpu = self.env.clock.thread_cpu().saturating_sub(started_cpu);
@@ -1895,7 +1898,7 @@ impl Instance {
                     ("at", at),
                     ("cpu_us", cpu.as_micros().to_string()),
                     ("slow_handler_ms", threshold.as_millis().to_string()),
-                    ("impact", "the handler kept other plugins waiting".into()),
+                    ("impact", "the plugin's other work in this pane waited".into()),
                     ("check", "the handler's work and its slow_handler_ms setting".into()),
                 ]),
             );

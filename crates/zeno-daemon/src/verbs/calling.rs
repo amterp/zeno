@@ -67,14 +67,29 @@ pub(super) fn carry(
 
 /// Runs a method in a pane that follows another, on whichever machine runs it, and tells nobody how
 /// it ended. A newer call replaces one that has not begun (`docs/pane-types.md`, section 4.4).
-pub(crate) fn latest(shared: &Shared, pane: &str, call: Call) -> Result<(), Reason> {
-    let verbs = shared.plugins.verbs();
-    verbs.latest.keep_or_run(pane, call, |call| latest_in(shared, pane, call))
+///
+/// Nothing runs once `is_current` says that the code that calls has ended.
+pub(crate) fn latest(
+    shared: &Shared,
+    pane: &str,
+    call: Call,
+    is_current: &dyn Fn() -> bool,
+) -> Result<(), Reason> {
+    let calls = &shared.plugins.verbs().latest;
+    // Held until the call is kept or sent. Otherwise the code could be replaced just after it was
+    // looked at, and its call then take the place of a newer one from the code that followed.
+    let _turn = poison::lock(&calls.turn, "daemon.verbs.latest_turn");
+    if !is_current() {
+        return Err(Reason::Cannot);
+    }
+    calls.keep_or_run(pane, call, |call| latest_in(shared, pane, call))
 }
 
 /// What the daemon keeps of the calls that [`latest`] is asked for.
 #[derive(Debug, Default)]
 pub(super) struct LatestCalls {
+    /// Held by the one call that is being taken in. It is taken before any other lock.
+    turn: Mutex<()>,
     /// By the id that the caller drew for the pane.
     opening: Mutex<BTreeMap<String, Opening>>,
     /// The panes, methods and reasons that a dropped call was logged for.
@@ -311,7 +326,7 @@ fn takes(method: &Method) -> String {
         let kind =
             if arg.values.is_empty() { arg.kind.as_str().into() } else { arg.values.join("|") };
         let word = format!("{}={kind}", arg.name);
-        if arg.required { word } else { format!("[{word}]") }
+        if arg.has_to_be_given() { word } else { format!("[{word}]") }
     });
     let words: Vec<String> = words.collect();
     if words.is_empty() {
@@ -335,8 +350,11 @@ fn ending_of(end: CallEnd, revision: String) -> Ending {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
+
     use super::*;
     use crate::pane_view::JsonMap;
+    use crate::session::tests::{scratch, session};
 
     #[test]
     fn a_call_back_to_a_pane_that_waits_for_it_is_refused_however_many_are_between() {
@@ -384,6 +402,40 @@ mod tests {
         });
         assert_eq!(run, Err(Reason::NoPane));
         assert_eq!(ran, [shows(3), shows(4), shows(5)]);
+    }
+
+    #[test]
+    fn a_call_of_code_that_is_replaced_never_follows_one_of_the_next_code() {
+        let dir = scratch("replaced-caller");
+        let (shared, _events) = session(&dir.join("daemon.state.json"));
+        let calls = &shared.plugins.verbs().latest;
+        calls.opens("viewer", made_by("open"), None);
+        let shows = |shown: &str| Call {
+            method: "show".into(),
+            args: JsonMap::from_iter([("shown".to_string(), shown.into())]),
+            caller: None,
+            through: Vec::new(),
+        };
+        let call = |shown: &str, looked_at: &Sender<()>| {
+            let is_current = || looked_at.send(()).is_ok();
+            latest(&shared, "viewer", shows(shown), &is_current)
+        };
+        let (old_looked_at, old) = channel();
+        let (new_looked_at, new) = channel();
+        std::thread::scope(|threads| {
+            // Nothing can be kept for the pane while this is held.
+            let held = calls.opening();
+            let first = threads.spawn(|| call("old", &old_looked_at));
+            old.recv_timeout(Duration::from_secs(5)).unwrap();
+            let second = threads.spawn(|| call("new", &new_looked_at));
+            let overtakes = new.recv_timeout(Duration::from_millis(200));
+            drop(held);
+            assert_eq!(first.join().unwrap(), Ok(()));
+            assert_eq!(second.join().unwrap(), Ok(()));
+            assert_eq!(overtakes, Err(RecvTimeoutError::Timeout), "the old call is not kept yet");
+        });
+        assert_eq!(calls.waiting_for("viewer"), Some(shows("new")));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     fn made_by(operation: &str) -> (Caller, String) {

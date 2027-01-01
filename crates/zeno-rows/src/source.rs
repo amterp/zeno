@@ -22,6 +22,9 @@ pub trait ListSource: Debug + Send + Sync {
     /// answered yet, and asking for the same again changes nothing.
     fn ask(&self, asked: Asked);
 
+    /// What the screen needs, as it was said last. None before that.
+    fn asked(&self) -> Option<Asked>;
+
     /// The newest answer.
     fn shown(&self) -> Arc<Shown>;
 
@@ -31,6 +34,11 @@ pub trait ListSource: Debug + Send + Sync {
     /// Whether some window shows the list. A source that looks for changes on a clock does so only
     /// meanwhile, and once when it is shown again. It counts as shown until this is called.
     fn on_screen(&self, _is_on_screen: bool) {}
+
+    /// Whether [`ListSource::page`] has always answered by the time it returns.
+    fn pages_at_once(&self) -> bool {
+        false
+    }
 
     /// Reads items without changing what the screen asked for. `done` is called at most once, from
     /// any thread, and can be called before this returns.
@@ -233,6 +241,17 @@ impl Item {
             Item::Line { number, .. } => Key::Number(*number),
             Item::Given { key, .. } => key.clone(),
             Item::Made(made) => made.key.clone(),
+        }
+    }
+
+    /// Whether this is the item with `key`. It costs less than taking the item's own.
+    pub fn is(&self, key: &Key) -> bool {
+        match (self, key) {
+            (Item::Entry { file, .. }, Key::File(key)) => file == key,
+            (Item::Line { number, .. }, Key::Number(key)) => number == key,
+            (Item::Given { key: own, .. }, key) => own == key,
+            (Item::Made(made), key) => made.key == *key,
+            (Item::Entry { .. } | Item::Line { .. }, _) => false,
         }
     }
 

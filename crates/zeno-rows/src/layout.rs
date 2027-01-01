@@ -139,9 +139,8 @@ pub(crate) fn said_below(
     cols: u16,
     clusters: Clusters,
 ) -> Vec<LaidRow> {
-    let mut rows = said.map_or_else(Vec::new, |said| wrapped(said, cols, clusters));
-    rows.truncate((height / 2).max(1).min(height));
-    rows
+    let most = (height / 2).max(1).min(height);
+    said.map_or_else(Vec::new, |said| wrapped(said, cols, most, clusters))
 }
 
 /// The rows of a list that show in `height`: from its first, or from as far down as it takes for
@@ -161,7 +160,7 @@ fn list(
         }
         // One that is of no item is what the list says, which is shown whole.
         let rows = if listed.wrap || row.item.is_none() {
-            wrapped(&row.row, cols, clusters)
+            wrapped(&row.row, cols, height - laid.len(), clusters)
         } else if listed.columns.is_empty() {
             vec![line(&row.row, cols, clusters)]
         } else {
@@ -173,7 +172,6 @@ fn list(
             ..laid
         }));
     }
-    laid.truncate(height);
     laid
 }
 
@@ -201,7 +199,8 @@ pub(crate) fn fitting<'a>(
     cols: u16,
     clusters: Clusters,
 ) -> usize {
-    let takes = |row: &FrameRow| wrapped(&row.row, cols, clusters).len();
+    // One more than there is room for says that it does not fit.
+    let takes = |row: &FrameRow| wrapped(&row.row, cols, height + 1, clusters).len();
     let mut left = height.saturating_sub(takes(first));
     let fits = others.take_while(|row| {
         let after = left.checked_sub(takes(row));
@@ -225,12 +224,41 @@ struct Cell {
     span: usize,
 }
 
+/// The bytes that the text in one cell has at most, as a first guess. An emoji of a whole family
+/// has 25.
+const CELL_BYTES: usize = 64;
+
 impl Line<'_> {
     fn new(spans: &[Span], clusters: Clusters) -> Line<'_> {
+        Line::beginning(spans, usize::MAX, clusters)
+    }
+
+    /// As much of the text as it takes to fill `cells`, and a little more. Cutting a text into
+    /// clusters costs far more than reading it.
+    fn beginning(spans: &[Span], cells: usize, clusters: Clusters) -> Line<'_> {
+        let mut most_bytes = cells.saturating_add(2).saturating_mul(CELL_BYTES);
+        loop {
+            let line = Line::of_bytes(spans, most_bytes, clusters);
+            // The last cluster may go on after the cut.
+            let whole = &line.cells[..line.cells.len().saturating_sub(1)];
+            let filled: usize = whole.iter().map(|cell| usize::from(cell.cols)).sum();
+            if line.text.len() < most_bytes || filled >= cells {
+                return line;
+            }
+            most_bytes = most_bytes.saturating_mul(4);
+        }
+    }
+
+    fn of_bytes(spans: &[Span], most_bytes: usize, clusters: Clusters) -> Line<'_> {
         let mut text = String::new();
         let mut ends = Vec::with_capacity(spans.len());
         for span in spans {
-            text.extend(printed(&span.text));
+            for letter in printed(&span.text) {
+                if text.len() >= most_bytes {
+                    break;
+                }
+                text.push(letter);
+            }
             ends.push(text.len());
         }
         let (mut at, mut span) = (0, 0);
@@ -280,8 +308,7 @@ impl Line<'_> {
             let (first, last) = (&run[0], &run[run.len() - 1]);
             let cols = run.iter().fold(0, |sum: u16, cell| sum.saturating_add(cell.cols));
             let text = self.text[first.bytes.start..last.bytes.end].to_string();
-            let span = Span { text, ..self.spans[first.span].clone() };
-            placed.push(Placed { col, cols, span });
+            placed.push(Placed { col, cols, span: self.spans[first.span].with_text(text) });
             col = col.saturating_add(cols);
         }
         col
@@ -329,7 +356,7 @@ fn of(row: &Row, spans: Vec<Placed>) -> LaidRow {
 
 /// Puts the part of `row` that keeps to the right edge, and says how many cells are left of it.
 fn placed_right(row: &Row, cols: u16, clusters: Clusters, placed: &mut Vec<Placed>) -> u16 {
-    let line = Line::new(&row.right, clusters);
+    let line = Line::beginning(&row.right, cols.into(), clusters);
     let cells = 0..line.end(0, cols);
     let takes = line.cols(cells.clone());
     line.place(cells, cols - takes, placed);
@@ -339,7 +366,7 @@ fn placed_right(row: &Row, cols: u16, clusters: Clusters, placed: &mut Vec<Place
 /// Puts the part of `row` that keeps to the left edge, and says where the text after it begins. It
 /// leaves that two cells, which the widest cluster takes.
 fn placed_left(row: &Row, room: u16, clusters: Clusters, placed: &mut Vec<Placed>) -> u16 {
-    let line = Line::new(&row.left, clusters);
+    let line = Line::beginning(&row.left, room.into(), clusters);
     line.place(0..line.end(0, room.saturating_sub(2)), 0, placed)
 }
 
@@ -349,7 +376,7 @@ fn place_cut(line: &Line<'_>, cut: Cut, room: Range<u16>, placed: &mut Vec<Place
     let Some(kept) = (room.end - room.start).checked_sub(1) else { return };
     let more = |col, next_to: usize| {
         let span = &line.spans[line.cells[next_to.min(all - 1)].span];
-        Placed { col, cols: 1, span: Span { text: "…".into(), ..span.clone() } }
+        Placed { col, cols: 1, span: span.with_text("…".into()) }
     };
     if line.cols(0..all) <= kept + 1 {
         line.place(0..all, room.start, placed);
@@ -373,12 +400,15 @@ fn line(row: &Row, cols: u16, clusters: Clusters) -> LaidRow {
     let (mut placed, mut right) = (Vec::new(), Vec::new());
     let room = placed_right(row, cols, clusters, &mut right);
     let from = placed_left(row, room, clusters, &mut placed);
-    let line = Line::new(&row.spans, clusters);
     match row.cut {
         Cut::End => {
+            let line = Line::beginning(&row.spans, room.into(), clusters);
             line.place(0..line.end(0, room - from), from, &mut placed);
         }
-        Cut::Start => place_cut(&line, Cut::Start, from..room, &mut placed),
+        Cut::Start => {
+            let line = Line::new(&row.spans, clusters);
+            place_cut(&line, Cut::Start, from..room, &mut placed);
+        }
     }
     placed.append(&mut right);
     of(row, placed)
@@ -397,14 +427,17 @@ fn line_with_cursor(row: &Row, cursor: Cursor, cols: u16, clusters: Clusters) ->
     (of(row, placed), col.min(cols.saturating_sub(1)))
 }
 
-/// A row on as many rows as it needs, each beginning after its left part. That and its right part
-/// are on the first.
-pub fn wrapped(row: &Row, cols: u16, clusters: Clusters) -> Vec<LaidRow> {
+/// A row on as many rows as it needs and at most `most`, each beginning after its left part. That
+/// and its right part are on the first.
+pub fn wrapped(row: &Row, cols: u16, most: usize, clusters: Clusters) -> Vec<LaidRow> {
+    if most == 0 {
+        return Vec::new();
+    }
     let (mut placed, mut right) = (Vec::new(), Vec::new());
     let first = placed_right(row, cols, clusters, &mut right);
     let begin = placed_left(row, first, clusters, &mut placed);
     let mut room = first - begin;
-    let line = Line::new(&row.spans, clusters);
+    let line = Line::beginning(&row.spans, most.saturating_mul(cols.into()), clusters);
     let mut rows = Vec::new();
     let mut from = 0;
     loop {
@@ -414,7 +447,7 @@ pub fn wrapped(row: &Row, cols: u16, clusters: Clusters) -> Vec<LaidRow> {
         line.place(from..to, begin, &mut placed);
         placed.append(&mut right);
         rows.push(of(row, std::mem::take(&mut placed)));
-        if to >= line.cells.len() || (to == from && rows.len() > 1) {
+        if to >= line.cells.len() || rows.len() == most || (to == from && rows.len() > 1) {
             return rows;
         }
         (from, room) = (to, cols - begin);

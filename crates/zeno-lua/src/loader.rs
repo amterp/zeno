@@ -9,7 +9,7 @@ use crate::host::PluginId;
 use crate::identity::PluginIdentity;
 use crate::pane_type::type_path;
 
-use zeno_core::plugin_code::lua_beside_init;
+use zeno_core::plugin_code::{Listed, plugin_files, user_files};
 pub use zeno_core::plugin_manifest::{Manifest, check_directory_name};
 pub use zeno_core::plugin_setting::{SettingScope, SettingSpec, SettingType};
 
@@ -165,7 +165,7 @@ impl PluginSource {
             manifest,
             manifest_toml: Some(manifest_toml),
             layer,
-            files: read_lua_files(directory)?,
+            files: read_plugin_files(directory)?,
             replaces: Vec::new(),
             repository: String::new(),
             directory: Some(directory.to_path_buf()),
@@ -251,42 +251,20 @@ impl PluginSource {
     }
 }
 
-/// The `user` plugin made from the `init.lua` at `init`, as the app pushes it: that file and the
-/// `.lua` files beside it, which it can `require` by name, and the `panes/` beside it, which needs
-/// no `init.lua`. Then the `tests/*.lua` beside it, for `zeno plugin test`. Nothing else, since
-/// `init.lua` usually sits in Zeno's home, whose other directories hold no code of the user
-/// plugin's.
+/// The `user` plugin made from the `init.lua` at `init`, as the app pushes it.
 fn read_user_files(
     init: &Path,
     may_lack_init: bool,
 ) -> Result<BTreeMap<String, String>, LoadError> {
     let directory = init.parent().filter(|parent| !parent.as_os_str().is_empty());
     let directory = directory.unwrap_or(Path::new("."));
-    let named = |prefix: &str, path: PathBuf| {
-        (format!("{prefix}{}", path.file_name().unwrap_or_default().to_string_lossy()), path)
-    };
-    let beside = lua_beside_init(directory).into_iter().filter(|path| path != init);
-    let tests = match lua_files_in(&directory.join("tests")) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-        found => found.map_err(|error| unreadable(&directory.join("tests"), &error))?,
-    };
-    let has_types = directory.join("panes").is_dir();
-    let needs_init = !(may_lack_init && has_types) || init.is_file();
-    let paths = needs_init
-        .then(|| ("init.lua".to_string(), init.to_path_buf()))
-        .into_iter()
-        .chain(beside.map(|path| named("", path)))
-        .chain(tests.into_iter().map(|path| named("tests/", path)));
-    let mut files = BTreeMap::new();
-    let mut total = 0;
-    for (name, path) in paths {
-        let text = read_text(&path, files.len(), &mut total)?;
-        files.insert(name, text);
+    if !may_lack_init {
+        std::fs::metadata(init).map_err(|error| unreadable(init, &error))?;
     }
-    if has_types {
-        let root = directory.canonicalize().map_err(|error| unreadable(directory, &error))?;
-        collect(&root, &root.join("panes"), 1, &mut files, &mut total)?;
-    }
+    let listed = user_files(directory, init);
+    // The app pushes an empty one in its place, and a daemon counts it.
+    let missing_init = usize::from(listed.files.iter().all(|(name, _)| name != "init.lua"));
+    let mut files = read_listed(listed, missing_init)?;
     files.entry("init.lua".to_string()).or_default();
     Ok(files)
 }
@@ -303,8 +281,8 @@ pub fn read_test_files(paths: &[PathBuf]) -> Result<Vec<(String, String)>, LoadE
             vec![given.clone()]
         };
         for path in found {
-            let text = read_text(&path, files.len(), &mut total)?;
-            files.push((path.display().to_string(), text));
+            check_size(&path, files.len(), &mut total)?;
+            files.push((path.display().to_string(), read_text(&path)?));
         }
     }
     Ok(files)
@@ -341,72 +319,44 @@ fn directory_name(directory: &Path) -> Result<String, LoadError> {
     Ok(resolved.file_name().unwrap_or_default().to_string_lossy().into_owned())
 }
 
-fn read_lua_files(directory: &Path) -> Result<BTreeMap<String, String>, LoadError> {
-    let root = directory.canonicalize().map_err(|error| {
-        LoadError(format!("{} could not be read: {error}", directory.display()))
-    })?;
-    let mut files = BTreeMap::new();
-    let mut total = 0;
-    collect(&root, &root, 0, &mut files, &mut total)?;
-    Ok(files)
-}
-
-fn collect(
-    root: &Path,
-    directory: &Path,
-    depth: usize,
-    files: &mut BTreeMap<String, String>,
-    total: &mut u64,
-) -> Result<(), LoadError> {
-    let unreadable = |path: &Path, error: std::io::Error| {
-        LoadError(format!("{} could not be read: {error}", path.display()))
-    };
-    if depth > 8 {
-        return Err(LoadError(format!("{} is nested too deep for a plugin", directory.display())));
-    }
-    let mut entries: Vec<_> = std::fs::read_dir(directory)
-        .map_err(|error| unreadable(directory, error))?
-        .collect::<Result<_, _>>()
-        .map_err(|error| unreadable(directory, error))?;
-    entries.sort_by_key(std::fs::DirEntry::file_name);
-    for entry in entries {
-        let path = entry.path();
-        if entry.file_name().to_string_lossy().starts_with('.') {
-            continue;
-        }
-        // Resolved before it is read, so that a link out of the plugin is refused, not followed.
-        let resolved = path.canonicalize().map_err(|error| unreadable(&path, error))?;
-        if !resolved.starts_with(root) {
+/// The files of the plugin in `directory`, as the app pushes them, all of them its own.
+fn read_plugin_files(directory: &Path) -> Result<BTreeMap<String, String>, LoadError> {
+    let root = directory.canonicalize().map_err(|error| unreadable(directory, &error))?;
+    let listed = plugin_files(directory);
+    for (_, path) in &listed.files {
+        let resolved = path.canonicalize().map_err(|error| unreadable(path, &error))?;
+        if !resolved.starts_with(&root) {
             return Err(LoadError(format!(
-                "{} is a link that leaves the plugin's directory, and a plugin holds its own files",
+                "{} is there by a link that leaves the plugin's directory, and a plugin holds its \
+                 own files",
                 path.display()
             )));
         }
-        if resolved.is_dir() {
-            collect(root, &path, depth + 1, files, total)?;
-            continue;
-        }
-        let relative = path
-            .strip_prefix(root)
-            .unwrap_or(&path)
-            .components()
-            .map(|part| part.as_os_str().to_string_lossy())
-            .collect::<Vec<_>>()
-            .join("/");
-        if is_loaded(&relative) {
-            let text = read_text(&path, files.len(), total)?;
-            files.insert(relative, text);
-        }
     }
-    Ok(())
+    read_listed(listed, 0)
 }
 
-/// The text of the file at `path`, the plugin holding `held` files and `total` bytes before
-/// it, or why it cannot be one of the plugin's files.
-fn read_text(path: &Path, held: usize, total: &mut u64) -> Result<String, LoadError> {
-    let unreadable =
-        |error: std::io::Error| LoadError(format!("{} could not be read: {error}", path.display()));
-    let size = std::fs::metadata(path).map_err(unreadable)?.len();
+/// The text of each listed file that the runtime loads. The others count toward the limits, as
+/// they do in a daemon, and so do `held_besides` more.
+fn read_listed(listed: Listed, held_besides: usize) -> Result<BTreeMap<String, String>, LoadError> {
+    if let Some((path, error)) = listed.unlisted.first() {
+        return Err(unreadable(path, error));
+    }
+    let mut files = BTreeMap::new();
+    let mut total = 0;
+    for (held, (name, path)) in listed.files.into_iter().enumerate() {
+        check_size(&path, held_besides + held, &mut total)?;
+        if is_loaded(&name) {
+            files.insert(name, read_text(&path)?);
+        }
+    }
+    Ok(files)
+}
+
+/// Refuses the file at `path` when it takes a plugin that holds `held` files and `total` bytes past
+/// its limits. Adds its size to `total`.
+fn check_size(path: &Path, held: usize, total: &mut u64) -> Result<(), LoadError> {
+    let size = std::fs::metadata(path).map_err(|error| unreadable(path, &error))?.len();
     *total += size;
     if size > FILE_BYTES || *total > ALL_FILES_BYTES || held >= PLUGIN_FILES {
         return Err(LoadError(format!(
@@ -416,7 +366,11 @@ fn read_text(path: &Path, held: usize, total: &mut u64) -> Result<String, LoadEr
             ALL_FILES_BYTES / 1024 / 1024
         )));
     }
-    let bytes = std::fs::read(path).map_err(unreadable)?;
+    Ok(())
+}
+
+fn read_text(path: &Path) -> Result<String, LoadError> {
+    let bytes = std::fs::read(path).map_err(|error| unreadable(path, &error))?;
     String::from_utf8(bytes).map_err(|_| {
         LoadError(format!(
             "{} is not UTF-8 text, and a plugin is loaded from source only",
@@ -481,6 +435,26 @@ mod tests {
         std::fs::remove_dir_all(&scratch).unwrap();
     }
 
+    /// The app pushes an empty `init.lua` with a `panes/` that has none beside it, and a daemon
+    /// counts it.
+    #[test]
+    fn an_init_lua_that_is_not_there_counts_toward_the_most_files() {
+        let home =
+            std::env::temp_dir().join(format!("zeno-lua-loader-most-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(home.join("panes/lib")).unwrap();
+        std::fs::write(home.join("panes/viewer.lua"), "return {}").unwrap();
+        for number in 2..PLUGIN_FILES {
+            std::fs::write(home.join(format!("panes/lib/m{number}.lua")), "return {}").unwrap();
+        }
+        let most = PluginSource::from_path(&home).map(|source| source.files.len());
+        std::fs::write(home.join("panes/lib/last.lua"), "return {}").unwrap();
+        let past = PluginSource::from_path(&home).map(|source| source.files.len());
+        std::fs::remove_dir_all(&home).unwrap();
+        assert_eq!(most.unwrap(), PLUGIN_FILES);
+        assert!(past.unwrap_err().0.contains("past its limits"));
+    }
+
     /// The user plugin is read as the app pushes it, from a directory or from its `init.lua`,
     /// with its tests beside it, and none of what else Zeno's home holds.
     #[test]
@@ -530,6 +504,85 @@ mod tests {
         let refused = PluginSource::from_path(&home.join("notes")).unwrap_err().0;
         assert!(refused.contains("so it is no plugin"), "{refused}");
         std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    /// What `zeno plugin check` and `test` read, and what the app sends to each daemon.
+    fn read_and_sent(home: &Path, plugin: &Path) -> [Vec<String>; 2] {
+        use zeno_core::plugin_code::PluginCode;
+        let read = PluginSource::from_path(plugin).unwrap();
+        let mut sent = PluginCode::read(home, None);
+        assert_eq!(sent.unread, Vec::<String>::new());
+        sent.plugins.retain(|sent| sent.name == read.id().as_str());
+        let [sent] = sent.plugins.as_slice() else { panic!("{:?}", sent.plugins) };
+        [
+            read.files.into_keys().collect(),
+            sent.files.keys().filter(|path| is_loaded(path)).cloned().collect(),
+        ]
+    }
+
+    #[test]
+    fn what_plugin_check_reads_is_what_a_daemon_is_sent() {
+        let home =
+            std::env::temp_dir().join(format!("zeno-lua-loader-sent-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        for path in [
+            "helpers.lua",
+            "tests/a.lua",
+            "tests/deeper/b.lua",
+            "notes/y.lua",
+            "panes/shell.lua",
+            "panes/lib/names.lua",
+            "panes/lib/deeper/words.lua",
+            "panes/lib/names.toml",
+            "panes/fruit.toml",
+            "plugins/shop/plugin.toml",
+            "plugins/shop/init.lua",
+            "plugins/shop/lib/prices.lua",
+            "plugins/shop/panes/lib/names.lua",
+        ] {
+            std::fs::create_dir_all(home.join(path).parent().unwrap()).unwrap();
+            std::fs::write(home.join(path), "").unwrap();
+        }
+        let shop = home.join("plugins/shop");
+        std::fs::write(shop.join("plugin.toml"), "name = \"shop\"\napi = \"0.14\"").unwrap();
+        for (target, link) in [
+            ("../notes/y.lua", home.join("panes/linked.lua")),
+            ("../notes", home.join("panes/notes")),
+            ("lib", shop.join("more")),
+        ] {
+            std::os::unix::fs::symlink(target, link).unwrap();
+        }
+
+        let [read, sent] = read_and_sent(&home, &home);
+        assert_eq!(read, sent, "with no init.lua");
+        for path in ["helpers.lua", "panes/lib/names.lua", "panes/linked.lua", "panes/notes/y.lua"]
+        {
+            assert!(sent.iter().any(|sent| sent == path), "{path} in {sent:?}");
+        }
+        std::fs::write(home.join("init.lua"), "").unwrap();
+        let [read, sent] = read_and_sent(&home, &home);
+        assert_eq!(read, sent, "with an init.lua");
+        let [read, sent] = read_and_sent(&home, &shop);
+        assert_eq!(read, sent, "a plugin in a directory");
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    /// A daemon refuses a plugin for the size of any of its files, not of its Lua alone.
+    #[test]
+    fn a_plugin_too_big_for_a_daemon_is_refused() {
+        let plugin =
+            std::env::temp_dir().join(format!("zeno-lua-loader-big-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&plugin);
+        let plugin = plugin.join("big");
+        std::fs::create_dir_all(&plugin).unwrap();
+        std::fs::write(plugin.join("plugin.toml"), "name = \"big\"\napi = \"0.14\"").unwrap();
+        std::fs::write(plugin.join("init.lua"), "").unwrap();
+        let bytes = usize::try_from(FILE_BYTES).unwrap() + 1;
+        std::fs::write(plugin.join("photo.png"), vec![0; bytes]).unwrap();
+        let read = PluginSource::from_path(&plugin);
+        std::fs::remove_dir_all(plugin.parent().unwrap()).unwrap();
+        let refused = read.unwrap_err().0;
+        assert!(refused.contains("photo.png") && refused.contains("limits"), "{refused}");
     }
 
     /// A directory of tests named to run that cannot be read is an error, not a run of the rest.

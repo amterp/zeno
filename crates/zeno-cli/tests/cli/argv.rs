@@ -782,8 +782,55 @@ fn a_word_a_pane_verb_cannot_take_is_refused_naming_pane() {
     let new = refusal(&["pane", "new", "otter"]);
     assert!(new.contains("unexpected argument 'otter' found"), "{new}");
     assert!(new.contains("--pane <REF>") && new.contains("Usage: zeno pane new"), "{new}");
-    let close = refusal(&["pane", "close", "otter", "llama"]);
-    assert!(!close.contains("name the pane with"), "{close}");
+    for taken in [&["pane", "close", "otter", "llama"], &["pane", "describe", "otter", "llama"]] {
+        let taken = refusal(taken);
+        assert!(!taken.contains("name the pane with"), "{taken}");
+    }
+}
+
+/// The verbs that use a pane by its type take it as their first word, since what follows is the
+/// type's own. They take `--pane` too, as every other verb of `zeno pane` does.
+#[test]
+fn a_pane_used_by_its_type_is_named_as_a_word_or_by_pane() {
+    let parsed = |words: &str| {
+        let argv: Vec<String> = words.split(' ').map(String::from).collect();
+        args::parse(&argv, &BTreeMap::new(), None)
+    };
+    let asked = |words: &str| match parsed(words).map(|invocation| invocation.asking) {
+        Ok(Asking::PaneType(task)) => task,
+        other => panic!("{words}: {other:?}"),
+    };
+    for (word, flag) in [
+        ("pane describe otter", "pane describe --pane otter"),
+        ("pane get otter count", "pane get count --pane=otter"),
+        ("pane items otter files --from 5", "pane items --from 5 --pane otter files"),
+        ("pane call otter sort by=size", "pane call --pane otter sort by=size"),
+        ("pane call otter sort by=size", "pane call sort by=size --pane otter"),
+        ("pane next-event otter done", "pane next-event done --pane otter"),
+        ("pane get otter count", "--json pane get --pane otter count"),
+        ("pane get otter count", "pane --json get --pane otter count"),
+        ("pane get -- --book", "pane get --pane=--book"),
+        ("pane get otter ", "pane get --pane otter "),
+    ] {
+        assert_eq!(asked(flag), asked(word), "{flag}");
+    }
+    for (refused, why) in [
+        ("pane describe", "<REF|--pane <REF>>"),
+        ("pane describe --pane otter llama", "unexpected argument 'llama' found"),
+        ("pane get otter count --pane llama", "unexpected argument 'count' found"),
+        ("pane call --pane otter", "<METHOD>"),
+        ("pane call otter", "<METHOD>"),
+        ("pane get ", "an empty name is no pane"),
+        ("pane call --pane -- otter sort", "a value is required for '--pane <REF>'"),
+    ] {
+        match parsed(refused) {
+            Err(args::Failure::Usage(error)) => {
+                let error = error.to_string();
+                assert!(error.contains(why), "{error}");
+            }
+            other => panic!("{refused}: {other:?}"),
+        }
+    }
 }
 
 #[test]

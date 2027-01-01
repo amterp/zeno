@@ -48,6 +48,7 @@ pub mod testing;
 mod watch;
 pub mod workspace;
 
+pub use pane_ui::printable;
 pub use plugin::{Captured, Interrupts, Limits, Logged};
 pub use runtime::Runtime;
 

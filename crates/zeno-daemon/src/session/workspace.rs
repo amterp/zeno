@@ -559,6 +559,7 @@ pub(crate) fn tab_part_reply(reply: Reply) -> proto::TabPartReply {
         window_float: None,
         window_float_rev: 0,
         reopened: None,
+        refused_as: reply.refused_as.map(|why| why.as_str().to_string()).unwrap_or_default(),
     }
 }
 

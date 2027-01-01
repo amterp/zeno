@@ -93,6 +93,16 @@ impl Document {
     }
 }
 
+/// What is said of a canvas before its first write, which makes revision 1 and its file.
+pub(crate) fn nothing_written(opened_by: Option<String>) -> proto::Canvas {
+    proto::Canvas { opened_by, ..proto::Canvas::default() }
+}
+
+/// Why a canvas that holds nothing cannot be read or pictured.
+pub(crate) fn nothing_written_refusal(pane: &str) -> String {
+    format!("nothing is written to canvas {pane} yet")
+}
+
 #[derive(Clone, PartialEq, prost::Message)]
 struct Header {
     #[prost(uint64, tag = "1")]

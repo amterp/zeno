@@ -1878,7 +1878,7 @@ impl Pane {
     /// bridges and input.
     pub(crate) fn mark_closed(&self) {
         if let Some(view) = &self.view {
-            view.stop();
+            view.close();
         }
         match &self.body {
             PaneBody::Terminal(terminal) => terminal.io.mark_closed(),

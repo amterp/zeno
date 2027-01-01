@@ -168,7 +168,7 @@ impl Starting {
     ///
     /// None for a pane that runs no program.
     pub(crate) fn start(&mut self) -> std::io::Result<Option<pty::Started>> {
-        if self.content == Content::Rows {
+        if self.content != Content::Shell {
             return Ok(None);
         }
         self.have_first_command()?;
@@ -306,7 +306,7 @@ impl StartingCanvas {
 
 /// Refuses a create whose pane of `content` could not start with what it was given.
 fn check_what_starts(create: &pane_request::Create, content: Content) -> Result<(), Reply> {
-    if content == Content::Rows
+    if content != Content::Shell
         && let Some(what) = [
             ("directory", create.directory.is_some() && !create.directory_inherited),
             ("command", create.command.is_some()),
@@ -318,9 +318,12 @@ fn check_what_starts(create: &pane_request::Create, content: Content) -> Result<
         .find_map(|(what, given)| given.then_some(what))
     {
         let name = create.r#type.as_deref().unwrap_or_default();
-        return Err(Reply::refused(format!(
-            "a {name} pane runs no program, so it takes no {what}; nothing was made"
-        )));
+        return Err(Reply {
+            refused_as: Some(zeno_verbs::Reason::Invalid),
+            ..Reply::refused(format!(
+                "a {name} pane runs no program, so it takes no {what}; nothing was made"
+            ))
+        });
     }
     if create.command.as_deref() == Some("") {
         return Err(Reply::refused("the command is empty; leave it out to start a shell"));
@@ -510,32 +513,42 @@ impl Session {
         &self,
         create: &pane_request::Create,
     ) -> Result<(Option<persist::PaneType>, Content, Option<FirstCommand>), Reply> {
-        let nothing_made = |why: String| Reply::refused(format!("{why}; nothing was made"));
+        let refused = |refused_as, why: String| Reply {
+            refused_as,
+            ..Reply::refused(format!("{why}; nothing was made"))
+        };
+        let invalid = |why: String| refused(Some(zeno_verbs::Reason::Invalid), why);
         let name = create.r#type.as_deref().unwrap_or(Types::unnamed());
-        let known = self.types.usable(name).map_err(nothing_made)?;
+        let known = self.types.usable(name).map_err(|why| {
+            let is_known = self.types.refusal(name).is_some();
+            refused((!is_known).then_some(zeno_verbs::Reason::NoType), why)
+        })?;
         let given = match create.args_json.as_str() {
             "" => serde_json::Map::new(),
             json => serde_json::from_str(json).map_err(|error| {
-                nothing_made(format!("the type's arguments are not a JSON object: {error}"))
+                invalid(format!("the type's arguments are not a JSON object: {error}"))
             })?,
         };
-        let args = known.read_args(&given, &PluginClock::new()).map_err(nothing_made)?;
+        let args = known.read_args(&given, &PluginClock::new()).map_err(invalid)?;
         if known.code.is_some()
             && self.panes_with_code() + self.starting_with_code.len() >= self.types.max_panes
         {
-            return Err(nothing_made(format!(
+            let why = format!(
                 "this machine has {} panes whose type runs code, and `max_typed_panes` in \
                  `[plugins]` allows no more",
                 self.panes_with_code()
-            )));
+            );
+            return Err(refused(Some(zeno_verbs::Reason::Limit), why));
         }
-        if !matches!(known.declaration.content, Content::Shell | Content::Rows) {
-            return Err(nothing_made(format!(
+        let identity = known.identity.clone();
+        let needs_what_it_shows =
+            matches!(known.declaration.content, Content::Web | Content::Conversation);
+        if needs_what_it_shows && identity.record().is_native() {
+            return Err(invalid(format!(
                 "a {name} is not made from its type: `zeno canvas open` opens one with what it \
                  shows"
             )));
         }
-        let identity = known.identity.clone();
         let typed = (!identity.record().is_native()).then(|| persist::PaneType {
             identity,
             args,
@@ -595,7 +608,7 @@ impl Session {
             }
         };
 
-        let near = (content != Content::Rows).then_some(cwd.as_path());
+        let near = (content == Content::Shell).then_some(cwd.as_path());
         let callsign = self.draw_callsign(given, near, &create.callsigns_elsewhere);
         let name = given.unwrap_or(&callsign);
         let which = spawn::Which { pane: &create.pane, name, callsign: &callsign };
@@ -1124,7 +1137,7 @@ impl Session {
         let program = &starting.argv[0];
         let started = match started {
             Ok(Some(started)) => started,
-            Ok(None) => return self.rows_started(starting),
+            Ok(None) => return self.programless_started(starting),
             Err(error) => {
                 if let Some(why) = starting.command_from.and_then(|from| from.failed) {
                     let why = why.trim_end_matches('.');
@@ -1184,8 +1197,8 @@ impl Session {
         self.finish_reopen(record, placement, *reopening, started)
     }
 
-    fn rows_started(&mut self, starting: Starting) -> Reply {
-        let Starting { pane, target, callsign, typed, .. } = starting;
+    fn programless_started(&mut self, starting: Starting) -> Reply {
+        let Starting { pane, target, callsign, typed, content, .. } = starting;
         if let Some(refused) = self.starting_refusal(&pane, &target) {
             return refused;
         }
@@ -1195,12 +1208,15 @@ impl Session {
             callsign: Some(callsign.clone()),
             quiet: starting.quiet,
             show_in_sidebar: starting.show_in_sidebar,
-            kind: Some(proto::pane::Kind::Rows(proto::Rows {})),
+            kind: Some(match content {
+                Content::Web => proto::pane::Kind::Canvas(canvas::nothing_written(None)),
+                _ => proto::pane::Kind::Rows(proto::Rows {}),
+            }),
             r#type: typed.as_ref().map(|typed| typed.identity.record()),
             ..proto::Pane::default()
         };
         self.scrollback.remove(&pane);
-        let grid = Some(starting.grid);
+        let grid = (content == Content::Rows).then_some(starting.grid);
         let opening = Programless { record, typed, grid, hidden_from: None };
         if let Err(why) = self.open_programless(opening) {
             return Reply::refused(why);
@@ -1524,6 +1540,27 @@ impl Session {
             Ok(())
         } else {
             Err(Ending::refused(Reason::Busy).with(Detail::Explanation { message: reply.reason }))
+        }
+    }
+
+    /// Closes a pane for the code of its type, if the code that asked `is_current` still. Code is
+    /// started and stopped under the session's lock, so none that has been replaced closes what its
+    /// successor runs in.
+    pub(crate) fn close_for_type(&mut self, pane: &str, is_current: impl FnOnce() -> bool) {
+        if !is_current() {
+            log::info("daemon.type.close_dropped", fields! { "pane" => pane });
+            return;
+        }
+        if let Err(ending) = self.close_expecting(pane, &Expect::default()) {
+            log::warn(
+                "daemon.type.close_refused",
+                fields! {
+                    "pane" => pane,
+                    "why" => format!("{ending:?}"),
+                    "impact" => "the pane stays open, and the code of its type runs on",
+                    "check" => "whether helpers of the pane's agent are still at work",
+                },
+            );
         }
     }
 
@@ -1903,6 +1940,9 @@ impl Session {
                     "pane {pane} is not a canvas; only a canvas has a page to picture or scroll"
                 ),
             ));
+        }
+        if self.panes[index].record.canvas().is_some_and(|canvas| canvas.revision == 0) {
+            return Err((Reason::Cannot, canvas::nothing_written_refusal(pane)));
         }
         let Some(runner) = self.core_action_runner_speaking(minor) else {
             let why = if self.core_action_runner_speaking(0).is_some() {

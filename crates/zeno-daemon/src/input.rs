@@ -64,6 +64,7 @@ pub(crate) fn serve(mut stream: UnixStream, shared: &Arc<Shared>, client: &str) 
             continue;
         }
         let Some(asked) = event.input else { continue };
+        let is_type_key = matches!(asked, input_event::Input::TypeKey(_));
         let shown = match panes.get(&event.pane, || shared.lock().on_grid(&event.pane)) {
             Ok(shown) => shown,
             Err(refused) if refused.outcome == proto::Outcome::NotThere => {
@@ -71,10 +72,14 @@ pub(crate) fn serve(mut stream: UnixStream, shared: &Arc<Shared>, client: &str) 
                 continue;
             }
             Err(refused) => {
-                log::debug(
-                    "daemon.input.refused",
-                    fields! { "pane" => event.pane, "why" => refused.reason },
-                );
+                let page = shared.lock().type_of_page(&event.pane).filter(|_| is_type_key);
+                match page {
+                    Some(view) => to_type(&event.pane, &view, asked),
+                    None => log::debug(
+                        "daemon.input.refused",
+                        fields! { "pane" => event.pane, "why" => refused.reason },
+                    ),
+                }
                 continue;
             }
         };

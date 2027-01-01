@@ -228,9 +228,10 @@ Since 0.15, `beside` names the pane a `split` splits, in place of its tab's sele
 Since 0.12, use `show_in_sidebar = false` to leave the pane out of the sidebar.
 
 Since 0.18, `type` names the pane's type, `terminal` when unset, and `args_json` is a JSON object of
-the arguments the type declares, by name. The daemon checks both before it makes anything, and
-refuses a name or an argument it does not know. A type that draws rows runs no program, so it takes
-no `run`, `directory`, `env` or `helper_of`.
+the arguments the type declares, by name. The daemon checks both before it makes anything. It refuses
+a type it does not know NOT_FOUND, arguments the type does not take INVALID, and one pane more than
+`max_typed_panes` allows LIMIT. A type that draws rows runs no program, so it takes no `run`,
+`directory`, `env` or `helper_of`.
 
 `machine`, a daemon's identity from `Source.daemon`, makes it on that machine: the answering
 daemon's own, or since 0.8 a machine linked to it ("Other machines"). It carries an operation id

@@ -1508,6 +1508,63 @@ struct CanvasWebKitTests {
   }
 
   @Test(
+    "a page that is rewritten keeps the keyboard, and one loading takes it from nobody",
+    arguments: [
+      "<input>", "<input autofocus>", "<input id='f'><script>f.focus()</script>",
+      "<input id='f'><script>window.focus(); f.focus(); f.select()</script>",
+    ], [true, false])
+  func aRewrittenPageKeepsTheKeyboard(body: String, pageHasIt: Bool) async throws {
+    let window = KeyboardWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.titled],
+      backing: .buffered, defer: true)
+    let canvas = try await LoadedCanvas(
+      html: "<input>", row: .unrestricted, readyTimeoutMs: 10_000)
+    defer { canvas.close() }
+    let elsewhere = NSTextView(frame: NSRect(x: 0, y: 0, width: 10, height: 10))
+    window.contentView?.addSubview(elsewhere)
+    window.contentView?.addSubview(canvas.browser.view)
+    let shown = try #require(canvas.browser.focusTarget as? WKWebView)
+    #expect(window.giveKeyboard(to: pageHasIt ? shown : elsewhere))
+    var beforeSwap: NSResponder?
+    canvas.browser.onBeforeSwap = { _, _ in beforeSwap = window.firstResponder }
+
+    let page = CanvasPage(
+      revision: 2, kind: .html, title: nil, html: body,
+      policy: LoadedCanvas.Row.unrestricted.policy)
+    try await canvas.browser.load(page, for: LoadedCanvas.pane, generation: 1)
+
+    let swapped = try #require(canvas.browser.focusTarget as? WKWebView)
+    #expect(swapped !== shown)
+    #expect(beforeSwap === (pageHasIt ? shown : elsewhere))
+    // Answered after what the page asked of the window before it.
+    _ = try await canvas.read("document.readyState")
+    #expect(window.firstResponder === (pageHasIt ? swapped : elsewhere))
+  }
+
+  @Test("a page that focuses a field by itself takes the keyboard from nobody")
+  func aPageTakesTheKeyboardFromNobody() async throws {
+    let window = KeyboardWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.titled],
+      backing: .buffered, defer: true)
+    let canvas = try await LoadedCanvas(
+      html: "<input id='f'>",
+      row: .unrestricted, readyTimeoutMs: 10_000)
+    defer { canvas.close() }
+    let elsewhere = NSTextView(frame: NSRect(x: 0, y: 0, width: 10, height: 10))
+    window.contentView?.addSubview(elsewhere)
+    window.contentView?.addSubview(canvas.browser.view)
+    let page = try #require(canvas.browser.focusTarget as? WKWebView)
+    #expect(window.makeFirstResponder(elsewhere))
+
+    let focused = try await page.callAsyncJavaScript(
+      "window.focus(); f.focus(); return document.activeElement.id", arguments: [:], in: nil,
+      contentWorld: .page)
+    #expect(focused as? String == "f")
+    _ = try await canvas.read("document.readyState")
+    #expect(window.firstResponder === elsewhere)
+  }
+
+  @Test(
     "a replacement page stays behind the shown one, keeps focus off autofocus, and cancels cleanly")
   func stagingReplacementKeepsShownPageAndCancelsCleanly() async throws {
     let server = try HangingServer()

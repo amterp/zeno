@@ -603,13 +603,18 @@ fn a_pane_never_closed_here_is_not_there_to_reopen() {
 fn a_reopen_still_waiting_holds_up_no_request_and_keeps_its_name() {
     let daemon = daemon();
     let mut control = daemon.connect();
+    let deaf = daemon.root().join("deaf");
     make(
         &mut control,
         pane_request::Create {
-            command: Some("sh -c 'trap \"\" HUP; exec sleep 60'".to_string()),
+            command: Some(format!(
+                "sh -c 'trap \"\" HUP; echo $$ > {}; exec sleep 60'",
+                deaf.display()
+            )),
             ..create("p1", in_new_tab("t1"))
         },
     );
+    written(&deaf);
     make(&mut control, create("p2", beside("p1", proto::Side::Right)));
     let otter = callsign(&snapshot(&mut control), "p2");
     close(&mut control, "p2");

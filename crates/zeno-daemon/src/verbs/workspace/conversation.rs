@@ -131,7 +131,8 @@ fn close_elsewhere(
     let give_up_after_ms = u64::try_from(wait.as_millis()).ok();
     let no_answer = format!("the machine holding pane {pane} did not say whether it closed");
     let guards = Guards { give_up_after_ms, ..Guards::default() };
-    let intent = Intent::Close { pane, with_parent: false, after_turn: false, guards };
+    let intent =
+        Intent::Close { pane, with_parent: false, after_turn: false, by_own: None, guards };
     let calling = verbs.call_for_program(ASKER, &use_id.0, intent);
     if let Some(ending) = calling.called.ending {
         return Ok(ending);

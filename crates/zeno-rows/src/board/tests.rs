@@ -68,7 +68,8 @@ fn drawn(board: &mut Board, fields: &mut JsonMap) -> Frame {
 
 /// Each row's text, with `>` before the selected one.
 fn screen(board: &mut Board, fields: &mut JsonMap) -> Vec<String> {
-    let laid = drawn(board, fields).laid_out(SIZE, one_cell_each);
+    let size = board.size;
+    let laid = drawn(board, fields).laid_out(size, one_cell_each);
     let text = |row: &LaidRow| format!("{}{}", if row.selected { ">" } else { "" }, row.text());
     laid.rows.iter().map(text).collect()
 }
@@ -89,6 +90,10 @@ impl Slow {
 impl ListSource for Slow {
     fn ask(&self, asked: Asked) {
         self.list.ask(asked);
+    }
+
+    fn asked(&self) -> Option<Asked> {
+        self.list.asked()
     }
 
     fn shown(&self) -> Arc<Shown> {
@@ -130,6 +135,88 @@ fn a_move_waits_only_for_an_item_that_is_not_there_yet() {
     slow.answer();
     board.settle(&mut fields);
     assert_eq!((&fields["selected"], board.is_moving()), (&json!(42), false));
+}
+
+/// A list of `line 1` to `line 100` whose answers the test lets through, and a board that shows it.
+fn answering() -> (Arc<Slow>, Board, JsonMap) {
+    let list = lines(100);
+    let slow = Arc::new(Slow { shown: Mutex::new(list.shown()), list: Arc::clone(&list) });
+    let source: Arc<dyn ListSource> = Arc::clone(&slow) as _;
+    let list = List { source, filter: Some("filter".into()), ..selecting("lines", &list) };
+    let mut fields = JsonMap::new();
+    let mut board = board(vec![Piece::List(list)], &mut fields);
+    slow.answer();
+    board.settle(&mut fields);
+    (slow, board, fields)
+}
+
+#[test]
+fn a_move_after_a_filter_starts_from_what_the_filter_selects() {
+    let (slow, mut board, mut fields) = answering();
+    fields.insert("filter".into(), "line 5".into());
+    board.settle(&mut fields);
+    press(&mut board, "down", &mut fields);
+    let wheel = RowsInput::Wheel { piece: "lines".into(), rows: 3 };
+    board.input(wheel, &Bindings::default(), &mut fields).unwrap();
+    assert_eq!((&fields["selected"], board.is_moving()), (&json!(1), true));
+    slow.answer();
+    board.settle(&mut fields);
+    assert_eq!((&fields["selected"], board.is_moving()), (&json!(50), false), "the one after 5");
+}
+
+#[test]
+fn a_move_starts_from_an_answer_that_has_just_come() {
+    let (slow, mut board, mut fields) = answering();
+    press(&mut board, "down", &mut fields);
+    fields.insert("filter".into(), "line 5".into());
+    board.settle(&mut fields);
+    slow.answer();
+    press(&mut board, "down", &mut fields);
+    assert_eq!(fields["selected"], 50, "the one after 5, which the filter selects first");
+}
+
+#[test]
+fn a_move_waits_for_the_filter_s_place_when_the_answer_is_to_another_size() {
+    let (slow, mut board, mut fields) = answering();
+    press(&mut board, "down", &mut fields);
+    fields.insert("filter".into(), "line 5".into());
+    board.settle(&mut fields);
+    slow.answer();
+    board.resize(Size { rows: 3, ..SIZE });
+    board.settle(&mut fields);
+    press(&mut board, "down", &mut fields);
+    slow.answer();
+    board.settle(&mut fields);
+    assert_eq!((&fields["selected"], board.is_moving()), (&json!(50), false));
+}
+
+#[test]
+fn a_move_that_has_not_ended_ends_when_the_filter_changes() {
+    let (slow, mut board, mut fields) = answering();
+    press(&mut board, "end", &mut fields);
+    assert!(board.is_moving());
+    fields.insert("filter".into(), "line 5".into());
+    board.settle(&mut fields);
+    slow.answer();
+    board.settle(&mut fields);
+    assert_eq!((&fields["selected"], board.is_moving()), (&json!(5), false));
+}
+
+#[test]
+fn a_move_that_has_not_ended_ends_when_the_list_fails() {
+    for state in [State::Failed("no".into()), State::NotConnected("devenv".into())] {
+        let (slow, mut board, mut fields) = answering();
+        press(&mut board, "end", &mut fields);
+        let failed = Shown { state, ..(*slow.shown()).clone() };
+        *slow.shown.lock().unwrap() = Arc::new(failed);
+        board.settle(&mut fields);
+        assert!(!board.is_moving());
+        slow.answer();
+        board.settle(&mut fields);
+        slow.answer();
+        board.settle(&mut fields);
+        assert_eq!(fields["selected"], 1);
+    }
 }
 
 #[test]
@@ -627,6 +714,11 @@ fn pieces_that_could_not_be_told_apart_are_refused() {
     assert_eq!(why, "two pieces have the id `a`");
     assert!(board.set_pieces(vec![list("a.b")]).is_err());
     assert!(board.set_pieces(vec![list("")]).is_err());
+
+    let source = lines(1);
+    let list = |id: &str| Piece::List(selecting(id, &source));
+    let why = board.set_pieces(vec![list("a"), list("b")]).unwrap_err();
+    assert_eq!(why, "the lists `a` and `b` show one source: give each a list of its own");
 }
 
 #[test]
@@ -721,6 +813,168 @@ fn a_page_of_a_list_that_wraps_leaves_out_no_item() {
     screen(&mut board, &mut fields);
     press(&mut board, "pagedown", &mut fields);
     assert_eq!(screen(&mut board, &mut fields)[0], "line 3, which needs ", "two of them fit");
+}
+
+#[test]
+fn a_page_is_one_item_where_only_one_fits() {
+    let mut fields = JsonMap::new();
+    let list = List { wrap: true, ..selecting("text", &long_lines(9)) };
+    let mut board = board(vec![Piece::List(list)], &mut fields);
+    board.resize(Size { rows: 2, ..SIZE });
+    board.settle(&mut fields);
+    screen(&mut board, &mut fields);
+    press(&mut board, "pagedown", &mut fields);
+    assert_eq!(fields["selected"], 2);
+    press(&mut board, "ctrl+d", &mut fields);
+    assert_eq!(fields["selected"], 3);
+}
+
+/// Draws and settles until no field changes, as a pane does, and says which rows it has then.
+fn steady(board: &mut Board, fields: &mut JsonMap) -> Vec<String> {
+    for _ in 0..4 {
+        let before = fields.clone();
+        board.settle(fields);
+        if *fields != before {
+            continue;
+        }
+        let rows = screen(board, fields);
+        if *fields == before {
+            return rows;
+        }
+    }
+    panic!("the fields keep changing: {fields:?}");
+}
+
+#[test]
+fn a_list_that_wraps_settles_wherever_its_selected_item_is() {
+    for rows in 1..=7 {
+        let mut fields = JsonMap::new();
+        let source = lines(0);
+        source.set((1..=3).map(|line| long_line(line, false)).collect()).unwrap();
+        let list = List { wrap: true, top: Some("top".into()), ..selecting("text", &source) };
+        let mut board = board(vec![Piece::List(list)], &mut fields);
+        board.resize(Size { rows, ..SIZE });
+        for (chord, last) in [("down", 3), ("up", 1)] {
+            for _ in 0..4 {
+                press(&mut board, chord, &mut fields);
+                let screen = steady(&mut board, &mut fields);
+                let selected = format!(">line {}", fields["selected"]);
+                assert!(screen.iter().any(|row| row.starts_with(&selected)), "{rows}: {screen:?}");
+            }
+            assert_eq!(fields["selected"], last);
+        }
+        assert_eq!(fields["top"], 1);
+    }
+}
+
+#[test]
+fn a_list_that_wraps_and_selects_has_no_empty_rows_while_items_are_above() {
+    let mut fields = map(json!({ "selected": 9, "top": 9 }));
+    let list = List { wrap: true, top: Some("top".into()), ..selecting("text", &long_lines(9)) };
+    let mut board = board(vec![Piece::List(list)], &mut fields);
+    let end = ["line 8, which needs ", "two rows", ">line 9", ""];
+    assert_eq!(steady(&mut board, &mut fields), end);
+    assert_eq!(fields["top"], 8);
+}
+
+#[test]
+fn the_wheel_reaches_both_ends_of_a_list_that_wraps_and_selects() {
+    let mut fields = map(json!({ "selected": 9, "following": true }));
+    let list =
+        List { wrap: true, follow: Some("following".into()), ..selecting("text", &long_lines(9)) };
+    let mut board = board(vec![Piece::List(list)], &mut fields);
+    steady(&mut board, &mut fields);
+    let mut wheel = |rows| {
+        let input = RowsInput::Wheel { piece: "text".into(), rows };
+        board.input(input, &Bindings::default(), &mut fields).unwrap();
+        let first = steady(&mut board, &mut fields).remove(0);
+        (first, fields["selected"].clone(), fields["following"].clone())
+    };
+    assert_eq!(wheel(-1), ("line 7, which needs ".into(), json!(8), json!(false)));
+    for _ in 0..6 {
+        wheel(-1);
+    }
+    assert_eq!(wheel(-1), ("line 1, which needs ".into(), json!(2), json!(false)));
+    assert_eq!(wheel(1), (">line 2, which needs ".into(), json!(2), json!(false)));
+    assert_eq!(wheel(50), (">line 8, which needs ".into(), json!(8), json!(false)));
+}
+
+#[test]
+fn a_turn_of_the_wheel_selects_nothing_until_the_rows_say_what_fits() {
+    let mut fields = map(json!({ "selected": 9 }));
+    let list = List { wrap: true, ..selecting("text", &long_lines(9)) };
+    let mut board = board(vec![Piece::List(list)], &mut fields);
+    steady(&mut board, &mut fields);
+    let wheel = RowsInput::Wheel { piece: "text".into(), rows: -6 };
+    board.input(wheel, &Bindings::default(), &mut fields).unwrap();
+    board.settle(&mut fields);
+    assert_eq!(fields["selected"], 9);
+    assert_eq!(steady(&mut board, &mut fields)[0], "line 2, which needs ");
+    assert_eq!(fields["selected"], 3);
+}
+
+/// A list of `line 1` to `line 100` that wraps, in three rows, whose answers the test lets through.
+fn wrapping(list: List) -> (Arc<Slow>, Board, JsonMap) {
+    let lines = lines(100);
+    let slow = Arc::new(Slow { shown: Mutex::new(lines.shown()), list: lines });
+    let source: Arc<dyn ListSource> = Arc::clone(&slow) as _;
+    let mut fields = JsonMap::new();
+    let mut board = Board::new(Size { rows: 3, ..SIZE }, one_cell_each);
+    board.set_pieces(vec![Piece::List(List { source, wrap: true, ..list })]).unwrap();
+    board.settle(&mut fields);
+    slow.answer();
+    steady(&mut board, &mut fields);
+    (slow, board, fields)
+}
+
+#[test]
+fn the_wheel_waits_for_rows_that_are_not_there_yet() {
+    let wheel = |board: &mut Board, fields: &mut JsonMap, rows| {
+        let input = RowsInput::Wheel { piece: "text".into(), rows };
+        board.input(input, &Bindings::default(), fields).unwrap();
+    };
+    let (slow, mut board, mut fields) = wrapping(selecting("text", &lines(0)));
+    let before = [">line 1", "line 2", "line 3"];
+    wheel(&mut board, &mut fields, 30);
+    wheel(&mut board, &mut fields, 20);
+    assert_eq!(steady(&mut board, &mut fields), before);
+    assert_eq!((&fields["selected"], board.is_moving()), (&json!(1), true));
+    slow.answer();
+    assert_eq!(steady(&mut board, &mut fields), [">line 51", "line 52", "line 53"]);
+    assert_eq!((&fields["selected"], board.is_moving()), (&json!(51), false));
+
+    slow.answer();
+    wheel(&mut board, &mut fields, -40);
+    let failed = Shown { state: State::Failed("no".into()), ..(*slow.shown()).clone() };
+    *slow.shown.lock().unwrap() = Arc::new(failed);
+    steady(&mut board, &mut fields);
+    assert_eq!((&fields["selected"], board.is_moving()), (&json!(51), false));
+}
+
+#[test]
+fn the_wheel_takes_no_list_further_that_wraps_no_longer() {
+    let (slow, mut board, mut fields) = wrapping(selecting("text", &lines(0)));
+    let input = RowsInput::Wheel { piece: "text".into(), rows: 50 };
+    board.input(input, &Bindings::default(), &mut fields).unwrap();
+    let source: Arc<dyn ListSource> = Arc::clone(&slow) as _;
+    board.set_pieces(vec![Piece::List(List { source, ..selecting("text", &lines(0)) })]).unwrap();
+    board.settle(&mut fields);
+    slow.answer();
+    assert_eq!(steady(&mut board, &mut fields), [">line 1", "line 2", "line 3"]);
+    assert_eq!((&fields["selected"], board.is_moving()), (&json!(1), false));
+}
+
+#[test]
+fn a_place_that_the_type_sets_stays_until_its_rows_are_there() {
+    let list = List { top: Some("top".into()), ..List::new("text", lines(0) as _) };
+    let (slow, mut board, mut fields) = wrapping(list);
+    assert_eq!(fields["top"], 1);
+    fields.insert("top".into(), json!(80));
+    steady(&mut board, &mut fields);
+    assert_eq!(fields["top"], 80);
+    slow.answer();
+    assert_eq!(steady(&mut board, &mut fields)[0], "line 80");
+    assert_eq!(fields["top"], 80);
 }
 
 #[test]

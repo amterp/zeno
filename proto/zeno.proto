@@ -2032,6 +2032,7 @@ enum CanvasKind {
 }
 
 message CanvasInfo {
+  // 0, with no kind, before the first write to a pane made from its type.
   uint64 revision = 1;
   CanvasKind kind = 2;
   string title = 3;
@@ -3770,6 +3771,9 @@ message Window {
   QuickTerminalStatus quick_terminal = 14;
   // What each helper's parent answers to, by the parent's id, for a parent that has closed too.
   map<string, string> parent_callsigns = 15;
+  // Whether SplitPane.type means anything to this app. False from one older than the field, which
+  // skips the type and makes a shell.
+  bool knows_pane_types = 16;
 }
 
 message QuickTerminalStatus {
@@ -4269,6 +4273,8 @@ message KeyUp {
 message CanvasKeyTarget {
   string daemon_id = 1;
   string pane_id = 2;
+  // Whether the key was pressed in the address field, whose text the pane's type does not take.
+  bool in_address_field = 3;
 }
 
 message CanvasKeyHandled {

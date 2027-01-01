@@ -51,7 +51,7 @@ impl Source {
     fn get(&self, key: &Key) -> Option<Item> {
         match &self.given {
             Some(given) => given.get(key),
-            None => self.list.shown().page.items.iter().find(|item| item.key() == *key).cloned(),
+            None => self.list.shown().page.items.iter().find(|item| item.is(key)).cloned(),
         }
     }
 }
@@ -161,13 +161,15 @@ fn changes(
         let wrong = |why: String| mlua::Error::runtime(format!("source:{method}: {why}"));
         let given = source.given(method)?;
         pane.check_may_change().map_err(wrong)?;
-        change(given, items_of(&items).map_err(wrong)?).map_err(wrong)
+        change(given, items_of(given, &items).map_err(wrong)?).map_err(wrong)
     })
 }
 
-fn items_of(given: &Value) -> Result<Vec<JsonMap>, String> {
-    let Value::Table(list) = given else {
-        return Err(format!("it takes a list of items, and was given {}", named(given)));
+/// The items that `value` has for the list `given`. Many of them may be one table, which takes
+/// little of Lua's memory and would be copied for each, so they are counted on the way.
+fn items_of(given: &MemoryList, value: &Value) -> Result<Vec<JsonMap>, String> {
+    let Value::Table(list) = value else {
+        return Err(format!("it takes a list of items, and was given {}", named(value)));
     };
     let list = GivenTable::of(list);
     let item = |(at, item): (usize, Value)| match lua_to_json(&item) {
@@ -188,9 +190,12 @@ fn items_of(given: &Value) -> Result<Vec<JsonMap>, String> {
         let name = name.to_string().unwrap_or_default();
         return Err(format!("it takes a list of items, and this table has `{name}`"));
     }
+    let mut given_bytes = 0;
     let items = (1..=count).map(|at| {
         let value = list.get(at).map_err(|error| crate::runtime::describe(&error))?;
-        item((at, value))
+        let item = item((at, value))?;
+        given_bytes = given.given_bytes(given_bytes, &item)?;
+        Ok(item)
     });
     items.collect()
 }
@@ -259,7 +264,11 @@ pub(crate) struct Lists {
 }
 
 /// What the lists that a type gives their items held at some moment.
-pub(crate) struct KeptLists(Vec<(Arc<MemoryList>, Kept)>);
+pub(crate) struct KeptLists {
+    given: Vec<(Arc<MemoryList>, Kept)>,
+    /// What those of files were asked, since a handler may have asked for something else.
+    opened: Vec<(Arc<dyn ListSource>, Asked)>,
+}
 
 impl Lists {
     fn count_opened(&mut self) -> usize {
@@ -270,14 +279,20 @@ impl Lists {
     pub(crate) fn kept(&mut self) -> KeptLists {
         self.given.retain(|list| list.strong_count() > 0);
         let lists = self.given.iter().filter_map(Weak::upgrade);
-        KeptLists(lists.map(|list| (Arc::clone(&list), list.kept())).collect())
+        let given = lists.map(|list| (Arc::clone(&list), list.kept())).collect();
+        let opened = self.opened.iter().filter_map(Weak::upgrade);
+        let opened = opened.filter_map(|list| Some((Arc::clone(&list), list.asked()?))).collect();
+        KeptLists { given, opened }
     }
 }
 
 impl KeptLists {
     pub(crate) fn put_back(self) {
-        for (list, kept) in self.0 {
+        for (list, kept) in self.given {
             list.put_back(kept);
+        }
+        for (list, asked) in self.opened {
+            list.ask(asked);
         }
     }
 }
@@ -347,4 +362,36 @@ pub(crate) fn open_list(
     let list = list.map_err(|why| wrong(&why.worded().error.unwrap_or_default()))?;
     pane.lists().opened.push(Arc::downgrade(&list));
     source_value(lua, list)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::crew::StateId;
+    use crate::host::Host;
+    use crate::testing::RecordingHost;
+
+    /// No piece shows the list any more, so nothing would ask it for that again.
+    #[test]
+    fn what_a_list_of_files_was_asked_last_outlives_an_undo() {
+        let host = RecordingHost::default();
+        let wake = Box::new(|| ());
+        let file = FileRef { path: "/".to_string(), ..FileRef::default() };
+        let list = host.open_list(StateId::for_test(1), &file, FileList::Entries, wake).unwrap();
+        let asked = |filter: &str| Asked { filter: filter.to_string(), ..Asked::default() };
+        list.ask(asked("a"));
+        host.hold_list_answers(true);
+        list.ask(asked("b"));
+
+        let mut lists = Lists { opened: vec![Arc::downgrade(&list)], given: Vec::new() };
+        let kept = lists.kept();
+        kept.put_back();
+        host.hold_list_answers(false);
+        assert_eq!(list.shown().asked, asked("b"));
+
+        let kept = lists.kept();
+        list.ask(asked("c"));
+        kept.put_back();
+        assert_eq!(list.shown().asked, asked("b"));
+    }
 }

@@ -640,8 +640,16 @@ public final class ZenoWindow: NSObject {
   private func bindCanvas(_ canvas: CanvasView) {
     let pane = canvas.pane
     canvas.openLink = { [weak self] url in self?.open(canvasLink: url, in: pane) }
-    canvas.sendKey = { [weak self] event in
-      self?.speaking { Core.sendCanvasKey(event, to: pane) } ?? false
+    canvas.sendKey = { [weak self, unowned canvas] event in
+      self?.speaking {
+        Core.sendCanvasKey(event, to: pane, inAddressField: canvas.isEditingAddress)
+      } ?? false
+    }
+    canvas.onFilesDropped = { [weak self] paths in
+      FileDrag.tell(Core.dropFiles(paths, on: pane, at: nil), over: self?.window)
+    }
+    canvas.onPaneFilesDropped = { [weak self] files in
+      FileDrag.tell(Core.dropFiles(files, on: pane, at: nil), over: self?.window)
     }
     canvas.onBridgeCall = { [weak self] pane, call, reply in
       guard let self else { return reply(.refused("this canvas's window has closed")) }

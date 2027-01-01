@@ -76,8 +76,8 @@ A plugin cannot add a content or a base, since both are compiled into Zeno. A ty
 contents opens two panes.
 
 **A conversation is a private exception.** It is drawn in SwiftUI, so no type can use its content. It has
-a type name, and fields, methods and events like any pane. Rebuilding it on `web` can follow once types on
-`web` exist, and would test whether they are strong enough.
+a type name, and no fields, methods or events. Rebuilding it on `web` can follow once types on `web`
+exist, and would test whether they are strong enough.
 
 ### 3.1 The daemon owns the content
 
@@ -372,14 +372,15 @@ handler sets the field.
   move before it runs at once, so the person can leave a directory that loads slowly. If the load fails, the
   machine is away, or the type sets `selected`, the move is dropped and the keys behind it go on.
 - **A load that does not end holds nobody up.** Once a key has waited for 2 s, the next key drops the move and
-  the keys that waited for it, and runs at once.
+  the keys that waited for it, and runs at once. So does the next one once 500 keys wait, whatever the time.
+  `zeno pane send` says so of a key that was dropped.
 - **If the item is not there once it has loaded**, because it was deleted or the filter hides it, the
   list selects the item that took its place, and sets the field.
 - `height` is a number of rows. Lists without one share what is left.
 - **`wrap = true` wraps long rows**, which a list with `columns` cannot do. What a row has in `left`, such as
   a line's number, stays at the left, and its text goes on under its text. Only the finished rows say how
-  many items fit, so a list that wraps and selects nothing finds its end, and how far a page goes, once it
-  has them. It then sets `top`, and `changed` runs for that as for any move.
+  many items fit, so a list that wraps finds its end, how far a page goes, and which item the wheel leaves
+  selected once it has them. It then sets `top` or `selected`, and `changed` runs for that as for any move.
 - **What a list says for itself wraps too**: that it is empty, that it loads, or why it failed. Below items that
   it still has, that takes at most half of its rows.
 - **`columns` lines up the rows**, one span to a column:
@@ -387,6 +388,8 @@ handler sets the field.
   what is left. When one that shares would get less than its `min`, the columns with `drop` go, 1 first.
   `align = "right"` puts the text at the column's right edge. Text too long for its column loses its
   end, or with `cut = "start"`, for paths, its beginning, and shows `…` there.
+- **A source belongs to one list of the pane.** Two that show the same one are refused, since a source has
+  one filter and keeps the items around one place.
 - **No two items of a list have one key.** `:set` and `:append` refuse them, since a field could not say
   which of the two is selected.
 - `source:get(key)` returns an item, so a type needs no copy of its own. It never waits. On a list of
@@ -506,6 +509,7 @@ return {
 - **A type writes its page with the canvas calls that plugins have today.** The document store, the
   revisions, the navigation strip, `localhost` forwarding from an SSH machine and screenshots come with the
   content. The pane is empty until the first write, and a write that is refused leaves what was there.
+- **It has no `draw`, `run` or `resized`**, and `view.size` is nil: a page has no rows, no shell and no columns.
 - **Zeno knows nothing about the server.** A handoff ends what `zeno.spawn` started, and `open` starts it
   again. A server that must outlast an upgrade belongs in an ordinary terminal pane.
 - **`canvas_policy` applies to every load.** Starting a server gives its page no exemption.
@@ -601,7 +605,8 @@ than two seconds to come to it, the answer says that the send is still queued.
   or opened an editor, least of all over SSH. A type that wraps a program should bind chords, since a
   letter would be taken from the shell afterwards.
 - Text sent by `pane send`, a paste, composed text, a wake and an agent's restart never pass through the
-  type's keys.
+  type's keys. On a page that holds for what is typed into the address field. What the page itself is
+  composing does pass through them, because WebKit says only afterwards that it was composing.
 - In `keys`, a value is a function.
 
 ## 10. Where the code runs
@@ -618,8 +623,9 @@ own.** Each state has a queue and runs one handler at a time. A pool of threads 
   queue for each pane, so a paste and the Return after it stay in order. For a shell or a page, only
   declared keys and drops that the type takes enter it. A state takes input before anything else it has
   queued, and a free thread takes input before other work.
-- **A queue holds 1,000 inputs.** Past that, new input is dropped until the code has done all that waits,
-  and the bottom row says so, as a terminal does when its program stops reading. Dropping the oldest
+- **A queue holds 1,000 inputs.** Past that, new input is dropped until the code has done half of them, and
+  the bottom row says so, as a terminal does when its program stops reading. It takes input again with half
+  left because 500 keys may wait for a list, and the next key is what ends that wait. Dropping the oldest
   instead would turn Down, Down, Return into Return on the wrong row. A `pane send` goes in whole or is
   refused.
 - **The pool has half as many threads as the machine has cores**, at least 2 and at most 4, and one
@@ -632,10 +638,11 @@ plugins. If it refused the ninth, one pane with 8 stuck `git`s would stop every 
 waiting is refused the next, with `exec_limit`.
 
 **A call that waits gives up its place in the pool.** Another thread takes that place, so a plugin
-stuck on a dead network disk costs the others nothing. Only file calls hold a thread while they wait,
+stuck on a dead network disk costs the others nothing. The spike paused the Lua code itself instead, which
+took up to twice as long with 50 states waiting. Only file calls hold a thread while they wait,
 and a state makes one at a time, so the number of waiting threads is bounded by the number of states.
 
-**A handoff does not wait for a stuck state.** Today a listener stuck on a dead disk would keep the
+**A handoff does not wait for a stuck state.** A listener stuck on a dead disk would otherwise keep the
 daemon from handing over, and so from being upgraded, until the disk came back. After 5 s the daemon
 leaves that state behind and sends its store and its panes' saved fields, which are both kept outside
 Lua.
@@ -653,7 +660,7 @@ no code depends on their order.
 - Settings that turn a plugin off apply before its next handler starts. In the spike they waited
   behind a queued answer, and the plugin still heard it.
 - `zeno.panes()` and the other reads of the workspace come from one copy, made again only after a
-  change. Today each handler takes the session lock and copies everything.
+  change. Before, each handler took the session lock and copied everything.
 
 **A plugin's store is one object in Rust, used by all its states.** `zeno.store:update(key, fn)` is
 new. It reads, runs `fn` and writes with nobody in between, and `fn` may not call Zeno. Without it, two
@@ -736,11 +743,11 @@ it then calls `view:fail`. An agent that is told `refused` would ask again and p
 - **If a second connection cannot be made**, such as to a machine that asks for a key touch at each login,
   this traffic uses the shared one, in pages of 32 KiB with one in flight for each machine.
 - **Each program, list and read is a stream** with messages to open, send data, give credit and close, and
-  a limit in both directions. The daemon's link has nothing like it today.
+  a limit in both directions.
 - **A list's source stays on the file's machine**, with its line index and its filter. Only the rows on
   screen travel, so `/` and `G` on a large log do not fetch the log.
-- **A list on another machine does not follow changes at first.** It loads again when the pane gets the
-  keyboard and when the type asks.
+- **A list on another machine does not follow changes.** It loads again when the pane gets the keyboard, and
+  the type can open it anew.
 - **The far daemon holds the work to its own limits**, with one bound on how much runs for each machine
   that asks.
 - An SSH machine gains no new power over the Mac. Zeno already trusts an attached machine fully: a pane
@@ -818,7 +825,8 @@ they fit together:
   message carries each field it set and the new value. A process's browser drives its viewer with it.
 - **Zeno asks for work with `open`, `key`, `submit`, `input_canceled`, `ask`, `call`, `cancel`, `drop`,
   `resize`, `shown` and `close`.** `close` has a `reason`, so that a program removes its temporary files when
-  the pane is closed, and not when Zeno is about to start it again. A process asks for `open_pane`, `call`,
+  the pane is closed, and not when the pane stays and the program is to start again. That may be later, once
+  a person has repaired the type's file or turned its plugin on. A process asks for `open_pane`, `call`,
   `close`, a question for the person, and the file and command calls of section 11, and gets an answer. That
   is how it works on another machine's files. A question is refused unless a key, a drop or an input that
   the person gave began it.
@@ -856,6 +864,8 @@ selects text, and ⌘-click still opens. **Out of rows:** a plain drag on a row 
 it is elsewhere, as a Finder drop is today. A type that wants drops has `drop = function(view, files,
 target)`, and `target` is the item under the pointer. `zeno.fs.copy(files, directory)` waits, and has
 the copy service bring them there from any machine. A pane of rows whose type has no `drop` takes none.
+Over a page the type's `drop` gets the files with no `target`, and a page whose type has none gets them
+itself.
 
 - **A drag on a row with a modifier held, or from a second click, selects text.** So does one on a row
   with no `file`.
@@ -888,10 +898,10 @@ pane and `zeno cp` used SFTP on the connection that the panes share. This change
 
 ## 14. In the daemon
 
-- **A pane's screen is separated from its program.** Today one struct, `PaneIo`, holds the terminal grid
-  and the PTY, and the spike gave its panes `/dev/null` for a PTY. Afterwards, code that needs a program
-  cannot be handed a pane without one. This comes first and changes no behavior.
-- **`PaneBody` is what a pane holds**: `Terminal`, `Canvas` and `Conversation` as today, and a new `Rows`.
+- **A pane's screen is separated from its program.** `PaneScreen` holds the terminal grid, and `PaneIo` adds
+  the PTY of a pane that has a program, so code that needs a program cannot be handed a pane without one. The
+  spike had one struct for both, and gave its panes `/dev/null` for a PTY.
+- **`PaneBody` is what a pane holds**: `Terminal`, `Rows`, `Canvas` or `Conversation`.
   They are exclusive, as `pane-body` ruled. The pane's record also names its type and the type's source.
 - **A type's code is told what happened, and answers with what the pane should now hold.** Being told
   only queues, so the daemon never waits for the code. The pane's id and a number for each start of the
@@ -907,8 +917,8 @@ pane and `zeno cp` used SFTP on the connection that the panes share. This change
 - **A handoff moves each shell live, as today, and each type as its saved fields.** Lua states and type
   processes stop before the daemon takes its final copy, and their input is held from then on. If the
   handoff fails, they start again.
-- **Zeno sends `panes/` beside `init.lua` to each machine**, also when there is no `init.lua`. Today it
-  sends only the `.lua` files beside one. A plugin directory is already sent whole.
+- **Zeno sends `panes/` beside `init.lua` to each machine**, also when there is no `init.lua`. A plugin
+  directory is sent whole.
 
 **Versions:**
 
@@ -926,15 +936,18 @@ pane and `zeno cp` used SFTP on the connection that the panes share. This change
   Any content the successor does not know is refused in the same way.
 
 **When a type is broken**, a pane that holds rows keeps its last rows and shows the error in its bottom
-row. One with a shell or a page works on, and its header shows the error. Failures are counted for each
-handler, as they are for plugins today (`contracts.md` 5.13), so a refresh that keeps failing is turned
-off alone. Only `open` and `draw` stop the whole type, after five failures in a row. In a pane with rows,
-Enter then starts it again with its fields, and `r` starts it over from its first arguments, for fields
-that the type can no longer draw. No other key does anything there, and `pane send` is refused and names
-`zeno pane restart-type`, since an agent's `r` is meant for the type. A pane in which one handler failed
-keeps getting its keys. In any pane, the header's menu does both. If no plugin provides the type, the
-pane says so, and the type comes back when one does. `zeno-daemon --no-scripts` already starts with the
-built-in plugins alone, and a pane whose type is not among them says the same.
+row. One with a shell or a page works on, and its header shows the error. A page that its type has not
+written yet shows the error in its middle too, whole, so that a type which fails in `open` does not look
+like an empty page. Failures are counted for each handler, as they are for plugins today (`contracts.md`
+5.13), so a refresh that keeps failing is turned off alone. Two things stop the whole type: an `open`
+that fails once (4.2), and on rows a `draw` or `row` that fails five times in a row, or ten times in ten
+minutes. In a pane with rows, Enter then starts it again with its fields, and `r` starts it over from its
+first arguments, for fields that the type can no longer draw. No other key does anything there, and
+`pane send` is refused and names `zeno pane restart-type`, since an agent's `r` is meant for the type. A
+pane in which one handler failed keeps getting its keys. In any pane, the header's menu does both. If no
+plugin provides the type, the pane says so, and the type comes back when one does.
+`zeno-daemon --no-scripts` already starts with the built-in plugins alone, and a pane whose type is not
+among them says the same.
 
 **Limits**, all in `config.toml`:
 
@@ -946,16 +959,21 @@ built-in plugins alone, and a pane whose type is not among them says the same.
 | `[plugins] pane_fields_kib` | 64, for each pane |
 | `[plugins] max_typed_panes` | 100 on a machine, counting those whose type has code |
 
+What `draw` returns, the rows on screen, and the pieces that one function makes may take 16 MiB each in Rust,
+which no setting changes. One Lua table given a thousand times over would otherwise be copied a thousand
+times.
+
 **The run log** gets an event when a type opens, fails, restarts or is stopped, and one for any key that
 takes over 50 ms, with the time of each step. It never holds a key, a row or a field's value. Usage
 records count opens by built-in type, and all others together, since a person names their own.
 
 ## 15. Room for other places
 
-A view knows its size and its pieces, and nothing about where it is shown. Two choices keep that true:
+A view knows its size and its pieces, and nothing about where it is shown. Placement is an argument of the
+caller, such as `split = "right"`, and a type cannot ask where it is.
 
-- Messages and saved fields name a `view`, with an id of its own. For now each belongs to one pane.
-- Placement is an argument of the caller, such as `split = "right"`. A type cannot ask where it is.
+Messages and saved fields belong to a pane. If a view is ever shown somewhere else, both can name it by an
+id of its own, and one without an id then means the pane's view. Nothing written before would break.
 
 We build nothing else for it now.
 
@@ -973,7 +991,7 @@ We build nothing else for it now.
 **Terminals look and act the same:** keys, speed, scrollback, agent state, resume and the layout. So do
 canvases and conversations. Panes that are open during the upgrade stay open with their agents running.
 
-**What can break for somebody:**
+**What can break for somebody** (`docs/cli/migrate.md` has every such change, and what to do about it):
 
 - A script that reads `kind` from `zeno window --json`, or a plugin or API client that reads it, has to
   read `content` or `type`.
@@ -1015,7 +1033,7 @@ canvases and conversations. Panes that are open during the upgrade stay open wit
   call that may have run ends `unknown`. Each side hands over with a program running on the other, and
   one is left. Beside a long file being read on a 2 MB/s link, typing echo rises by at most 10 ms at
   the median.
-- **Following keeps up:** `j` held for 10 s in the browser ends with the viewer on the selected file.
+- **Following keeps up:** 49 presses of `j` at once in the browser end with the viewer on the selected file.
 - **What an author relies on:** the 80 checks of the interface model run against the real thing, with
   others for a list that loads after a restart and a reload onto changed fields.
 - **One contract:** recorded message exchanges in `corpus/` run against a Lua type and a Go process, and
@@ -1101,10 +1119,9 @@ that work happens where the file is.
 
 ## 21. Not known yet
 
-- **Whether handing a waiting thread's place to another works as well as the spike's way**, which was to
-  pause the Lua code itself. Stage 1 starts by measuring it.
-- **What sources, loads and `changed` cost for each key.** The spike's latency is from before them.
-- **What the key lookup in the app costs a terminal.**
+- **What sources, loads and `changed` cost for each key, and what the key lookup in the app costs a
+  terminal.** The spike's latency is from before them. `./dev --latency` times both, and holds a list to the
+  limits in section 17 and the lookup of 100 declared keys to 0.1 ms.
 - **Why a key is slower when the Mac is idle.** Every step takes about twice as long, the bare PTY's
   too. We have only a guess, that the CPU slows down between keys.
 - **Rows on an SSH machine.** The spike ran them on the Mac alone. Stage 4 cannot end without it.

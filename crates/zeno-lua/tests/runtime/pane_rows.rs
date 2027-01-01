@@ -1,13 +1,14 @@
 //! A pane type that holds rows (`docs/pane-types.md`, section 5).
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::json;
 use zeno_core::file_ref::FileRef;
+use zeno_core::input::Chord;
 use zeno_lua::Limits;
 use zeno_lua::host::{Host, JsonMap, OutputStream, SpawnExit, WriteFile};
-use zeno_lua::pane_code::{Behavior, Sink, Told, Update};
+use zeno_lua::pane_code::{Behavior, Ended, Queued, Sink, Told, Update};
 use zeno_lua::testing::{RecordingHost, SpawnFixtureEvent};
 use zeno_lua::workspace::Window;
 use zeno_rows::{Color, Dropped, Frame, NamedColor, RowsInput, Size, Under, one_cell_each};
@@ -185,6 +186,12 @@ fn what_only_shows_the_pane_may_not_change_it_and_may_keep_what_it_worked_out() 
         ("view:act('down')", "view:act: `draw` only says"),
         ("view.scratch.files:set({})", "source:set: `draw` only says"),
         ("zeno.list()", "zeno.list: `draw` only says"),
+        ("zeno.spawn({ 'true' })", "zeno.spawn: `draw` only says"),
+        ("zeno.exec({ 'true' }, { on_exit = print })", "zeno.exec: `draw` only says"),
+        ("zeno.after('1s', print)", "zeno.after: `draw` only says"),
+        ("zeno.every('1s', print)", "zeno.every: `draw` only says"),
+        ("zeno.at(0, print)", "zeno.at: `draw` only says"),
+        ("zeno.proc.watch_pid(1, { on_exit = print })", "zeno.proc.watch_pid: `draw` only says"),
     ] {
         let drawn = format!("(function() {does} end)(),");
         let said = Typed::new(&picker("", &drawn)).fault().expect(does);
@@ -335,6 +342,128 @@ fn a_handler_that_fails_leaves_its_lists_and_rows_as_they_were() {
 }
 
 #[test]
+fn a_filter_that_is_undone_hides_no_item_from_the_next_handler() {
+    let typed = Typed::new(&picker(
+        "title = function(view) if view.fields.filter == 'b' then error('boom', 0) end end,
+         keys = {
+           b = function(view) view.fields.filter = 'b' end,
+           n = function(view) view.fields.said = #view.scratch.files:items() .. ' items' end,
+         }",
+        "",
+    ));
+    assert_eq!(typed.press("b").as_deref(), Some("boom"));
+    assert_eq!(typed.press("n"), None);
+    assert_eq!(typed.fields()["said"], "3 items");
+}
+
+#[test]
+fn a_filter_that_is_undone_is_taken_off_a_list_that_was_not_shown() {
+    let typed = Typed::new(
+        "local ui = require('zeno.ui')
+         return { content = 'rows',
+           fields = {
+             filter = { type = 'string', default = '' },
+             said = { type = 'string', default = '' },
+           },
+           open = function(view)
+             view.scratch.names = zeno.list({ key = 'name' })
+             view.scratch.names:set({ { name = 'a' }, { name = 'b' } })
+           end,
+           title = function(view) if view.fields.filter == 'b' then error('boom', 0) end end,
+           keys = {
+             b = function(view) view.fields.filter = 'b' end,
+             n = function(view) view.fields.said = #view.scratch.names:items() .. ' items' end,
+           },
+           draw = function(view)
+             if view.fields.filter == '' then return { ui.line({ { 'no list' } }) } end
+             return { ui.list({ id = 'names', source = view.scratch.names, filter = 'filter',
+               row = function(item) return { { item.name } } end }) }
+           end }",
+    );
+    assert_eq!(typed.press("b").as_deref(), Some("boom"));
+    assert_eq!(typed.press("n"), None);
+    assert_eq!(typed.fields()["said"], "2 items");
+}
+
+/// Two lists, and above them a line with the one that has the keys.
+#[test]
+fn what_is_drawn_has_the_focus_there_is() {
+    let typed = Typed::new(
+        "local ui, lists = require('zeno.ui'), {}
+         local function list(id)
+           return ui.list({ id = id, source = lists[id], height = 1,
+             row = function(item) return { { item.name } } end })
+         end
+         return { content = 'rows',
+           fields = { said = { type = 'string', default = '' } },
+           open = function(view)
+             for _, id in ipairs({ 'a', 'b' }) do
+               lists[id] = zeno.list()
+               lists[id]:set({ { name = id } })
+             end
+           end,
+           keys = { f = function(view) view.fields.said = view.focus end },
+           draw = function(view)
+             return { ui.line({ { view.focus or 'none' } }), list('a'), list('b') }
+           end }",
+    );
+    assert_eq!(typed.rows(), ["a", "a", "b"]);
+    typed.press("tab");
+    assert_eq!(typed.rows(), ["b", "a", "b"]);
+    typed.press("f");
+    assert_eq!(typed.fields()["said"], "b");
+}
+
+#[test]
+fn a_focus_that_moves_with_each_draw_is_a_mistake() {
+    let typed = Typed::new(
+        "local ui, list = require('zeno.ui'), nil
+         return { content = 'rows',
+           open = function(view) list = zeno.list() end,
+           draw = function(view)
+             return { ui.list({ id = view.focus == 'a' and 'b' or 'a', source = list,
+               row = function(item) return {} end }) }
+           end }",
+    );
+    let said = typed.fault().expect("no list keeps the keys");
+    assert!(said.contains("the focus keeps changing"), "{said}");
+}
+
+#[test]
+fn a_key_that_moves_a_list_draws_once() {
+    let typed = Typed::new(
+        "local ui, list, drawn, rows = require('zeno.ui'), nil, 0, 0
+         return { content = 'rows',
+           fields = {
+             at = { type = 'int', optional = true },
+             said = { type = 'string', default = '' },
+           },
+           open = function(view)
+             list = zeno.list()
+             list:set({ { text = 'one' }, { text = 'two' }, { text = 'three' } })
+           end,
+           keys = { n = function(view) view.fields.said = drawn .. ' and ' .. rows end },
+           draw = function(view)
+             drawn = drawn + 1
+             return { ui.list({ id = 'list', source = list, selected = 'at',
+               row = function(item) rows = rows + 1 return { { item.text } } end }) }
+           end }",
+    );
+    let counted = || {
+        typed.press("n");
+        let said = typed.fields()["said"].as_str().unwrap().to_string();
+        let (drawn, rows) = said.split_once(" and ").unwrap();
+        (drawn.parse::<usize>().unwrap(), rows.parse::<usize>().unwrap())
+    };
+    let (drawn, rows) = counted();
+    let frames = typed.shown().frames;
+    typed.press("down");
+    assert_eq!(typed.shown().frames, frames + 1);
+    // `n` draws once as well.
+    assert_eq!(counted(), (drawn + 2, rows + 2 * 3));
+}
+
+#[test]
 fn a_pane_whose_rows_keep_failing_stops_and_keeps_its_last_rows() {
     let typed = Typed::new(&picker(
         "keys = { b = function(view) view.scratch.files:append({ { path = 'd', bad = true } }) end }",
@@ -446,6 +575,38 @@ fn a_key_gets_through_when_the_one_before_it_has_waited_long() {
     typed.bench.advance(Duration::from_secs(5));
     assert_eq!(typed.fields()["said"], "up;");
     assert_eq!(typed.fields()["file"], "a", "and so is the move");
+}
+
+#[test]
+fn keys_that_wait_for_a_list_never_fill_the_pane_s_queue() {
+    let typed = Typed::new(SLOW);
+    typed.press("j");
+    typed.press("enter");
+    for _ in 0..600 {
+        typed.press("h");
+    }
+    let said = typed.fields()["said"].as_str().unwrap().to_string();
+    assert!(said.starts_with("up;"), "they stopped waiting, whatever the clock says");
+}
+
+#[test]
+fn a_key_that_waited_and_was_dropped_is_not_said_to_be_done() {
+    let mut typed = Typed::new(SLOW);
+    typed.press("j");
+    let became = Arc::new(Mutex::new(None));
+    let over = {
+        let became = Arc::clone(&became);
+        move |ended| *became.lock().unwrap() = Some(ended)
+    };
+    let enter = RowsInput::Key(Chord::parse("enter").unwrap().pressed());
+    for queued in Queued::together(vec![enter], over) {
+        typed.code.tell(Told::Input(queued));
+    }
+    typed.bench.advance(Duration::from_secs(2));
+    assert_eq!(*became.lock().unwrap(), None, "it waits");
+    typed.press("h");
+    let ended = became.lock().unwrap().expect("it has left the queue");
+    assert_ne!(ended, Ended::Done);
 }
 
 #[test]
@@ -719,6 +880,13 @@ fn a_key_after_a_move_acts_on_the_row_the_move_ends_on() {
     assert_eq!(said(), "f002 f200 x ");
     host.hold_list_answers(false);
     assert_eq!(said(), "f002 f200 x f150 ");
+
+    host.hold_list_answers(true);
+    for key in ["/", "backspace", "enter", "down", "enter"] {
+        typed.press(key);
+    }
+    host.hold_list_answers(false);
+    assert_eq!(said(), "f002 f200 x f150 f151 ", "the one after the first that the filter leaves");
 }
 
 pub(crate) fn write_empty(host: &RecordingHost, path: &str) {
@@ -785,6 +953,35 @@ fn a_new_size_is_drawn_for() {
     assert_eq!(typed.rows(), [">a.rs", "b.rs", "c.md"]);
 }
 
+/// A type hears of the item that the wheel ends on and of none on the way, since it may load each.
+#[test]
+fn one_turn_of_the_wheel_changes_the_selection_once() {
+    let typed = Typed::new(
+        "local ui, heard = require('zeno.ui'), ''
+         return { content = 'rows',
+           fields = {
+             at = { type = 'int', default = 40 },
+             said = { type = 'string', default = '' },
+           },
+           open = function(view)
+             view.scratch.lines = zeno.list()
+             local lines = {}
+             for at = 1, 40 do lines[at] = { text = ('x'):rep(300) } end
+             view.scratch.lines:set(lines)
+           end,
+           changed = { at = function(view) heard = heard .. view.fields.at .. ' ' end },
+           keys = { n = function(view) view.fields.said = heard end },
+           draw = function(view)
+             return { ui.list({ id = 'lines', source = view.scratch.lines, selected = 'at',
+               wrap = true, row = function(item) return { { item.text } } end }) }
+           end }",
+    );
+    typed.input(RowsInput::Wheel { piece: "lines".into(), rows: -20 });
+    let at = typed.fields()["at"].to_string();
+    typed.press("n");
+    assert_eq!(typed.fields()["said"], format!("{at} "));
+}
+
 #[test]
 fn what_a_type_s_lists_hold_is_limited() {
     let limits = Limits { pane_lists_bytes: 2_000, ..Limits::default() };
@@ -795,6 +992,87 @@ fn what_a_type_s_lists_hold_is_limited() {
     let said = typed.press("b").expect("too much");
     assert!(said.contains("source:set"), "{said}");
     assert_eq!(typed.rows(), [">a.rs", "b.rs", "c.md"]);
+}
+
+/// A table that is given many times takes little of Lua's memory, and would be copied each time.
+#[test]
+fn what_is_given_many_times_over_counts_each_time() {
+    let typed = Typed::new(
+        "local ui, long = require('zeno.ui'), ('x'):rep(128 * 1024)
+         local function many(what)
+           local all = {}
+           for at = 1, 1000 do all[at] = what end
+           return all
+         end
+         return { content = 'rows',
+           fields = { shows = { type = 'string', default = '' } },
+           open = function(view) view.scratch.list = zeno.list({ max_items = 1 }) end,
+           keys = {
+             s = function(view) view.scratch.list:set(many({ text = long })) end,
+             a = function(view) view.scratch.list:append(many({ text = long })) end,
+             l = function(view) view.fields.shows = 'lines' end,
+             i = function(view) view.fields.shows = 'inputs' end,
+             p = function(view) view.fields.shows = 'parts' end,
+             f = function(view) view.fields.shows = 'files' end,
+             o = function(view) end,
+             m = function(view)
+               local made = {}
+               for at = 1, 1000 do made[at] = ui.line({ { long } }) end
+             end,
+             r = function(view)
+               view.fields.shows = 'rows'
+               view.scratch.list:set({ { text = 'one' } })
+             end,
+           },
+           draw = function(view)
+             if view.fields.shows == 'lines' then return many(ui.line({ { long } })) end
+             if view.fields.shows == 'files' then
+               return many(ui.line({ { 'a file' }, file = { daemon = long, path = '/a' } }))
+             end
+             if view.fields.shows == 'inputs' then
+               return many(ui.input({ id = long, field = 'shows' }))
+             end
+             if view.fields.shows == 'parts' then
+               local parts = many({ long })
+               parts[1000] = 1
+               return { ui.line(parts) }
+             end
+             return { ui.list({ id = 'list', source = view.scratch.list, empty = 'Nothing',
+               row = function() return many({ long }) end }) }
+           end }",
+    );
+    for (key, says) in [
+        ("s", "source:set: these items take more than the 64 MiB"),
+        ("a", "source:append: these items take more than the 64 MiB"),
+        ("l", "`draw` returned more than 16 MiB"),
+        ("i", "`draw` returned more than 16 MiB"),
+        ("f", "`draw` returned more than 16 MiB"),
+        ("p", "a row takes more than 16 MiB"),
+        ("m", "ui.line: all that this made takes more than 16 MiB"),
+        ("r", "a row takes more than 16 MiB"),
+    ] {
+        let said = typed.press(key).unwrap_or_else(|| panic!("`{key}` is too much"));
+        assert!(said.contains(says), "{key}: {said}");
+        // A type stops once `draw` has failed five times in a row.
+        assert_eq!(typed.press("o"), None);
+    }
+}
+
+#[test]
+fn each_function_may_make_as_much() {
+    let typed = Typed::new(
+        "local ui, long = require('zeno.ui'), ('x'):rep(1024 * 1024)
+         local function make()
+           for at = 1, 9 do ui.line({ { long } }) end
+         end
+         return { content = 'rows',
+           fields = { at = { type = 'int', default = 0 } },
+           changed = { at = make },
+           keys = { n = function(view) make() view.fields.at = 1 end },
+           draw = function() make() return {} end }",
+    );
+    assert_eq!(typed.press("n"), None);
+    assert_eq!(typed.fields()["at"], 1);
 }
 
 /// The guide's example of a type that draws rows.

@@ -21,6 +21,7 @@ use super::host::RecordingHost;
 use super::typed::TypedPane;
 use super::{FixtureGroup as Group, FixturePane as Pane, SpawnFixtureEvent};
 use crate::command::ActionSpec;
+use crate::declaration::check_message;
 use crate::host::{
     Activity, BannerAnswer, Busy, Clock, Episode, Exec, ExecId, ExecResult, FakeClock, Holding,
     Intent, Json, JsonMap, Kind, Machine, Observation, Orphan, PaneState, Person, ProcessId,
@@ -67,6 +68,8 @@ pub(super) struct EndingFields<'a> {
     pub url: Option<&'a str>,
     pub message: Option<&'a str>,
     pub helpers: Option<Vec<String>>,
+    /// What a method returned, and the pane's revision once it had.
+    pub returned: Option<(Json, &'a str)>,
 }
 
 /// An ending as a test writes it: the outcome, whichever of the reason, the guard that failed and
@@ -105,17 +108,29 @@ fn ending_detail(
     use zeno_verbs::Outcome as Ended;
     let made = (fields.pane, fields.callsign, fields.revision, fields.window, fields.tab);
     let forwarded_fields = (fields.id, fields.listen, fields.url);
+    let is_done_with_no_other = outcome == Ended::Done
+        && made == (None, None, None, None, None)
+        && forwarded_fields == (None, None, None)
+        && fields.message.is_none();
     if let Some(helpers) = &fields.helpers {
-        if outcome != Ended::Done
-            || made != (None, None, None, None, None)
-            || forwarded_fields != (None, None, None)
-            || fields.message.is_some()
-        {
+        if !is_done_with_no_other || fields.returned.is_some() {
             return Err("t.finish: `helpers` is only valid on a `done` ending, with no other \
                         detail field"
                 .to_string());
         }
         return Ok(Some(Detail::Adopted { helpers: helpers.clone() }));
+    }
+    if let Some((result, revision)) = &fields.returned {
+        if !is_done_with_no_other {
+            return Err("t.finish: a call's `result` and `revision` are only valid on a `done` \
+                        ending, with no other detail field"
+                .to_string());
+        }
+        check_message("t.finish: `result`", result)?;
+        return Ok(Some(Detail::Returned {
+            result: result.clone(),
+            revision: (*revision).to_string(),
+        }));
     }
     let detail = match made {
         (None, None, None, None, None) => None,
@@ -575,7 +590,7 @@ impl Harness {
             if pane.machine.is_empty() {
                 pane.machine.clone_from(&recorded.world.machine.daemon);
             }
-            if pane.directory.is_empty() {
+            if !given.contains_key("directory") {
                 pane.directory = format!("{}/project", recorded.world.machine.home);
             }
             let taken = recorded
@@ -1316,6 +1331,23 @@ impl Harness {
                      down, so no daemon there can end it. It ends at its deadline, or once \
                      t.link brings the machine back"
                 ));
+            }
+            let of_call = recorded
+                .submissions
+                .iter()
+                .any(|sent| sent.id == id && matches!(sent.intent, Intent::Call { .. }));
+            match &ending.detail {
+                Some(Detail::Returned { .. }) if !of_call => {
+                    return Err("t.finish: only a `zeno.pane.call` ends with a `result` and a \
+                                `revision` that is text"
+                        .to_string());
+                }
+                Some(Detail::CanvasWritten { .. }) if of_call => {
+                    return Err("t.finish: the `revision` of a `zeno.pane.call` is text, such as \
+                                \"a.4\""
+                        .to_string());
+                }
+                _ => {}
             }
             recorded.finish(id, ending);
         }

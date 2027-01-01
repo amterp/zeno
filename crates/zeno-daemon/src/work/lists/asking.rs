@@ -203,6 +203,10 @@ impl ListSource for FarList {
         self.wanted.bell.ring();
     }
 
+    fn asked(&self) -> Option<Asked> {
+        self.wanted.lock().screen.back().map(|(_, asked)| asked.clone())
+    }
+
     fn shown(&self) -> Arc<Shown> {
         Arc::clone(&self.wanted.lock().shown)
     }

@@ -15,8 +15,13 @@ fn a_pane_in_a_new_tab_is_announced_before_its_answer() {
     let asked = make(&mut control, create("p1", in_new_tab("t1")));
     assert_eq!(names(&asked.events), ["pane_opened:p1", "tab_opened:t1"]);
     let numbers: Vec<u64> = asked.events.iter().map(|event| event.seq).collect();
-    assert_eq!(numbers, [before + 1, before + 2]);
-    assert_eq!(asked.answer.seq, before + 2, "the answer names the last event it produced");
+    assert!(numbers.iter().copied().eq(before + 1..=before + numbers.len() as u64), "{numbers:?}");
+    // A plugin may finish loading meanwhile, which is an event too.
+    let is_its_own = |event: &&proto::Event| {
+        !matches!(event.event, Some(proto::event::Event::PluginActionsChanged(_)))
+    };
+    let last = asked.events.iter().rfind(is_its_own).unwrap();
+    assert_eq!(asked.answer.seq, last.seq, "the answer names the last event it produced");
     assert_eq!(tab_shape(&mut control, "t1"), "p1");
 }
 

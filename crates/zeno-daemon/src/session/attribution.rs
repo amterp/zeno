@@ -1,8 +1,8 @@
 use std::collections::HashSet;
 
 use proto::answer::Detail;
+use proto::pane_request;
 use proto::request::Service;
-use proto::{Outcome, pane_request};
 use zeno_core::diagnostics::log;
 use zeno_core::fields;
 use zeno_daemon_proto as proto;
@@ -280,9 +280,8 @@ impl Session {
         ) {
             Ok((token, revoked)) => (
                 Reply {
-                    outcome: Outcome::Done,
-                    reason: String::new(),
                     detail: Some(Box::new(Detail::Delegated(proto::Delegated { token, pane }))),
+                    ..Reply::done()
                 },
                 revoked,
             ),
