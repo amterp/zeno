@@ -138,6 +138,12 @@ t.case("the action opens a browser in the directory of its pane", function()
   t.expect_intent{ intent = "new", placement = { beside = otter.id, split = "right" } }
 end)
 
+t.case("the action opens a browser in the home directory from a pane with no directory", function()
+  local otter = t.pane{ callsign = "otter", directory = "" }
+  t.run_action("open", {}, { pane = otter.id })
+  t.expect_intent{ intent = "new", placement = { beside = otter.id, split = "right" } }
+end)
+
 t.case("j and Return open what is selected, and the rows say where it is", function()
   local pane = open()
   t.key(pane, "j")
