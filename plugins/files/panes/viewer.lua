@@ -39,12 +39,7 @@ return {
     open_file(view)
   end,
 
-  changed = {
-    file = function(view)
-      view.fields.show_anyway = false
-      open_file(view)
-    end,
-  },
+  changed = { file = open_file },
 
   draw = function(view)
     local known = view.scratch.is_text ~= nil
@@ -58,7 +53,10 @@ return {
       ui.list {
         id = "text", source = view.scratch.lines, top = "top", wrap = true,
         empty = "This file is empty",
-        row = function(line) return known and { { ("%4d "):format(line.number), dim = true }, { line.text } } or {} end,
+        row = function(line)
+          if not known then return {} end
+          return { left = { { ("%4d "):format(line.number), dim = true } }, { line.text } }
+        end,
       },
     }
   end,
@@ -69,8 +67,18 @@ return {
 
   methods = {
     show = {
-      args = { file = "file", line = { type = "int", optional = true } },
-      run = function(view, args) view.fields.file, view.fields.top = args.file, args.line or 1 end,
+      args = {
+        file   = "file",
+        line   = { type = "int", optional = true },
+        anyway = { type = "bool", default = false },
+      },
+      run = function(view, args)
+        local shown = view.fields.file
+        local is_new = shown.daemon ~= args.file.daemon or shown.path ~= args.file.path
+        if is_new then view.fields.file = args.file end
+        if is_new or args.line then view.fields.top = args.line or 1 end
+        view.fields.show_anyway = args.anyway or (not is_new and view.fields.show_anyway)
+      end,
     },
   },
 }

@@ -102,6 +102,8 @@ t.case("Return opens a viewer beside the browser, which then follows the selecti
   t.key(pane, "enter")
   t.eq(t.view(pane).fields.viewer, viewer)
   t.expect_no_intent()
+  local calls = t.latest_calls()
+  t.eq(calls[#calls].args.anyway, true)
 end)
 
 t.case("a directory named without its kind is gone into and never shown", function()

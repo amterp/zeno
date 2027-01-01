@@ -22,7 +22,9 @@ local function enter(view)
   local entry = view.scratch.entries:get(view.fields.selected)
   if not entry then return end
   if entry.directory then return go_to(view, entry.file) end
-  if not zeno.pane(view.fields.viewer) then
+  if zeno.pane(view.fields.viewer) then
+    zeno.pane.call_latest(view.fields.viewer, "show", { file = entry.file, anyway = true })
+  else
     view.fields.viewer = view:open_pane { type = ".viewer", args = { file = entry.file }, split = "right" }
   end
   view:emit("opened", { file = entry.file })
@@ -74,7 +76,7 @@ return {
 
   draw = function(view)
     return {
-      ui.line { { view.fields.root.path, bold = true } },
+      ui.line { { view.fields.root.path, bold = true }, cut = "start" },
       ui.list {
         id = "entries", source = view.scratch.entries,
         selected = "selected", filter = "filter",

@@ -2,6 +2,8 @@
 //! (`docs/pane-types.md`, section 1). Its tests run on it as it ships, and again on a copy under
 //! another name among the person's plugins, with the one that ships turned off.
 
+use std::path::Path;
+
 use proto::Outcome;
 use proto::input_event::{self, Input as Event};
 use proto::session_request::{DisablePlugin, EnablePlugin, PushedPlugin, Request as S};
@@ -324,7 +326,7 @@ fn a_file_browser_and_its_viewer_keep_their_place() {
                 until_text(&mut provided.daemon.connect(), &viewer, &first);
             };
             is_at(round + 1, round + 1);
-            until_listed(&provided.daemon, "browser", &format!("{after} {round}"));
+            until_running(&provided.daemon, "browser", &format!("{after} {round}"));
             round += 1;
             let mut input = Input::connect(provided.daemon.socket_path());
             press_in_rows(&mut input, "browser", Key::KeyJ, "j");
@@ -373,9 +375,9 @@ fn a_viewer_ends_on_the_file_that_many_fast_keys_reach() {
     });
 }
 
-/// Waits until the code that now runs in a browser has read its directory. A list takes no key before
-/// that, and the rows on screen may still be those of the code before it.
-fn until_listed(daemon: &Daemon, browser: &str, operation: &str) {
+/// Waits until a browser's code answers. A key that comes before that goes nowhere, and the rows on
+/// screen may still be those of the code before it.
+fn until_running(daemon: &Daemon, browser: &str, operation: &str) {
     let mut client = daemon.api();
     let machine = crate::api_linked::identity(daemon);
     let none = json!({ "file": { "daemon": machine, "machine": "", "path": "/none" } });
@@ -388,13 +390,26 @@ fn until_listed(daemon: &Daemon, browser: &str, operation: &str) {
         said.borrow().contains("/none is not there")
     };
     until("the browser's code to answer", answers, || said.borrow().clone());
-    let listed = || {
-        let asked = api::ListPaneItems { pane: browser.to_string(), ..Default::default() };
-        let asked = api::pane_request::Request::Items(asked);
-        let answer = daemon.api().ask(on_pane(asked)).answer;
-        matches!(answer.detail, Some(api::answer::Detail::PaneItems(page)) if !page.loading)
-    };
-    until("the browser to list its directory", listed, ());
+}
+
+/// Typed in one go, so the keys after the first come while the big directory is still being read.
+#[test]
+fn keys_typed_ahead_act_on_the_directory_that_return_goes_into() {
+    shipped_and_copied("files", FILES, |provided| {
+        let args = directory_of(&provided, 0);
+        let big = Path::new(args["root"]["path"].as_str().unwrap()).join("big");
+        std::fs::create_dir(&big).unwrap();
+        for number in 1..=5000 {
+            std::fs::write(big.join(format!("f{number:04}.txt")), "text").unwrap();
+        }
+        provided.open("browser", "browser", &args);
+        until_text(&mut provided.daemon.connect(), "browser", "big");
+        let mut input = Input::connect(provided.daemon.socket_path());
+        press_in_rows(&mut input, "browser", Key::Enter, "");
+        press_in_rows(&mut input, "browser", Key::KeyJ, "j");
+        press_in_rows(&mut input, "browser", Key::Enter, "");
+        provided.until_titled(&provided.opened("viewer"), "f0002.txt");
+    });
 }
 
 fn fields(daemon: &Daemon, pane: &str) -> Value {
