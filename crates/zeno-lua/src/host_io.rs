@@ -292,7 +292,15 @@ impl IoFailure {
             std::io::ErrorKind::PermissionDenied => "permission_denied",
             _ => "io_error",
         };
-        Self { reason, error: Some(error.to_string()) }
+        let error = match error.raw_os_error() {
+            Some(_) if reason != "io_error" => return Self::new(reason).worded(),
+            Some(number) => {
+                let said = error.to_string();
+                format!("{}.", said.trim_end_matches(&format!(" (os error {number})")))
+            }
+            None => error.to_string(),
+        };
+        Self { reason, error: Some(error) }
     }
 }
 
