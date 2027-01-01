@@ -282,6 +282,7 @@ fn row(at: &At<'_>, value: Json) -> Result<Row, String> {
         right: parts.may("right", many(span))?.unwrap_or_default(),
         file: parts.may("file", file)?,
         link: parts.may("link", text)?,
+        ..Row::default()
     };
     parts.end();
     Ok(row)

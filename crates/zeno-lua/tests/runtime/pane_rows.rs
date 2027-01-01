@@ -903,7 +903,7 @@ fn a_line_can_lose_its_beginning_rather_than_its_end() {
              return {{ content = 'rows', draw = function() return {{ {line} }} end }}"
         );
         let typed = Typed::new(&text);
-        typed.fault().map_or_else(|| typed.rows()[0].clone(), |why| why)
+        typed.fault().unwrap_or_else(|| typed.rows()[0].clone())
     };
     assert_eq!(drawn("cut = 'start'"), format!("…{}", &path[path.len() - 79..]));
     let right = drawn("cut = 'start', right = { { '9 files' } }");

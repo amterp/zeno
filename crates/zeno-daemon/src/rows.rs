@@ -512,7 +512,7 @@ mod tests {
         drawing.set_frame(frame.clone());
         assert!(!drawing.output(GRID).contains("\x1b[?25h"));
         let at_byte = "日".len();
-        frame.cursor = Some(Cursor { part: 1, in_foot: false, at_byte, prompt_bytes: 0 });
+        frame.cursor = Some(Cursor { part: 1, in_filter: false, at_byte, prompt_bytes: 0 });
         drawing.set_frame(frame.clone());
         assert_eq!(drawing.output(GRID), "\x1b[?2026h\x1b[0m\x1b[2;3H\x1b[?25h\x1b[?2026l");
         assert_eq!(drawing.output(GRID), "");

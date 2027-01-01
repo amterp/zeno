@@ -851,9 +851,14 @@ so this example shows the size of each file only while the pane has 40 columns o
 
 **A row is a list of parts, and each part is a table with its text first**: `{ { "M ", fg = "yellow" }, { path } }`.
 A part takes `fg`, `bg`, `bold`, `dim`, `link` and `file`. A color is one of the theme's, such as `"red"` or
-`"bright_red"`, or a hex value. The row itself takes `file` and `link` for what all of it stands for, and `right`,
-a list of parts at the right edge. Any of these may be `false`, as in the example, and is then left out. A part of a row that is `nil` or `false` is empty, so the parts after it keep
-their columns.
+`"bright_red"`, or a hex value. The row itself takes `file` and `link` for what all of it stands for, and `left`
+and `right`, each a list of parts that stay at that edge. Any of these may be `false`, as in the example, and is then
+left out. A part of a row that is `nil` or `false` is empty, so the parts after it keep their columns.
+
+**A row too long for the pane loses its end.** With `cut = "start"` it loses its beginning instead and shows `…` there,
+which suits a path: `ui.line({ { path }, cut = "start" })`. In a list with `wrap = true` it goes on below, after the
+width of its `left`, so a line's number there has the text beside it and nothing under it:
+`{ left = { { "  12 ", dim = true } }, { line.text } }`.
 
 **A row with a `file` can be dragged by the mouse**: onto another pane, which takes it as it takes a file from the
 Finder, or to the Finder, which copies it from whatever machine it is on. The `file` has to be the row's own and not
@@ -870,7 +875,7 @@ does, and so does one that starts with a second click.
 | `top` | The field with the key of the first item on screen. |
 | `follow` | The `bool` field that keeps the list at its end while it is true. |
 | `height` | How many rows it has. Lists without one share what is left. |
-| `wrap` | `true` wraps long rows. |
+| `wrap` | `true` wraps long rows, each under its own text when the row has a `left`. |
 | `columns` | Lines up the parts of the rows, one to a column: `{ { width = 6 }, { min = 20 }, { width = 12, drop = 1 } }`. A column takes `width` or `min`, and `drop`, `align` and `cut` (`docs/pane-types.md`, section 5.1). Rows with columns do not wrap. |
 | `empty` | What an empty list says. |
 

@@ -154,7 +154,7 @@ return {
     return {
       ui.list {
         id = "text", source = view.scratch.lines, top = "top", wrap = true,
-        row = function(line) return { { ("%4d "):format(line.number), dim = true }, { line.text } } end,
+        row = function(line) return { left = { { ("%4d "):format(line.number), dim = true } }, { line.text } } end,
       },
     }
   end,
@@ -327,7 +327,7 @@ side inside a pane, since splits do that.
 
 | Piece | What it does |
 |---|---|
-| `ui.line` | One row, with an optional part on the right. |
+| `ui.line` | One row, with an optional part at the left and at the right. With `cut = "start"`, for a path, a row too long for the pane loses its beginning and shows `…` there. |
 | `ui.input` | One line of text with a cursor, bound to a `string` field. Return calls its `submit(view, text)` and Esc its `cancel(view)`. A line break in a paste becomes a space. |
 | `ui.list` | Rows from a list kept in Rust. It scrolls, filters, and handles the wheel and clicks. |
 
@@ -373,8 +373,13 @@ handler sets the field.
   the keys that waited for it, and runs at once.
 - **If the item is not there once it has loaded**, because it was deleted or the filter hides it, the
   list selects the item that took its place, and sets the field.
-- `height` is a number of rows. Lists without one share what is left. `wrap = true` wraps long rows,
-  which a list with `columns` cannot do.
+- `height` is a number of rows. Lists without one share what is left.
+- **`wrap = true` wraps long rows**, which a list with `columns` cannot do. What a row has in `left`, such as
+  a line's number, stays at the left, and its text goes on under its text. Only the finished rows say how
+  many items fit, so a list that wraps and selects nothing finds its end, and how far a page goes, once it
+  has them. It then sets `top`, and `changed` runs for that as for any move.
+- **What a list says for itself wraps too**: that it is empty, that it loads, or why it failed. Below items that
+  it still has, that takes at most half of its rows.
 - **`columns` lines up the rows**, one span to a column:
   `{ { width = 6 }, { min = 20 }, { width = 12, drop = 1 } }`. A column has a `width` in cells or shares
   what is left. When one that shares would get less than its `min`, the columns with `drop` go, 1 first.

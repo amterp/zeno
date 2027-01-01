@@ -335,19 +335,32 @@ fn row_of(
              part in a table of its own"
         ));
     }
-    refuse_unknown(&named, &["right", "file", "link"], "a row")?;
+    refuse_unknown(&named, &["left", "right", "cut", "file", "link"], "a row")?;
     leave_out_false(&mut named);
-    let right = match named.remove("right") {
-        None => Vec::new(),
-        Some(Value::Table(right)) => spans_of(&right, "`right`")?,
-        Some(Value::String(text)) => return Err(bare(&text.to_string_lossy(), "`right`")),
+    let mut edge = |name: &str| match named.remove(name) {
+        None => Ok(Vec::new()),
+        Some(Value::Table(parts)) => spans_of(&parts, &format!("`{name}`")),
+        Some(Value::String(text)) => Err(bare(&text.to_string_lossy(), &format!("`{name}`"))),
+        Some(other) => Err(format!("`{name}` is a list of parts, and not {}", self::named(&other))),
+    };
+    let (left, right) = (edge("left")?, edge("right")?);
+    let cut = match named.remove("cut") {
+        None => Cut::End,
+        Some(Value::String(word)) if word == "end" => Cut::End,
+        Some(Value::String(word)) if word == "start" => Cut::Start,
         Some(other) => {
-            return Err(format!("`right` is a list of parts, and not {}", self::named(&other)));
+            let given = match &other {
+                Value::String(word) => format!("{:?}", word.to_string_lossy()),
+                other => self::named(other),
+            };
+            return Err(format!("`cut` is \"end\" or \"start\", and was given {given}"));
         }
     };
     Ok(Row {
         spans: listed_spans(listed, "a row")?,
+        left,
         right,
+        cut,
         file: file_of(named.remove("file"))?,
         link: link_of(named.remove("link"))?,
     })

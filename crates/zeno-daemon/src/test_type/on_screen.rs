@@ -75,7 +75,8 @@ fn run(hears: &Receiver<Told>, view: &ViewHandle) {
         board.set_pieces(pieces).expect("the pieces are right");
         let mut fields = JsonMap::new();
         board.settle(&mut fields);
-        let frame = board.frame(&fields, board.wanted(), Vec::new());
+        let wanted = board.wanted();
+        let frame = board.frame(&mut fields, wanted, Vec::new());
         view.update(Update { frame: Some(frame), ..Update::default() });
     }
 }

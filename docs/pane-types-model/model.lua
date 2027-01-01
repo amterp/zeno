@@ -549,6 +549,7 @@ local function text_of(row, columns, width)
     return (table.concat(out):gsub("%s+$", ""))
   end
   local out = {}
+  for _, span in ipairs(row.left or {}) do out[#out + 1] = span[1] end
   for _, span in ipairs(row) do out[#out + 1] = span[1] end
   local right = row.right and row.right[1] and row.right[1][1]
   return table.concat(out) .. (right and right ~= "" and "  >> " .. right or "")

@@ -208,7 +208,7 @@ impl Pane {
         };
         let made = wanted.iter().map(|wanted| row(&wanted.item)).collect();
         Update {
-            frame: Some(self.board.frame(&self.fields, wanted, made)),
+            frame: Some(self.board.frame(&mut self.fields, wanted, made)),
             fields: Some(self.fields.clone()),
             focus: self.board.focus().map(str::to_string),
             notice,

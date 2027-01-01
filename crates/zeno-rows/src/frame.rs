@@ -35,8 +35,10 @@ pub struct Part {
     pub rows: Vec<FrameRow>,
     /// Set for a list.
     pub listed: Option<Listed>,
-    /// The last rows of the part, which show however many others there are.
-    pub foot: Vec<Row>,
+    /// What a list says below its items, on as many rows as it needs up to half of them.
+    pub said: Option<Row>,
+    /// The row of a list's filter, which is its last and shows however many others there are.
+    pub filter: Option<Row>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -65,12 +67,12 @@ pub struct FrameRow {
     pub item: Option<Key>,
 }
 
-/// A place in the text of a row, which is the first of its part or the last of its foot.
+/// A place in the text of a row, which is the first of its part or that of its filter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Cursor {
     /// Which of the frame's parts, from 0.
     pub part: usize,
-    pub in_foot: bool,
+    pub in_filter: bool,
     /// How many bytes of the text of that row's spans come before it.
     pub at_byte: usize,
     /// How many of those stay when the text is too long for the pane and scrolls under them.

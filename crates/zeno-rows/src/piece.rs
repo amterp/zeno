@@ -65,7 +65,7 @@ pub enum Align {
     Right,
 }
 
-/// Where text too long for its column loses some.
+/// Where text too long for its column or its row loses some.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Cut {
     #[default]

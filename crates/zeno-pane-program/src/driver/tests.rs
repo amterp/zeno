@@ -703,3 +703,24 @@ fn a_program_hears_of_dropped_files_and_the_item_under_them() {
     shell.driver.tell(Told::Drop { files: a_file() }).unwrap();
     assert_eq!(shell.hears(), [json!({ "type": "drop", "seq": 2, "files": files })]);
 }
+
+#[test]
+fn a_program_hears_where_the_rows_of_a_list_put_its_end() {
+    let mut run = Run::opened();
+    let keys: Vec<String> =
+        (1..=9).map(|key| format!("plum {key}, which takes two rows")).collect();
+    let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
+    let list =
+        json!({ "type": "list", "id": "fruit", "source": "s", "top": "draft", "wrap": true });
+    run.says(json!({
+        "type": "update", "handled": 1, "pieces": [list],
+        "items": [{ "source": "s", "set": items(&keys) }],
+    }));
+    run.shows();
+    run.presses("shift+g");
+    let update = run.driver.update_pane().unwrap();
+    assert_eq!(update.fields.unwrap()["draft"], keys[6], "three of them fit");
+    let heard = run.hears();
+    let changed = heard.iter().rev().find(|message| message["type"] == "changed");
+    assert_eq!(changed.unwrap()["fields"]["draft"], keys[6]);
+}

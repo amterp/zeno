@@ -1198,17 +1198,25 @@ impl Instance {
             seen.clone_from(&pane.held().fields);
         }
         let (mut last_to_change, mut round, mut lost_focus) = (None, 0, None);
-        loop {
+        let frame = loop {
             let now = pane.held().fields.clone();
             let names = pane.declaration.fields.iter().map(|field| field.name.as_str());
             let moved: Vec<_> = names.filter(|name| seen.get(*name) != now.get(*name)).collect();
             if moved.is_empty() {
-                let Some(drew) = self.draw(&mut ran)? else { break };
+                let Some(drew) = self.draw(&mut ran)? else { break None };
                 lost_focus = drew.lost_focus;
                 if drew.moved_a_field {
                     continue;
                 }
-                break;
+                if lost_focus.is_some() {
+                    break None;
+                }
+                let frame = self.frame()?;
+                // The rows may say that a list ends elsewhere than it was moved to.
+                if pane.held().fields != now {
+                    continue;
+                }
+                break frame;
             }
             if round == MOST_ROUNDS {
                 let error = format!("these fields keep changing: {}", moved.join(", "));
@@ -1226,7 +1234,7 @@ impl Instance {
             }
             seen = now;
             round += 1;
-        }
+        };
         if let Some(why) = lost_focus {
             return Err(at_fault(Fault::wrong(format!("`view.focus`: {why}"))));
         }
@@ -1234,7 +1242,6 @@ impl Instance {
         let most_bytes = self.env.limits().pane_fields_bytes;
         pane.check(label, most_bytes).map_err(|error| at_fault(Fault::wrong(error)))?;
         let title = self.work_out_title(&mut ran)?;
-        let frame = self.frame()?;
         Ok(Settled { values, title, frame, ran })
     }
 

@@ -687,8 +687,8 @@ impl Driver {
         }
         self.is_changed = false;
         let mut update = std::mem::take(&mut self.news);
+        let was = self.state.fields.clone();
         let Pane { board, fields, .. } = &mut self.state;
-        update.fields = Some(fields.clone());
         if let Some(board) = board {
             let wanted = board.wanted();
             let made =
@@ -697,6 +697,9 @@ impl Driver {
             update.frame = Some(board.frame(fields, wanted, made));
             update.focus = Some(board.focus().unwrap_or_default().to_string());
         }
+        update.fields = Some(fields.clone());
+        let focus = self.state.focus().map(str::to_string);
+        self.tell_changed(&was, focus.as_deref());
         Some(update)
     }
 
