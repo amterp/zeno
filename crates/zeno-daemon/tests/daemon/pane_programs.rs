@@ -48,6 +48,7 @@ while IFS= read -r line; do
     *'"name":"crash"'*) echo 'no more fruit' >&2; exit 3 ;;
     *'"name":"stall"'*) sleep 600 ;;
     *'"name":"say"'*) cat "$dir/say" ;;
+    *'"method":"hold"'*) ;;
     *'"type":"call"'*) show ', "answers": [{"call": '$seq', "result": '$count'}]' ;;
     esac
 done
@@ -56,6 +57,7 @@ done
 const DECLARES: &str = "contract = '0.1'\ncontent = 'rows'\n\
     fields.count = { type = 'int', default = 0 }\n\
     methods.count = { args = { note = { type = 'string', optional = true } } }\n\
+    methods.hold = {}\n\
     keys = { enter = 'press', x = 'crash', s = 'stall', a = 'say' }\n";
 
 const NAME: &str = "counter";
@@ -98,10 +100,15 @@ struct Counter {
 
 impl Counter {
     fn made(daemon: &Daemon) -> Counter {
+        Counter::made_with(daemon, &Value::Null)
+    }
+
+    /// The same, after a push with these plugin settings.
+    fn made_with(daemon: &Daemon, settings: &Value) -> Counter {
         let directory = plugin_directory(daemon);
         write_script(&directory.join("counter"), COUNTER);
         let mut control = daemon.connect();
-        pushed(&mut control, vec![plugin_in(&directory)], &Value::Null);
+        pushed(&mut control, vec![plugin_in(&directory)], settings);
         make_counter(&mut control);
         until_text(&mut control, NAME, "pressed 0");
         let named = format!("{NAME} {}\n", daemon.socket_path().display());
@@ -448,6 +455,66 @@ fn a_program_opens_a_pane_beside_its_own_calls_it_and_closes() {
     let is_gone =
         |control: &mut Control| !snapshot(control).panes.iter().any(|pane| pane.pane == NAME);
     until("the pane to close", || is_gone(&mut counter.control), ());
+}
+
+#[test]
+fn a_call_that_a_program_leaves_is_canceled_in_the_other_pane() {
+    let daemon = daemon();
+    let mut counter = Counter::made(&daemon);
+    workspace::configure(&mut counter.control);
+    workspace::put(&mut counter.control, "window-1", &["t1"]);
+    counter.say(&[
+        json!({ "type": "open_pane", "id": 1, "pane_type": "user.counter", "split": "down" }),
+    ]);
+    let other = counter.result(1)["pane"].clone();
+    let holds = |id: u64| json!({ "type": "call", "id": id, "pane": other, "method": "hold" });
+    // Both panes write what they hear to one file.
+    let told = |counter: &Counter, kind: &str| {
+        let heard = counter.heard();
+        let told = heard.iter().filter(|told| told["type"] == kind);
+        told.map(|told| told["seq"].clone()).collect::<Vec<_>>()
+    };
+    counter.say(&[holds(2)]);
+    until("the call to arrive", || told(&counter, "call").len() == 1, ());
+    counter.say(&[json!({ "type": "cancel", "id": 2 })]);
+    assert_eq!(counter.answer(2)["reason"], "cancelled");
+    until("the cancel to arrive", || told(&counter, "cancel").len() == 1, ());
+
+    counter.say(&[holds(3)]);
+    until("the next call to arrive", || told(&counter, "call").len() == 2, ());
+    close(&mut counter.control, NAME);
+    until("its cancel to arrive", || told(&counter, "cancel").len() == 2, ());
+}
+
+#[test]
+fn the_reads_of_a_list_end_with_it() {
+    let daemon = daemon();
+    let mut counter = Counter::made(&daemon);
+    std::fs::write(counter.directory.join("log"), "fig\n").unwrap();
+    let opens = json!({ "type": "open_lines", "id": 1, "file": counter.file("log") });
+    counter.say(&[opens]);
+    counter.result(1);
+    let reads = |id: u64| json!({ "type": "read_list", "id": id, "list": 1, "from": { "index": 0 }, "count": 9, "screen": false });
+    let mut says: Vec<Value> = (2..40).map(reads).collect();
+    says.push(json!({ "type": "cancel", "id": 1 }));
+    counter.say(&says);
+    for id in 2..40 {
+        let answer = counter.answer(id);
+        assert!(answer["ok"] == true || answer["reason"] == "cancelled", "{answer}");
+    }
+}
+
+#[test]
+fn the_items_of_a_program_s_lists_take_what_the_settings_allow() {
+    let daemon = daemon();
+    let mut counter = Counter::made_with(&daemon, &json!({ "pane_limits": { "lists_mib": 1 } }));
+    let row = json!({ "spans": [{ "text": "x".repeat(3 * 1024 * 1024 / 2) }] });
+    counter.say(&[json!({
+        "type": "update", "handled": 1,
+        "pieces": [{ "type": "list", "id": "fruit", "source": "s" }],
+        "items": [{ "source": "s", "set": [{ "key": "fig", "row": row }] }],
+    })]);
+    counter.until("lists would hold 2 MiB");
 }
 
 /// Adds to a field of a shell, which is its pane's title, and draws rows when it is told to.

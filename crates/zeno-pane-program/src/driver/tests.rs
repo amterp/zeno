@@ -280,6 +280,11 @@ fn an_update_that_is_not_valid_changes_nothing_and_names_the_part() {
             "`pieces[1].asks`: another list has this `source`",
         ),
         ("pieces", json!([list(json!({})), list(json!({}))]), "`pieces`: two pieces have the id"),
+        (
+            "pieces",
+            json!([list(json!({ "columns": vec![json!({}); 65] }))]),
+            "`pieces[0].columns` has 65, and the most is 64",
+        ),
     ] {
         let said = run.says_wrong(with(part, value));
         assert!(said.starts_with(wrong), "{said:?} for {wrong:?}");
@@ -723,4 +728,167 @@ fn a_program_hears_where_the_rows_of_a_list_put_its_end() {
     let heard = run.hears();
     let changed = heard.iter().rev().find(|message| message["type"] == "changed");
     assert_eq!(changed.unwrap()["fields"]["draft"], keys[6]);
+}
+
+#[test]
+fn a_key_that_the_program_hears_waits_for_the_list_to_move() {
+    let mut run = Run::opened();
+    run.says(json!({ "type": "update", "handled": 1, "pieces": [list(json!({ "asks": true }))] }));
+    let ask = run.hears().pop().unwrap();
+    run.says(page(&ask, 0));
+    run.hears();
+
+    for chord in ["end", "enter", "up", "enter"] {
+        run.presses(chord);
+    }
+    let asks = run.hears();
+    let [ask] = &asks[..] else { panic!("{asks:?}") };
+    assert_eq!((&ask["type"], &ask["from"]), (&json!("ask"), &json!({ "end": true })));
+    run.says(page(ask, 982));
+    let heard = run.hears();
+    let heard = heard.iter().filter(|told| told["type"] != "ask");
+    let heard: Vec<_> = heard.map(|told| (&told["type"], &told["fields"]["selected"])).collect();
+    let (changed, key) = (json!("changed"), json!("key"));
+    assert_eq!(
+        heard,
+        [
+            (&changed, &json!("n999")),
+            (&key, &Json::Null),
+            (&changed, &json!("n998")),
+            (&key, &Json::Null),
+        ]
+    );
+}
+
+#[test]
+fn a_key_that_waits_goes_on_when_the_list_fails_and_is_dropped_when_the_pane_closes() {
+    let mut run = Run::opened();
+    run.says(json!({ "type": "update", "handled": 1, "pieces": [list(json!({ "asks": true }))] }));
+    let ask = run.hears().pop().unwrap();
+    run.says(page(&ask, 0));
+    run.hears();
+    let waits = |run: &mut Run| {
+        run.presses("end");
+        run.presses("enter");
+        let asks = run.hears();
+        assert!(asks.iter().all(|told| told["type"] == "ask"), "{asks:?}");
+        asks
+    };
+    let ask = waits(&mut run).pop().unwrap();
+    run.says(json!({
+        "type": "page", "ask": ask["seq"], "state": "failed", "error": "gone", "total": 0,
+        "matching": 0, "from": 0, "items": [],
+    }));
+    assert_eq!(run.hears()[0]["type"], "key");
+
+    run.says(page(&ask, 982));
+    run.presses("home");
+    let ask = run.hears().pop().unwrap();
+    run.says(page(&ask, 0));
+    run.hears();
+    waits(&mut run);
+    run.driver.tell(Told::Closing { restarts: false }).unwrap();
+    let heard = run.hears();
+    assert_eq!((heard.len(), &heard[0]["type"]), (1, &json!("close")));
+}
+
+#[test]
+fn an_update_that_is_not_valid_leaves_the_pane_its_items_and_its_saved_focus() {
+    let drawn = |more: Json| {
+        let mut update = json!({
+            "type": "update", "handled": 1,
+            "pieces": [list(json!({})), { "type": "input", "id": "add", "field": "draft" }],
+            "items": [{ "source": "s", "set": items(&["apple", "fig", "pear"]) }],
+        });
+        update.as_object_mut().unwrap().extend(fields(more));
+        update
+    };
+    let sold = json!([{ "name": "sold" }]);
+    let mut opening = opening(json!({}), Some(Size { cols: 20, rows: 6 }));
+    opening.focus = Some("add".into());
+    let (mut run, _) = Run::of(Content::Rows, opening);
+    run.hears();
+    run.says_wrong(drawn(json!({ "events": sold })));
+    run.says(drawn(json!({})));
+    assert_eq!(run.driver.update_pane().unwrap().focus.as_deref(), Some("add"));
+
+    run.says_wrong(json!({
+        "type": "update", "handled": 1, "pieces": [list(json!({ "max_items": 1 }))],
+        "events": sold,
+    }));
+    run.says(json!({
+        "type": "update", "handled": 1, "items": [{ "source": "s", "append": items(&["plum"]) }],
+    }));
+    assert_eq!(run.shows()[..4], ["> apple", "fig", "pear", "plum"]);
+}
+
+#[test]
+fn a_field_that_a_list_sets_is_held_to_the_limit_too() {
+    let long = "x".repeat(1000);
+    let mut run = Run::opened();
+    let said = run.says_wrong(showing(1, &[&long]));
+    assert!(said.starts_with("`fields`: the pane's fields would be 1"), "{said}");
+
+    run.says(json!({ "type": "update", "handled": 1, "pieces": [list(json!({ "asks": true }))] }));
+    let ask = run.hears().pop().unwrap();
+    let mut answer = page(&ask, 0);
+    answer["items"][0] = item(long.as_str());
+    let said = run.says_wrong(answer);
+    assert!(said.starts_with("`fields`: the pane's fields would be 1"), "{said}");
+    run.says(page(&ask, 0));
+    assert_eq!(run.shows()[0], "> n0");
+}
+
+#[test]
+fn an_empty_list_cannot_take_the_value_of_a_field_that_has_to_have_one() {
+    let mut program = fruit(Content::Rows);
+    Arc::make_mut(&mut program.declaration).fields[0].required = true;
+    let opening = opening(json!({}), Some(Size { cols: 20, rows: 6 }));
+    let wake = Wake(Arc::new(|| ()));
+    let (driver, _) = Driver::new(program, LIMITS, wake, zeno_vt::clusters, opening);
+    let mut run = Run { driver, woken: Arc::default() };
+    run.hears();
+    let said = run.says_wrong(showing(1, &[]));
+    assert!(said.starts_with("`fields.selected` is missing"), "{said}");
+    run.says(showing(1, &["fig"]));
+    assert_eq!(run.hears()[0]["fields"]["selected"], "fig");
+    let empties =
+        json!({ "type": "update", "handled": 2, "items": [{ "source": "s", "set": [] }] });
+    let said = run.says_wrong(empties);
+    assert!(said.starts_with("`fields.selected` is missing"), "{said}");
+    assert_eq!(run.shows()[0], "> fig");
+}
+
+#[test]
+fn a_call_that_was_answered_is_not_canceled() {
+    let mut run = Run::opened();
+    let call =
+        Call { method: "eat".into(), args: JsonMap::new(), caller: None, through: Vec::new() };
+    run.driver.tell(Told::Call { id: 7, call }).unwrap();
+    let call = run.hears().pop().unwrap();
+    run.driver.tell(Told::CancelCall { id: 7 }).unwrap();
+    run.says(json!({
+        "type": "update", "handled": call["seq"], "answers": [{ "call": call["seq"], "result": 1 }],
+    }));
+    assert_eq!(run.hears(), [] as [Json; 0]);
+}
+
+#[test]
+fn nothing_follows_close() {
+    let mut run = Run::opened();
+    run.says(json!({ "type": "update", "handled": 1, "pieces": [list(json!({ "asks": true }))] }));
+    run.driver.tell(Told::Closing { restarts: true }).unwrap();
+    let heard = run.hears();
+    assert_eq!(heard.last().unwrap()["type"], "close", "{heard:?}");
+}
+
+#[test]
+fn a_page_that_begins_past_every_number_is_refused() {
+    let mut run = Run::opened();
+    run.says(json!({ "type": "update", "handled": 1, "pieces": [list(json!({ "asks": true }))] }));
+    let ask = run.hears().pop().unwrap();
+    let mut wrong = page(&ask, 0);
+    wrong["from"] = u64::MAX.into();
+    let said = run.says_wrong(wrong);
+    assert!(said.contains("`matching` is 1000"), "{said}");
 }

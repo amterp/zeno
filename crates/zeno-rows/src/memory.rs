@@ -425,6 +425,7 @@ impl ListSource for MemoryList {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
+    use zeno_core::file_ref::FileRef;
 
     use super::*;
     use crate::source::{At, From};
@@ -493,6 +494,21 @@ mod tests {
         drop(log);
         other.append(mebibyte()).unwrap();
         assert!(other.append(mebibyte()).is_err(), "what was put back counts again");
+    }
+
+    #[test]
+    fn the_links_and_files_of_a_row_take_room_too() {
+        let long = "x".repeat(1024);
+        let file = FileRef { path: format!("/{long}"), ..FileRef::default() };
+        let span = Span { link: Some(long.clone()), file: Some(file.clone()), ..Span::default() };
+        let row = Row {
+            spans: vec![span.clone()],
+            right: vec![span],
+            file: Some(file),
+            link: Some(long),
+        };
+        let item = Item::Made(Arc::new(Made { key: Key::Number(1), row, text: None, value: None }));
+        assert!(item_bytes(&item) > 6 * 1024, "{}", item_bytes(&item));
     }
 
     #[test]

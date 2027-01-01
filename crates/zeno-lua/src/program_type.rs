@@ -236,6 +236,19 @@ mod tests {
     }
 
     #[test]
+    fn the_types_that_the_guide_and_the_example_in_go_show_are_read() {
+        let page = include_str!("../../../docs/cli/pane-programs.md");
+        let blocks = page.split("\n```toml\n").skip(1);
+        let blocks = blocks.map(|rest| rest.split("\n```").next().unwrap());
+        let go = include_str!("../../../extras/pane-type-go/browser.toml");
+        let types: Vec<&str> = blocks.chain([go]).collect();
+        assert!(types.len() >= 3, "{types:?}");
+        for text in types {
+            read("panes/fruit.toml", text).unwrap_or_else(|wrong| panic!("{wrong}\n{text}"));
+        }
+    }
+
+    #[test]
     fn a_mistake_is_named_with_its_file() {
         let least = "contract = '0.1'\ncontent = 'rows'\ncommand = ['fruit']\n";
         assert!(read("panes/fruit.toml", least).is_ok());

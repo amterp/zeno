@@ -345,6 +345,38 @@ mod tests {
         std::fs::remove_dir_all(directory).unwrap();
     }
 
+    /// A program runs where the plugin's directory is, and other machines have no use for its bytes.
+    #[test]
+    fn the_program_of_a_pane_type_stays_on_this_machine() {
+        let directory =
+            std::env::temp_dir().join(format!("zeno-code-program-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        let shop = directory.join("plugins/shop");
+        std::fs::create_dir_all(shop.join("panes")).unwrap();
+        std::fs::create_dir_all(shop.join("bin")).unwrap();
+        for (path, text) in [
+            ("plugin.toml", "name = 'shop'"),
+            ("panes/fruit.toml", "command = ['./bin/fruit', './bin/basket.txt']"),
+            ("panes/nuts.toml", "command = ['./nuts']"),
+            ("panes/on_path.toml", "command = ['helper']"),
+            ("panes/broken.toml", "command = "),
+            ("bin/fruit", "x"),
+            ("bin/basket.txt", "x"),
+            ("nuts", "x"),
+            ("helper", "x"),
+        ] {
+            std::fs::write(shop.join(path), text).unwrap();
+        }
+        let code = PluginCode::read(&directory, None);
+        std::fs::remove_dir_all(&directory).unwrap();
+        let files: Vec<&str> = code.plugins[0].files.keys().map(String::as_str).collect();
+        let types = ["broken", "fruit", "nuts", "on_path"].map(|name| format!("panes/{name}.toml"));
+        let sent = ["bin/basket.txt", "helper"].into_iter();
+        let sent: Vec<&str> =
+            sent.chain(types.iter().map(String::as_str)).chain(["plugin.toml"]).collect();
+        assert_eq!(files, sent);
+    }
+
     /// A package's plugins come first, labelled with the package; a second package's plugin of
     /// a name already read is left out and said, since a daemon would refuse the whole push.
     #[test]
