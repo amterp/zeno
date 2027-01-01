@@ -1,11 +1,13 @@
 //! Pane types in Lua whose panes hold a page (`docs/pane-types.md`, section 7).
 
 use proto::pane_request::{self as p, Create};
+use proto::session_request::{DisablePlugin, EnablePlugin, Request as S};
 use proto::{Outcome, answer::Detail};
 use serde_json::{Value, json};
 
 use crate::lua_types::{make_of_type, with_types};
 use crate::pane_calls::{call, called};
+use crate::pane_types::FAULT;
 use crate::persistence::{record, stop, until_restored, until_saved};
 use crate::pushed_plugins::pushed;
 use crate::reopen::{close, reopened};
@@ -73,7 +75,10 @@ fn page(control: &mut Control, pane: &str) -> Option<(u64, String)> {
 }
 
 fn until_opened(control: &mut Control, pane: &str, times: u32) {
-    let title = format!("opened {times}");
+    until_called(control, pane, &format!("opened {times}"));
+}
+
+fn until_called(control: &mut Control, pane: &str, title: &str) {
     let called = || record(&snapshot(control), pane).type_title == title;
     until(&format!("{pane} to be called {title}"), called, ());
 }
@@ -138,6 +143,61 @@ fn a_page_keeps_what_it_shows_when_its_type_starts_again() {
         assert_eq!(reopened(&mut control, pane, &format!("again-{pane}")).pane, pane);
     }
     check(&mut control, 4);
+}
+
+fn until_at_fault(control: &mut Control, pane: &str, says: &str) {
+    let at_fault = || {
+        let notice = record(&snapshot(control), pane).type_notice.clone();
+        notice.is_some_and(|said| said.fault && said.text.contains(says))
+    };
+    until(&format!("{pane} to say {says:?}"), at_fault, ());
+}
+
+#[test]
+fn a_page_stays_up_whatever_happens_to_the_code_of_its_type() {
+    let mut daemon = daemon_with(&[(FAULT, "exit-before-ready")]);
+    let mut control = daemon.connect();
+    pushed(&mut control, with_types(&[("page", PAGE)]), &Value::Null);
+    make_of_type(&mut control, "empty", "user.page");
+    make_of_type(&mut control, "full", "user.page");
+    assert_eq!(Page::of(&daemon).show("full", "markdown", "kept")["revision"], 1);
+    let stays = |control: &mut Control| {
+        assert_eq!(page(control, "empty"), None);
+        assert_eq!(page(control, "full"), Some((1, "kept".into())));
+    };
+
+    pushed(&mut control, with_types(&[("page", "return {")]), &Value::Null);
+    for pane in ["empty", "full"] {
+        until_at_fault(&mut control, pane, "panes/page.lua:1:");
+    }
+    stays(&mut control);
+
+    let renamed = PAGE.replace("'opened '", "'again '");
+    pushed(&mut control, with_types(&[("page", &renamed)]), &Value::Null);
+    until_called(&mut control, "empty", "again 2");
+    until_called(&mut control, "full", "again 2");
+    stays(&mut control);
+
+    let disable = DisablePlugin { name: "user".into(), all_user: false };
+    expect(&mut control, session(S::DisablePlugin(disable)), Outcome::Done);
+    for pane in ["empty", "full"] {
+        until_at_fault(&mut control, pane, "The plugin `user` does not run.");
+    }
+    stays(&mut control);
+    let enable = EnablePlugin { name: "user".into() };
+    expect(&mut control, session(S::EnablePlugin(enable)), Outcome::Done);
+    until_called(&mut control, "empty", "again 3");
+    until_called(&mut control, "full", "again 3");
+    stays(&mut control);
+
+    let refused = daemon.replace(None);
+    assert_eq!(refused.outcome(), Outcome::Refused, "{refused:?}");
+    until_called(&mut control, "empty", "again 4");
+    until_called(&mut control, "full", "again 4");
+    stays(&mut control);
+    let mut pages = Page::of(&daemon);
+    assert_eq!(pages.show("empty", "markdown", "first")["revision"], 1);
+    assert_eq!(pages.show("full", "markdown", "next")["revision"], 2);
 }
 
 #[test]
