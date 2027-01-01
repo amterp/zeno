@@ -12,7 +12,8 @@ Each daemon runs the built-in plugins in its data directory, in `plugins/<name>/
 - `files` has a file browser and a file viewer, as the pane types `files.browser` and `files.viewer`.
   `Open File Browser` in the omni bar, or `zeno action run files.open`, opens one beside the pane, in its
   directory and on its machine. In it, Return goes into a directory or shows a file beside the browser,
-  `h` goes up and `/` filters. The viewer then follows the selection. To start somewhere else, use
+  `h` goes up and `/` filters. The viewer then follows the selection. It says when a file is not text,
+  and Return there shows the file anyway. To start the browser somewhere else, use
   `zeno pane new --type files.browser root=~/src`.
 - `helpers` tells a parent when its helper needs attention and closes orphaned helpers at rest.
   A disabled or failed plugin leaves orphaned helpers open.
