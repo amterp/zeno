@@ -839,7 +839,7 @@ return {
 
 **`draw` runs after every handler, and when a list has something new.** So a handler only sets fields and fills
 lists, and never says what to draw again. `draw` and `row` may read `view` and keep what they worked out in
-`view.scratch`, and change nothing else. An entry of what `draw` returns that is `nil` or `false` is skipped.
+`view.scratch`, and change nothing else and start no program or timer. An entry of what `draw` returns that is `nil` or `false` is skipped.
 
 **A narrow pane shows less when `draw` and `row` look at `view.size`.** They run again when the pane gets a new size,
 so this example shows the size of each file only while the pane has 40 columns or more.

@@ -975,6 +975,13 @@ impl Shared {
         }
     }
 
+    /// Refuses what goes on afterwards, such as a program or a timer, while the code that runs only
+    /// says what the pane shows.
+    pub(crate) fn check_may_start(&self, what: &str) -> mlua::Result<()> {
+        let may = self.pane().map_or(Ok(()), |pane| pane.check_may_change());
+        may.map_err(|why| wrong(format!("{what}: {why}")))
+    }
+
     /// Whether `pane` is one that is being made, also one whose call has not gone out yet.
     fn is_opening(&self, pane: &str) -> bool {
         self.pane().is_some_and(|own| own.has_opened(pane)) || self.env.host().is_opening(pane)
@@ -2050,6 +2057,7 @@ fn function_arg(what: &str, value: Value) -> mlua::Result<Function> {
 }
 
 fn overlay_handler(shared: &Shared) -> mlua::Result<()> {
+    shared.check_may_start("zeno.ui.overlay")?;
     if matches!(shared.state().phase, Phase::Handling | Phase::Reconfiguring) {
         Ok(())
     } else {
@@ -3759,6 +3767,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             name,
             located(lua, move |lua, (length, func): (Value, Value)| {
                 let what = format!("zeno.{name}");
+                this.check_may_start(&what)?;
                 if repeating && this.pane().is_none() {
                     registering(&this, &what)?;
                 }
@@ -3795,6 +3804,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     raw.set(
         "at",
         located(lua, move |lua, (at_ms, func): (Value, Value)| {
+            this.check_may_start("zeno.at")?;
             let at_ms = match at_ms {
                 Value::Integer(at_ms) => u64::try_from(at_ms).ok(),
                 // A time worked out in Lua may be a float that holds a whole number.

@@ -264,6 +264,17 @@ impl Board {
         }
     }
 
+    /// Asks each list's source again for what this board showed of it, after another board or a
+    /// later step has asked the same source for something else.
+    pub fn ask_again(&self) {
+        for asked in
+            self.places.values().filter_map(|place| place.asked.clone().zip(place.source.as_ref()))
+        {
+            let (asked, source) = asked;
+            source.ask(asked);
+        }
+    }
+
     /// Takes what the type drew. A list that was there before keeps its place, and the piece with
     /// the keys keeps them while it is there. An error changes nothing.
     pub fn set_pieces(&mut self, pieces: Vec<Piece>) -> Result<(), String> {

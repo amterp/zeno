@@ -181,8 +181,8 @@ pub(crate) struct Sent {
 /// Why a `pane send` that was queued is not known to be done.
 #[derive(Debug)]
 pub(crate) enum NotDone {
-    /// Nothing of it was done.
-    Nothing(String),
+    /// It was not done, or not all of it.
+    Refused(String),
     /// It is still in the queue.
     Queued(String),
 }
@@ -215,16 +215,17 @@ impl Sent {
         let pane = &self.pane;
         match self.ended.recv_timeout(COMES_WITHIN) {
             Ok(Ended::Done) => Ok(()),
-            Ok(Ended::NoText) => Err(NotDone::Nothing(format!(
+            Ok(Ended::NoText) => Err(NotDone::Refused(format!(
                 "nothing in pane {pane} takes text now, so nothing was sent. `--key` presses a \
                  key there, such as `--key j` or `--key /`."
             ))),
-            Ok(Ended::Unread) | Err(RecvTimeoutError::Disconnected) => {
-                Err(NotDone::Nothing(format!(
-                    "the code of pane {pane}'s type was stopped before it came to this, so \
-                     nothing was sent"
-                )))
-            }
+            Ok(Ended::Dropped) => Err(NotDone::Refused(format!(
+                "this waited for a list in pane {pane} that took too long to load, and was dropped \
+                 when another key came"
+            ))),
+            Ok(Ended::Unread) | Err(RecvTimeoutError::Disconnected) => Err(NotDone::Refused(
+                format!("the code of pane {pane}'s type was stopped before it had done this"),
+            )),
             Err(RecvTimeoutError::Timeout) => Err(NotDone::Queued(format!(
                 "pane {pane}'s type has not come to this within {} seconds. It is still in the \
                  pane's queue, so sending it again may do it twice.",
@@ -236,7 +237,7 @@ impl Sent {
     pub(crate) fn reply(&self) -> Reply {
         match self.wait() {
             Ok(()) => Reply::done(),
-            Err(NotDone::Nothing(why)) => Reply::refused(why),
+            Err(NotDone::Refused(why)) => Reply::refused(why),
             Err(NotDone::Queued(why)) => Reply::queued(why),
         }
     }

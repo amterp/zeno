@@ -125,7 +125,7 @@ impl Typed {
                 )
             }
             Typed::ToType(sent) => sent.wait().map_err(|why| match why {
-                NotDone::Nothing(why) => Unconfirmed::Refused(why),
+                NotDone::Refused(why) => Unconfirmed::Refused(why),
                 NotDone::Queued(why) => Unconfirmed::Unknown(why),
             }),
         }

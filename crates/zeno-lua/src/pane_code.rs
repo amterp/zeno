@@ -83,7 +83,10 @@ pub enum Ended {
     Done,
     /// Nothing took their text, so the ones after it were not done either.
     NoText,
-    /// The code was stopped before it came to the first.
+    /// One of them waited for a list that took too long to load, so it and the ones after it were
+    /// not done.
+    Dropped,
+    /// The code was stopped before it had done them all.
     Unread,
 }
 
@@ -106,7 +109,7 @@ impl Queued {
     }
 
     /// What to do now. None when nothing took the text it was sent with, since a Return after a
-    /// word that went nowhere would act on something else.
+    /// word that went nowhere would act on something else, or when one before it was dropped.
     pub fn input(&self) -> Option<&RowsInput> {
         let mut ended = self.sent.ended();
         if *ended == Ended::Unread {
@@ -117,11 +120,22 @@ impl Queued {
 
     /// Whether it is a key that is still to be done. Asking does not count as coming to it.
     pub fn is_key(&self) -> bool {
-        *self.sent.ended() != Ended::NoText && matches!(self.input, RowsInput::Key(_))
+        let is_over = matches!(*self.sent.ended(), Ended::NoText | Ended::Dropped);
+        !is_over && matches!(self.input, RowsInput::Key(_))
     }
 
     pub fn is_drop(&self) -> bool {
         matches!(self.input, RowsInput::Drop(_))
+    }
+
+    /// It is not done yet, and [`Queued::input`] gives it again later.
+    pub(crate) fn waits(&self) {
+        *self.sent.ended() = Ended::Unread;
+    }
+
+    /// It waited too long, and is not done.
+    pub(crate) fn dropped(&self) {
+        *self.sent.ended() = Ended::Dropped;
     }
 
     /// Nothing in the pane took the input, and it changed nothing.

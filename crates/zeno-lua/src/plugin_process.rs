@@ -59,6 +59,7 @@ pub(crate) fn register_spawn(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> ml
     raw.set(
         "spawn",
         located(lua, move |lua, (argv, opts): (Value, Option<GivenTable>)| {
+            shared.check_may_start(SPAWN)?;
             let argv = argv_of(SPAWN, argv)?;
             let SpawnOptions { mut request, lines, exit, into } = spawn_of(argv, opts)?;
             let waits = request.await_start;
@@ -177,6 +178,7 @@ pub(crate) fn register_proc(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> mlu
     proc.raw_set(
         "watch_pid",
         located(lua, move |lua, (pid, opts): (Value, GivenTable)| {
+            shared.check_may_start("zeno.proc.watch_pid")?;
             let (watch, function) = pid_watch(&pid, &opts)?;
             let id = ProcessId::next(shared.state_id());
             let owner = Arc::clone(&shared);

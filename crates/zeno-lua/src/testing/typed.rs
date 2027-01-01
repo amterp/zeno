@@ -255,6 +255,9 @@ impl Harness {
             Some(Ended::NoText) => {
                 Err(format!("{what}: no input or filter of the pane has the keys, to take text"))
             }
+            Some(Ended::Dropped) => {
+                Err(format!("{what}: a list took too long to load, so this was dropped"))
+            }
             Some(Ended::Unread) => Err(format!("{what}: the code of the pane's type has stopped")),
             Some(Ended::Done) | None => Ok(()),
         }

@@ -33,6 +33,7 @@ pub(crate) fn register_exec(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> mlu
     raw.set(
         "exec",
         located(lua, move |lua, (argv, opts): (Value, Option<GivenTable>)| {
+            shared.check_may_start(EXEC)?;
             let argv = argv_of(EXEC, argv)?;
             let opts = match opts {
                 Some(opts) => opts,

@@ -372,7 +372,8 @@ handler sets the field.
   move before it runs at once, so the person can leave a directory that loads slowly. If the load fails, the
   machine is away, or the type sets `selected`, the move is dropped and the keys behind it go on.
 - **A load that does not end holds nobody up.** Once a key has waited for 2 s, the next key drops the move and
-  the keys that waited for it, and runs at once.
+  the keys that waited for it, and runs at once. So does the next one once 500 keys wait, whatever the time.
+  `zeno pane send` says so of a key that was dropped.
 - **If the item is not there once it has loaded**, because it was deleted or the filter hides it, the
   list selects the item that took its place, and sets the field.
 - `height` is a number of rows. Lists without one share what is left.
