@@ -452,6 +452,25 @@ mod tests {
         assert_eq!(files, sent);
     }
 
+    #[test]
+    fn the_program_of_your_own_pane_type_stays_on_this_machine() {
+        let directory =
+            std::env::temp_dir().join(format!("zeno-code-own-program-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(directory.join("panes/bin")).unwrap();
+        for (path, text) in [
+            ("panes/fruit.toml", "command = ['./panes/bin/fruit.lua']"),
+            ("panes/bin/fruit.lua", "#!/usr/bin/env lua"),
+            ("panes/bin/names.lua", "return {}"),
+        ] {
+            std::fs::write(directory.join(path), text).unwrap();
+        }
+        let code = PluginCode::read(&directory, None);
+        std::fs::remove_dir_all(&directory).unwrap();
+        let files: Vec<&str> = code.plugins[0].files.keys().map(String::as_str).collect();
+        assert_eq!(files, ["init.lua", "panes/bin/names.lua", "panes/fruit.toml"]);
+    }
+
     /// A package's plugins come first, labelled with the package; a second package's plugin of
     /// a name already read is left out and said, since a daemon would refuse the whole push.
     #[test]

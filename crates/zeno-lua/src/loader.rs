@@ -432,6 +432,26 @@ mod tests {
         std::fs::remove_dir_all(&scratch).unwrap();
     }
 
+    /// The app pushes an empty `init.lua` with a `panes/` that has none beside it, and a daemon
+    /// counts it.
+    #[test]
+    fn an_init_lua_that_is_not_there_counts_toward_the_most_files() {
+        let home =
+            std::env::temp_dir().join(format!("zeno-lua-loader-most-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(home.join("panes/lib")).unwrap();
+        std::fs::write(home.join("panes/viewer.lua"), "return {}").unwrap();
+        for number in 2..PLUGIN_FILES {
+            std::fs::write(home.join(format!("panes/lib/m{number}.lua")), "return {}").unwrap();
+        }
+        let most = PluginSource::from_path(&home).map(|source| source.files.len());
+        std::fs::write(home.join("panes/lib/last.lua"), "return {}").unwrap();
+        let past = PluginSource::from_path(&home).map(|source| source.files.len());
+        std::fs::remove_dir_all(&home).unwrap();
+        assert_eq!(most.unwrap(), PLUGIN_FILES);
+        assert!(past.unwrap_err().0.contains("past its limits"));
+    }
+
     /// The user plugin is read as the app pushes it, from a directory or from its `init.lua`,
     /// with its tests beside it, and none of what else Zeno's home holds.
     #[test]
