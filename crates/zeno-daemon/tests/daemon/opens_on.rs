@@ -3,9 +3,11 @@
 use serde_json::{Value, json};
 use zeno_api as api;
 use zeno_harness::new_pane;
+use zeno_harness::requests::machine_link;
 
 use crate::api_linked::{LogsOnFailure, identity, made};
 use crate::lua_types::{make_of_type, with_types};
+use crate::machine_links::set;
 use crate::pane_types::Listening;
 use crate::persistence::record;
 use crate::pushed_plugins::pushed;
@@ -120,6 +122,15 @@ fn asking_again_gives_the_same_pane_wherever_its_type_opens_by_then() {
     }
 }
 
+fn name_of_near_on_its_link(machines: &Machines) -> String {
+    let seen =
+        machines.ssh.far.api().subscribe(&[api::Topic::Machines]).snapshot().machines.clone();
+    let is_near = |machine: &api::Machine| {
+        machine.source.as_ref().is_some_and(|source| source.daemon == machines.near_machine)
+    };
+    seen.into_iter().find(is_near).expect("the far daemon knows the near one").name
+}
+
 /// The daemon that keeps the windows places the pane, whichever machine it is on. An SSH machine
 /// knows that daemon only by the name its link gave until it has read its identity.
 #[test]
@@ -130,13 +141,9 @@ fn a_pane_with_a_place_goes_to_the_machine_named_by_identity_or_by_its_link() {
     let mut control = near.connect();
     make(&mut control, create("first", in_new_tab("t1")));
     put(&mut control, "window-1", &["t1"]);
-    let seen = far.api().subscribe(&[api::Topic::Machines]).snapshot().machines.clone();
-    let is_near = |machine: &&api::Machine| {
-        machine.source.as_ref().is_some_and(|source| source.daemon == machines.near_machine)
-    };
-    let by_its_link = seen.iter().find(is_near).expect("the far daemon knows the near one");
+    let by_its_link = name_of_near_on_its_link(&machines);
     for (named, holder) in
-        [(&machines.far_machine, far), (&machines.near_machine, near), (&by_its_link.name, near)]
+        [(&machines.far_machine, far), (&machines.near_machine, near), (&by_its_link, near)]
     {
         let asked = near.api().ask(new_pane(api::NewPane {
             operation: named.clone(),
@@ -147,6 +154,29 @@ fn a_pane_with_a_place_goes_to_the_machine_named_by_identity_or_by_its_link() {
         assert_eq!(asked.outcome(), api::Outcome::Done, "{named}: {:?}", asked.answer);
         assert!(holds(holder, &made(&asked).pane), "{named}");
     }
+}
+
+#[test]
+fn a_linked_machine_with_the_name_of_this_one_gets_the_panes_that_name_it() {
+    let machines = Machines::start();
+    let (near, far) = (&machines.ssh.near, &machines.ssh.far);
+    let _logs = LogsOnFailure(&[near, far]);
+    let mut control = near.connect();
+    make(&mut control, create("first", in_new_tab("t1")));
+    put(&mut control, "window-1", &["t1"]);
+    let own_name = name_of_near_on_its_link(&machines);
+    let namesake = proto::SshMachine { name: own_name.clone(), ..machines.ssh.machine("devenv") };
+    set(&mut control, vec![namesake], false);
+    machine_link(&mut control, &own_name);
+
+    let asked = near.api().ask(new_pane(api::NewPane {
+        operation: "namesake".into(),
+        machine: own_name,
+        tab: Some("first".into()),
+        ..api::NewPane::default()
+    }));
+    assert_eq!(asked.outcome(), api::Outcome::Done, "{:?}", asked.answer);
+    assert!(holds(far, &made(&asked).pane));
 }
 
 #[test]
