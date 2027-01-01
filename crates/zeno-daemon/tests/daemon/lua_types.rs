@@ -125,6 +125,40 @@ fn a_close_that_replaced_code_asked_for_by_the_id_of_its_pane_is_refused() {
 }
 
 #[test]
+fn a_client_is_told_which_kind_of_refusal_a_new_pane_got() {
+    use api::Refusal;
+
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    let text = "return { content = 'shell', args = { depth = { type = 'int', default = 1 } },
+        keys = { ['cmd+j'] = function() end } }";
+    let most_one = serde_json::json!({ "pane_limits": { "max_panes": 1 } });
+    pushed(&mut control, with_types(&[("one", text), ("broken", "return {")]), &most_one);
+    make_of_type(&mut control, "first", "user.one");
+
+    let mut client = daemon.api();
+    for (operation, r#type, args_json, refusal, saying) in [
+        ("wrong", "user.one", r#"{ "depth": "deep" }"#, Refusal::Invalid, "`depth`"),
+        ("unknown-arg", "user.one", r#"{ "height": 1 }"#, Refusal::Invalid, "`height`"),
+        ("no-object", "user.one", "[1]", Refusal::Invalid, "not a JSON object"),
+        ("canvas", "canvas", "", Refusal::Invalid, "zeno canvas open"),
+        ("no-type", "user.none", "", Refusal::NotFound, "user.none"),
+        ("broken", "user.broken", "", Refusal::Unspecified, "panes/broken.lua:1:"),
+        ("full", "user.one", "", Refusal::Limit, "`max_typed_panes`"),
+    ] {
+        let answer = client.ask(new_pane(api::NewPane {
+            operation: operation.into(),
+            r#type: Some(r#type.into()),
+            args_json: args_json.into(),
+            ..Default::default()
+        }));
+        assert_eq!(answer.outcome(), api::Outcome::Refused, "{operation}: {:?}", answer.answer);
+        assert_eq!(answer.refusal(), refusal, "{operation}: {:?}", answer.answer);
+        assert!(answer.answer.reason.contains(saying), "{operation}: {:?}", answer.answer);
+    }
+}
+
+#[test]
 fn a_shell_runs_the_lua_of_its_type_and_outlives_its_mistakes() {
     let daemon = daemon();
     let mut control = daemon.connect();
