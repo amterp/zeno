@@ -116,11 +116,11 @@ public final class ConfigWatcher {
 
   /// A plugin may have 256 files, so a folder with more than this to watch holds something else,
   /// such as the packages of a program, and watching it all could use up the app's descriptors.
-  private static let mostPathsInOnePlugin = 512
+  static let mostPathsInOnePlugin = 512
 
   /// `root` and the folders below it, links to folders included, with the Lua and TOML files in
   /// them. Those nearest to `root` come first when there are too many.
-  private static func pluginCode(in root: URL) -> Set<String> {
+  static func pluginCode(in root: URL) -> Set<String> {
     let files = FileManager.default
     var paths: Set<String> = []
     var folders = [root]

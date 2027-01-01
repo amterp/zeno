@@ -288,6 +288,17 @@ func aModuleInALinkedFolderIsReadAgainWhenItIsSaved(in place: String) async thro
 }
 
 @MainActor
+@Test func aFolderOfManyFilesIsWatchedOnlyUpToTheMostPaths() throws {
+  let scratch = try Scratch()
+  defer { scratch.remove() }
+  for number in 0...ConfigWatcher.mostPathsInOnePlugin {
+    try Data().write(to: scratch.directory.appendingPathComponent("\(number).lua"))
+  }
+  let paths = ConfigWatcher.pluginCode(in: scratch.directory)
+  #expect(paths.count == ConfigWatcher.mostPathsInOnePlugin)
+}
+
+@MainActor
 @Test(arguments: ["panes", "plugins/mine/panes"], ["notes.lua", "notes.toml"])
 func aPaneTypeIsReadAgainWhenItIsAddedAndWhenItIsSaved(in place: String, as name: String)
   async throws
