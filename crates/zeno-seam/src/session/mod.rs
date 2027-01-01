@@ -646,6 +646,8 @@ impl Session {
         self.banners.detached(daemon);
         self.tree_writers.close(daemon);
         daemon_overlays::stopped(daemon);
+        // Each sends to the connection that goes now.
+        self.canvas_inputs.remove(daemon);
         self.backends.remove(daemon)
     }
 
