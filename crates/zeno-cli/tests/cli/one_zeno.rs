@@ -64,8 +64,11 @@ fn command(daemon: &Daemon) -> Command {
 /// A window listening at `path` that says it is attached to the daemon at `daemon`. Returns the
 /// panes it is asked to make.
 fn window_at(path: &Path, daemon: &Path) -> Receiver<SplitPane> {
-    let listener = UnixListener::bind(path).expect("the test root is writable");
-    let window = Window {
+    answering(path, attached_to(daemon))
+}
+
+fn attached_to(daemon: &Path) -> Window {
+    Window {
         name: "window-1".to_string(),
         install: zeno_daemon_proto::install::INSTALL.to_string(),
         daemons: vec![Machine {
@@ -74,7 +77,11 @@ fn window_at(path: &Path, daemon: &Path) -> Receiver<SplitPane> {
             ..Machine::default()
         }],
         ..Window::default()
-    };
+    }
+}
+
+fn answering(path: &Path, window: Window) -> Receiver<SplitPane> {
+    let listener = UnixListener::bind(path).expect("the test root is writable");
     let (asks, asked) = mpsc::channel();
     std::thread::spawn(move || {
         for mut stream in listener.incoming().filter_map(Result::ok) {
@@ -122,6 +129,29 @@ fn a_file_for_a_new_pane_is_named_by_the_daemon_of_the_window_that_makes_it() {
     let held: Value = serde_json::from_str(&held).unwrap();
     assert_eq!(given["root"]["path"], "/srv/repo");
     assert_eq!(given["root"]["daemon"], held["daemon"]);
+}
+
+/// Such an app skips the type, which it does not know of, and makes a shell.
+#[test]
+fn an_app_from_before_pane_types_is_not_asked_for_a_pane_of_one() {
+    let two = Two::new();
+    let old = two.other.root().join("old.sock");
+    let asked = answering(&old, attached_to(two.other.socket_path()));
+    let zeno = |arguments: &[&str]| {
+        let mut command = command(&two.own);
+        command.arg("--socket").arg(&old).args(arguments).output().unwrap()
+    };
+    let ran = zeno(&["pane", "new", "--type", "test.row", "text=a"]);
+    let reached = asked.try_recv();
+    assert!(reached.is_err(), "the app was asked for {reached:?}");
+    assert_eq!(ran.status.code(), Some(1), "{}", errors(&ran));
+    let said = errors(&ran);
+    for part in [&*old.display().to_string(), "nothing was made", "zeno upgrade"] {
+        assert!(said.contains(part), "{part}: {said}");
+    }
+
+    zeno(&["pane", "new"]);
+    assert!(asked.try_recv().is_ok(), "a shell is for any app to make");
 }
 
 #[test]
