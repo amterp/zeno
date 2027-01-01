@@ -271,6 +271,31 @@ struct FileDragTests {
     #expect(view.draggingEntered(below) == .copy)
   }
 
+  @Test("a link in a pane that holds rows is not dropped back onto itself")
+  func aLinkAmongRowsIsNotDroppedOnItself() {
+    view.onPaneFilesDropped = { _, _ in }
+    view.holdsRows = true
+    view.takesDrops = true
+    view.mouseDown(with: mouse(.leftMouseDown, 5, 5, .command))
+    asked.answer?(.success([near]))
+    view.mouseDragged(with: mouse(.leftMouseDragged, 30, 5, .command))
+    #expect(asked.drags.count == 1)
+    let carried = board([near])
+    let onItself = FakeDrop(pasteboard: carried, from: view, at: NSPoint(x: 5, y: 95))
+    let onAnother = FakeDrop(pasteboard: carried, from: view, at: NSPoint(x: 75, y: 95))
+    #expect(view.draggingEntered(onItself) == [])
+    #expect(view.draggingEntered(onAnother) == .copy)
+  }
+
+  @Test("a press whose release never came takes no part in the next one")
+  func aPressWithNoReleaseIsForgotten() {
+    view.holdsRows = true
+    view.mouseDown(with: plain(.leftMouseDown, 5, 15))
+    view.mouseDown(with: mouse(.leftMouseDown, 5, 5, .command))
+    view.mouseUp(with: mouse(.leftMouseUp, 5, 5, .command))
+    #expect(surface.positions.last == NSPoint(x: 5, y: 5))
+  }
+
   @Test("a pane takes files dragged from this app, and not back onto the link they came from")
   func aPaneTakesFilesFromThisApp() {
     var dropped: [[PaneFile]] = []
