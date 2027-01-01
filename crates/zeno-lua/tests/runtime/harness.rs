@@ -411,6 +411,56 @@ fn a_line_a_daemon_cannot_type_ends_the_try_refused_in_a_test_too() {
 }
 
 #[test]
+fn a_test_ends_a_call_with_what_the_method_returned() {
+    let plugin = r#"
+      zeno.action("add", { title = "Add", pane = "required" }, function(ctx)
+        zeno.pane.call(ctx.pane, "add", { by = 1 }, { operation = "add" })
+      end)
+      zeno.action("write", { title = "Write", pane = "required" }, function(ctx)
+        zeno.canvas.write(ctx.pane, { operation = "write", kind = "markdown", body = "text" })
+      end)
+      zeno.on("intent.ended", function(ev)
+        zeno.store:set(ev.operation, { result = ev.result, revision = ev.revision })
+      end)
+      zeno.action("ended", { title = "Ended", args = { of = { type = "string" } } }, function(ctx)
+        return { json = zeno.store:get(ctx.args.of) }
+      end)
+    "#;
+    let cases = r#"
+        local function ended(of) return t.run_action("ended", { of = of }).json end
+        local function refused(saying, ...)
+          local ok, why = pcall(t.finish, ...)
+          assert(not ok and why:find(saying, 1, true), tostring(why))
+        end
+        t.case("a call", function()
+          local otter = t.pane{ callsign = "otter" }
+          t.run_action("add", {}, { pane = otter })
+          local call = t.expect_intent{ intent = "call", operation = "add" }
+          refused("a `result` takes a `revision`", call, "done", { result = 3 })
+          refused("is text, such as", call, "done", { revision = 3 })
+          refused("`done`", call, "refused", { result = 3, revision = "a.1" })
+          refused("no other detail field", call, "done", { result = 3, revision = "a.1", pane = "p" })
+          t.finish(call, "done", { result = { count = 3 }, revision = "a.1" })
+          t.eq(ended("add"), { result = { count = 3 }, revision = "a.1" })
+        end)
+        t.case("a call that returned nothing", function()
+          t.run_action("add", {}, { pane = t.pane{ callsign = "otter" } })
+          t.finish("add", "done", { revision = "a.2" })
+          t.eq(ended("add"), { revision = "a.2" })
+        end)
+        t.case("the write of a canvas", function()
+          local board = t.pane{ callsign = "board", canvas = { kind = "markdown" } }
+          t.run_action("write", {}, { pane = board })
+          refused("only a `zeno.pane.call`", "write", "done", { revision = "a.1" })
+          t.finish("write", "done", { revision = 2 })
+          t.eq(ended("write"), { revision = 2 })
+        end)
+    "#;
+    let report = run("0.14", plugin, cases);
+    assert!(report.passed(), "{}", report.render());
+}
+
+#[test]
 fn a_repeat_meets_the_rule_a_daemon_keeps_for_an_operation() {
     passes(
         CALLS,
