@@ -363,3 +363,35 @@ pub(crate) fn open_list(
     pane.lists().opened.push(Arc::downgrade(&list));
     source_value(lua, list)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::crew::StateId;
+    use crate::host::Host;
+    use crate::testing::RecordingHost;
+
+    /// No piece shows the list any more, so nothing would ask it for that again.
+    #[test]
+    fn what_a_list_of_files_was_asked_last_outlives_an_undo() {
+        let host = RecordingHost::default();
+        let wake = Box::new(|| ());
+        let file = FileRef { path: "/".to_string(), ..FileRef::default() };
+        let list = host.open_list(StateId::for_test(1), &file, FileList::Entries, wake).unwrap();
+        let asked = |filter: &str| Asked { filter: filter.to_string(), ..Asked::default() };
+        list.ask(asked("a"));
+        host.hold_list_answers(true);
+        list.ask(asked("b"));
+
+        let mut lists = Lists { opened: vec![Arc::downgrade(&list)], given: Vec::new() };
+        let kept = lists.kept();
+        kept.put_back();
+        host.hold_list_answers(false);
+        assert_eq!(list.shown().asked, asked("b"));
+
+        let kept = lists.kept();
+        list.ask(asked("c"));
+        kept.put_back();
+        assert_eq!(list.shown().asked, asked("b"));
+    }
+}

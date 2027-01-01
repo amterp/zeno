@@ -172,6 +172,21 @@ fn a_move_starts_from_an_answer_that_has_just_come() {
 }
 
 #[test]
+fn a_move_waits_for_the_filter_s_place_when_the_answer_is_to_another_size() {
+    let (slow, mut board, mut fields) = answering();
+    press(&mut board, "down", &mut fields);
+    fields.insert("filter".into(), "line 5".into());
+    board.settle(&mut fields);
+    slow.answer();
+    board.resize(Size { rows: 3, ..SIZE });
+    board.settle(&mut fields);
+    press(&mut board, "down", &mut fields);
+    slow.answer();
+    board.settle(&mut fields);
+    assert_eq!((&fields["selected"], board.is_moving()), (&json!(50), false));
+}
+
+#[test]
 fn a_move_that_has_not_ended_ends_when_the_filter_changes() {
     let (slow, mut board, mut fields) = answering();
     press(&mut board, "end", &mut fields);
@@ -930,6 +945,19 @@ fn the_wheel_waits_for_rows_that_are_not_there_yet() {
     *slow.shown.lock().unwrap() = Arc::new(failed);
     steady(&mut board, &mut fields);
     assert_eq!((&fields["selected"], board.is_moving()), (&json!(51), false));
+}
+
+#[test]
+fn the_wheel_takes_no_list_further_that_wraps_no_longer() {
+    let (slow, mut board, mut fields) = wrapping(selecting("text", &lines(0)));
+    let input = RowsInput::Wheel { piece: "text".into(), rows: 50 };
+    board.input(input, &Bindings::default(), &mut fields).unwrap();
+    let source: Arc<dyn ListSource> = Arc::clone(&slow) as _;
+    board.set_pieces(vec![Piece::List(List { source, ..selecting("text", &lines(0)) })]).unwrap();
+    board.settle(&mut fields);
+    slow.answer();
+    assert_eq!(steady(&mut board, &mut fields), [">line 1", "line 2", "line 3"]);
+    assert_eq!((&fields["selected"], board.is_moving()), (&json!(1), false));
 }
 
 #[test]

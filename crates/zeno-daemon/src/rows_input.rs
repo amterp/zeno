@@ -280,6 +280,22 @@ mod tests {
     }
 
     #[test]
+    fn what_the_code_has_done_of_a_send_leaves_room_in_the_queue() {
+        let queue = Arc::new(Queue::default());
+        let enter = |count| {
+            let key = RowsInput::Key(KeyEvent::press(Key::Enter));
+            queue.enter(vec![key; count], None, || ()).unwrap()
+        };
+        let mut pair = enter(2);
+        let mut single = enter(MOST - 2);
+        queue.fall_behind();
+        single.truncate(MOST / 2 - 1);
+        assert!(!queue.catches_up());
+        pair.remove(0);
+        assert!(queue.catches_up(), "no more than half are left");
+    }
+
+    #[test]
     fn a_chord_that_edits_a_line_is_that_chord_and_not_the_code_a_shell_reads() {
         let press = Chord::parse("cmd+left").unwrap().pressed();
         let Some(RowsInput::Key(key)) = bound(vec![0x01]) else { panic!("no key") };

@@ -1013,6 +1013,7 @@ fn what_is_given_many_times_over_counts_each_time() {
              l = function(view) view.fields.shows = 'lines' end,
              i = function(view) view.fields.shows = 'inputs' end,
              p = function(view) view.fields.shows = 'parts' end,
+             f = function(view) view.fields.shows = 'files' end,
              m = function(view)
                local made = {}
                for at = 1, 1000 do made[at] = ui.line({ { long } }) end
@@ -1024,6 +1025,9 @@ fn what_is_given_many_times_over_counts_each_time() {
            },
            draw = function(view)
              if view.fields.shows == 'lines' then return many(ui.line({ { long } })) end
+             if view.fields.shows == 'files' then
+               return many(ui.line({ { 'a file' }, file = { daemon = long, path = '/a' } }))
+             end
              if view.fields.shows == 'inputs' then
                return many(ui.input({ id = long, field = 'shows' }))
              end
@@ -1041,6 +1045,7 @@ fn what_is_given_many_times_over_counts_each_time() {
         ("a", "source:append: these items take more than the 64 MiB"),
         ("l", "`draw` returned more than 16 MiB"),
         ("i", "`draw` returned more than 16 MiB"),
+        ("f", "`draw` returned more than 16 MiB"),
         ("p", "a row takes more than 16 MiB"),
         ("m", "ui.line: all that this made takes more than 16 MiB"),
         ("r", "a row takes more than 16 MiB"),
@@ -1048,6 +1053,23 @@ fn what_is_given_many_times_over_counts_each_time() {
         let said = typed.press(key).unwrap_or_else(|| panic!("`{key}` is too much"));
         assert!(said.contains(says), "{key}: {said}");
     }
+}
+
+#[test]
+fn each_function_may_make_as_much() {
+    let typed = Typed::new(
+        "local ui, long = require('zeno.ui'), ('x'):rep(1024 * 1024)
+         local function make()
+           for at = 1, 9 do ui.line({ { long } }) end
+         end
+         return { content = 'rows',
+           fields = { at = { type = 'int', default = 0 } },
+           changed = { at = make },
+           keys = { n = function(view) make() view.fields.at = 1 end },
+           draw = function() make() return {} end }",
+    );
+    assert_eq!(typed.press("n"), None);
+    assert_eq!(typed.fields()["at"], 1);
 }
 
 /// The guide's example of a type that draws rows.
