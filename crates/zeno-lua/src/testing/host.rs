@@ -620,6 +620,12 @@ impl RecordingHost {
         poison::lock(&self.execs, "plugin.test.exec").take(self.clock.monotonic())
     }
 
+    /// Has the lists of files keep the answers to what they are asked from now on, as those of a
+    /// slow machine do, or give the ones they kept.
+    pub fn hold_list_answers(&self, holds: bool) {
+        self.lists.hold_answers(holds);
+    }
+
     pub fn expect_spawn(&self, events: Vec<(Duration, SpawnFixtureEvent)>) {
         poison::lock(&self.processes, "plugin.test.processes").spawn_fixtures.push_back(events);
     }

@@ -4,6 +4,7 @@
 //! changes a file. Any other list is read again when it is told to, or when its machine is back.
 //! The same lists keep up in a daemon.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use zeno_core::diagnostics::poison;
@@ -17,7 +18,10 @@ use crate::host::{FileList, IoFailure, Wake};
 
 /// The lists that are open, which a change of the files is told to.
 #[derive(Clone, Debug, Default)]
-pub(super) struct Lists(Arc<Mutex<Vec<Weak<FixtureList>>>>);
+pub(super) struct Lists {
+    open: Arc<Mutex<Vec<Weak<FixtureList>>>>,
+    hold_answers: Arc<AtomicBool>,
+}
 
 impl Lists {
     pub(super) fn open(
@@ -32,17 +36,32 @@ impl Lists {
             file: file.clone(),
             of,
             wake,
+            holds_answers: Arc::clone(&self.hold_answers),
             held: Mutex::new(Held::default()),
         });
         list.read();
-        poison::lock(&self.0, "plugin.test.lists").push(Arc::downgrade(&list));
+        poison::lock(&self.open, "plugin.test.lists").push(Arc::downgrade(&list));
         list
     }
 
     fn all(&self) -> Vec<Arc<FixtureList>> {
-        let mut lists = poison::lock(&self.0, "plugin.test.lists");
+        let mut lists = poison::lock(&self.open, "plugin.test.lists");
         lists.retain(|list| list.strong_count() > 0);
         lists.iter().filter_map(Weak::upgrade).collect()
+    }
+
+    /// Keeps the answers to what is asked from now on, or gives those that were kept.
+    pub(super) fn hold_answers(&self, holds: bool) {
+        self.hold_answers.store(holds, Ordering::SeqCst);
+        for list in self.all().into_iter().filter(|_| !holds) {
+            let mut held = list.held();
+            let is_new = held.answered != held.asked;
+            held.answered = held.asked.clone();
+            drop(held);
+            if is_new {
+                (list.wake)();
+            }
+        }
     }
 
     /// Has each list of this machine's files look at them again.
@@ -69,6 +88,7 @@ struct FixtureList {
     file: FileRef,
     of: FileList,
     wake: Wake,
+    holds_answers: Arc<AtomicBool>,
     held: Mutex<Held>,
 }
 
@@ -85,13 +105,16 @@ struct Held {
     known: Vec<Item>,
     state: State,
     asked: Asked,
+    /// What the answer there is now is to.
+    answered: Asked,
     generation: u64,
 }
 
 impl Default for Held {
     fn default() -> Held {
         let [items, known] = [Vec::new(), Vec::new()];
-        Held { items, known, state: State::Loading, asked: Asked::default(), generation: 0 }
+        let [asked, answered] = [Asked::default(), Asked::default()];
+        Held { items, known, state: State::Loading, asked, answered, generation: 0 }
     }
 }
 
@@ -204,16 +227,20 @@ fn name_of(item: &Item) -> EntryName {
 /// Every answer is ready at once, so asking wakes nobody.
 impl ListSource for FixtureList {
     fn ask(&self, asked: Asked) {
-        self.held().asked = asked;
+        let mut held = self.held();
+        if !self.holds_answers.load(Ordering::SeqCst) {
+            held.answered = asked.clone();
+        }
+        held.asked = asked;
     }
 
     fn shown(&self) -> Arc<Shown> {
         let held = self.held();
-        let (state, page) = match page_of(&held.items, &held.asked) {
+        let (state, page) = match page_of(&held.items, &held.answered) {
             Ok(page) => (held.state.clone(), page),
             Err(why) => (State::Failed(why), Page::default()),
         };
-        Arc::new(Shown { asked: held.asked.clone(), state, page, generation: held.generation })
+        Arc::new(Shown { asked: held.answered.clone(), state, page, generation: held.generation })
     }
 
     fn reload(&self) {

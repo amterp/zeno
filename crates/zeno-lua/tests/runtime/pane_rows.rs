@@ -574,6 +574,57 @@ fn what_a_program_cannot_print_into_is_refused() {
     }
 }
 
+/// A person types ahead of a list that has yet to hear from its machine.
+#[test]
+fn a_key_after_a_move_acts_on_the_row_the_move_ends_on() {
+    let typed = Typed::new(
+        "local ui, files = require('zeno.ui'), nil
+         return { content = 'rows',
+           fields = {
+             file = { type = 'file', optional = true },
+             filter = { type = 'string', default = '' },
+             said = { type = 'string', default = '' },
+           },
+           open = function(view) files = zeno.fs.open_list('~/work') end,
+           keys = {
+             enter = function(view)
+               view.fields.said = view.fields.said .. files:get(view.fields.file).name .. ' '
+             end,
+             x = function(view) view.fields.said = view.fields.said .. 'x ' end,
+           },
+           draw = function(view) return {
+             ui.list({ id = 'files', source = files, selected = 'file', filter = 'filter',
+               row = function(item) return { { item.name } } end }),
+           } end }",
+    );
+    let host = &typed.bench.host;
+    for file in 1..=200 {
+        write_empty(host, &format!("~/work/f{file:03}"));
+    }
+    let said = || typed.fields()["said"].clone();
+
+    host.hold_list_answers(true);
+    typed.press("down");
+    typed.press("enter");
+    assert_eq!(said(), "f002 ", "the list has that item already");
+
+    typed.press("end");
+    typed.press("enter");
+    typed.press("x");
+    assert_eq!(said(), "f002 ", "the last item has still to come, and the keys keep their order");
+    host.hold_list_answers(false);
+    assert_eq!(said(), "f002 f200 x ");
+
+    host.hold_list_answers(true);
+    typed.press("/");
+    typed.input(RowsInput::Text("f150".into()));
+    typed.press("enter");
+    typed.press("enter");
+    assert_eq!(said(), "f002 f200 x ");
+    host.hold_list_answers(false);
+    assert_eq!(said(), "f002 f200 x f150 ");
+}
+
 fn write_empty(host: &RecordingHost, path: &str) {
     host.write_file(path, b"", WriteFile { create_parents: true, ..WriteFile::default() }).unwrap();
 }
