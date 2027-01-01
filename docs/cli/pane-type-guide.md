@@ -472,10 +472,12 @@ title in the omni bar (⌘P), and can be given a key in `config.toml`:
 -- init.lua
 zeno.action("browse", { title = "Browse Files", pane = "optional" }, function(ctx)
   local pane = ctx.pane or ctx.caller_pane
+  local directory = pane and pane.directory or ""
+  if directory == "" then directory = "~" end
   local made = zeno.pane.new{
     operation = "browse:" .. zeno.now_ms(),
     type = ".browser",
-    args = { root = zeno.fs.file(pane and pane.directory or "~") },
+    args = { root = zeno.fs.file(directory) },
     beside = pane,
     split = pane and "right",
     await = true,
@@ -489,7 +491,7 @@ end)
     zeno action run desk.browse
 
 - `pane = "optional"` gives the action the pane that you are in as `ctx.pane`, when there is one.
-  `ctx.caller_pane` is the pane that a command was run from.
+  `ctx.caller_pane` is the pane that a command was run from. A pane with no shell has the `directory` `""`.
 - **`zeno.pane.new` needs an `operation`**, a name for this one request. Asking again under the same name
   does not make a second pane, so a request that may have been lost can be repeated. Here each run is meant
   to make a pane, so the time is part of the name. `view:open_pane` needs none.
