@@ -76,8 +76,8 @@ A plugin cannot add a content or a base, since both are compiled into Zeno. A ty
 contents opens two panes.
 
 **A conversation is a private exception.** It is drawn in SwiftUI, so no type can use its content. It has
-a type name, and fields, methods and events like any pane. Rebuilding it on `web` can follow once types on
-`web` exist, and would test whether they are strong enough.
+a type name, and no fields, methods or events. Rebuilding it on `web` can follow once types on `web`
+exist, and would test whether they are strong enough.
 
 ### 3.1 The daemon owns the content
 
@@ -962,10 +962,11 @@ records count opens by built-in type, and all others together, since a person na
 
 ## 15. Room for other places
 
-A view knows its size and its pieces, and nothing about where it is shown. Two choices keep that true:
+A view knows its size and its pieces, and nothing about where it is shown. Placement is an argument of the
+caller, such as `split = "right"`, and a type cannot ask where it is.
 
-- Messages and saved fields name a `view`, with an id of its own. For now each belongs to one pane.
-- Placement is an argument of the caller, such as `split = "right"`. A type cannot ask where it is.
+Messages and saved fields belong to a pane. If a view is ever shown somewhere else, both can name it by an
+id of its own, and one without an id then means the pane's view. Nothing written before would break.
 
 We build nothing else for it now.
 
@@ -1025,7 +1026,7 @@ canvases and conversations. Panes that are open during the upgrade stay open wit
   call that may have run ends `unknown`. Each side hands over with a program running on the other, and
   one is left. Beside a long file being read on a 2 MB/s link, typing echo rises by at most 10 ms at
   the median.
-- **Following keeps up:** `j` held for 10 s in the browser ends with the viewer on the selected file.
+- **Following keeps up:** 49 presses of `j` at once in the browser end with the viewer on the selected file.
 - **What an author relies on:** the 80 checks of the interface model run against the real thing, with
   others for a list that loads after a restart and a reload onto changed fields.
 - **One contract:** recorded message exchanges in `corpus/` run against a Lua type and a Go process, and
