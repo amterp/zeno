@@ -85,11 +85,14 @@ another, in a fixed order. One plugin still hears its own events in the order th
 from the daemon API. `type` is the name of the pane's type (`terminal`, `canvas`, `conversation`, or
 a plugin's, such as `files.browser`), `type_source` says where that type came from, and `content`
 says what the pane holds: `shell`, `rows`, `web` or `conversation`. The empty `terminal` object is
-gone from `zeno window --json` too. In the API, the oneof `kind` of a `Pane` is called `body`.
+gone from `zeno window --json` too. In the API, the oneof `kind` of a `Pane` is called `body`, and
+so it is in `zeno events --json`: `.pane.kind` is `.pane.body`, and in a snapshot `.panes[].kind` is
+`.panes[].body`. It names the object that is there, as before, and the empty `terminal` object
+stays there.
 
-**Who is affected:** scripts that read `kind` from `zeno window --json`, plugins that read
-`pane.kind` or filter by `kind`, and API clients. A plugin gets an error that names both new fields.
-A script that reads the missing key gets nothing.
+**Who is affected:** scripts that read `kind` from `zeno window --json` or `zeno events --json`,
+plugins that read `pane.kind` or filter by `kind`, and API clients. A plugin gets an error that
+names both new fields. A script that reads the missing key gets nothing.
 
 **What to do:** read `content` to learn what can be done with a pane, and `type` to find panes of
 one type. `kind = "terminal"` is `content = "shell"`, and `kind = "canvas"` is `content = "web"` or
@@ -100,6 +103,12 @@ one type. `kind = "terminal"` is `content = "shell"`, and `kind = "canvas"` is `
 
     # after
     zeno window --json | jq '.panes[] | select(.type == "canvas")'
+
+    # before
+    zeno events --json | jq 'select(.pane.kind == "canvas")'
+
+    # after
+    zeno events --json | jq 'select(.pane.body == "canvas")'
 
     -- before
     zeno.panes{ kind = "terminal" }
