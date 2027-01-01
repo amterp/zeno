@@ -5,7 +5,7 @@ use std::process::{Command, Output};
 
 use serde_json::{Value, json};
 use zeno_daemon_proto as proto;
-use zeno_harness::requests::{expect, session};
+use zeno_harness::requests::{expect, session, snapshot};
 use zeno_harness::{Daemon, built_daemon, until};
 
 struct Linked {
@@ -16,7 +16,11 @@ struct Linked {
 
 impl Linked {
     fn reaching(host: &str) -> Linked {
-        let far = Daemon::start_built();
+        Linked::with_plugins(host, &[])
+    }
+
+    fn with_plugins(host: &str, plugins: &[(&str, &[(&str, &str)])]) -> Linked {
+        let far = Daemon::start_with_plugins(built_daemon(), plugins);
         std::os::unix::fs::symlink(
             concat!(env!("CARGO_MANIFEST_DIR"), "/../zeno-daemon/tests/fixtures/ssh-link"),
             far.root().join("ssh"),
@@ -25,7 +29,8 @@ impl Linked {
         let path = format!("{}:/usr/bin:/bin", far.root().display());
         let log = far.root().join("ssh-calls").display().to_string();
         let environment = [("PATH", path.as_str()), ("ZENO_TEST_SSH_LOG", log.as_str())];
-        let near = Daemon::start_with(built_daemon(), &environment);
+        let near =
+            Daemon::start_with_plugins_and_environment(built_daemon(), plugins, &environment);
         let machine = proto::SshMachine {
             name: "devenv".to_string(),
             host: host.to_string(),
@@ -95,6 +100,36 @@ fn a_connected_machine_is_timed_and_can_be_reconnected() {
     near.once("connected");
     let opened = std::fs::read_to_string(near.far.root().join("ssh-calls")).unwrap();
     assert_eq!(opened.lines().count(), 2, "one connection before and one after: {opened}");
+}
+
+/// The command fills in what a new pane takes from the one it is made from, so it must not name
+/// that pane's machine for a type that opens somewhere else.
+#[test]
+fn a_floating_pane_of_a_type_opens_where_its_file_is() {
+    let viewer =
+        "return { content = 'shell', args = { file = { type = 'file', optional = true } } }";
+    let plugin = [
+        ("plugin.toml", "name = \"test\"\napi = \"0.3\"\n"),
+        ("init.lua", ""),
+        ("panes/viewer.lua", viewer),
+    ];
+    let linked = Linked::with_plugins("devenv", &[("test", &plugin)]);
+    linked.once("connected");
+    let ok = |arguments: &[&str]| {
+        let output = linked.zeno(arguments);
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    };
+    ok(&["window", "new"]);
+    let first = snapshot(&mut linked.near.connect()).panes[0].pane.clone();
+
+    let held = |daemon: &Daemon| snapshot(&mut daemon.connect()).panes.len();
+    let before = (held(&linked.near), held(&linked.far));
+    let placed = ["--pane", &first, "--floating", "--scope", "window"];
+    let new = [&["pane", "new"], &placed[..], &["--type", "test.viewer"]].concat();
+    ok(&[&new[..], &["file=devenv:/tmp/notes"]].concat());
+    assert_eq!((held(&linked.near), held(&linked.far)), (before.0, before.1 + 1));
+    ok(&new);
+    assert_eq!((held(&linked.near), held(&linked.far)), (before.0 + 1, before.1 + 1));
 }
 
 #[test]
