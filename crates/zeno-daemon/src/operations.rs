@@ -60,6 +60,12 @@ pub(crate) enum Begun<R> {
     Full,
 }
 
+impl<R> Record<R> {
+    fn is_kept(&self, now_ms: u64) -> bool {
+        matches!(self.state, State::UnderWay) || now_ms < self.at_ms.saturating_add(RETENTION_MS)
+    }
+}
+
 /// The operations one daemon carries out of one kind, such as the panes it makes.
 #[derive(Debug)]
 pub(crate) struct Operations<R> {
@@ -100,10 +106,7 @@ impl<R: Clone> Operations<R> {
     pub(crate) fn begin(&mut self, client: &str, id: &str, asked: u64, now_ms: u64) -> Begun<R> {
         // One under way is never forgotten, however long its start takes: a retry would begin it
         // again under the same id, and the first, finishing late, would settle the second's record.
-        self.records.retain(|record| {
-            matches!(record.state, State::UnderWay)
-                || now_ms < record.at_ms.saturating_add(RETENTION_MS)
-        });
+        self.records.retain(|record| record.is_kept(now_ms));
         if let Some(record) = self.find(client, id) {
             if record.asked != asked {
                 return Begun::Reused;
@@ -125,6 +128,11 @@ impl<R: Clone> Operations<R> {
             state: State::UnderWay,
         });
         Begun::New
+    }
+
+    /// Whether the operation was begun here within the retention period.
+    pub(crate) fn remembers(&self, client: &str, id: &str, now_ms: u64) -> bool {
+        self.find(client, id).is_some_and(|record| record.is_kept(now_ms))
     }
 
     /// The operation was carried out, and came to `result`.

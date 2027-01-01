@@ -61,8 +61,9 @@ pub(super) fn new(shared: &Shared, caller: &Caller, correlation: String, asked: 
     shared.api.answer(caller.connection, answer);
 }
 
-/// `request` with the machine that a new pane's type opens on, when nobody named one. A pane with a
-/// place in the workspace is a verb's to make, which finds its machine itself.
+/// `request` with the machine that a new pane's type opens on, when that is another one and nobody
+/// named any. A pane with a place in the workspace is a verb's to make, which finds its machine
+/// itself. A request that was carried out here before is answered here, wherever the type opens now.
 pub(super) fn placed_by_type(
     shared: &Shared,
     caller: &Caller,
@@ -73,16 +74,23 @@ pub(super) fn placed_by_type(
             request: Some(api::pane_request::Request::New(asked)),
         })) = &mut request.request
         && !has_placement(asked)
+        && !is_repeat(shared, caller, asked)
         && let Ok(typed) = NewPaneType::read(asked.r#type.clone(), &asked.args_json)
         && let Some(machine) =
             opens_on::machine_for(shared, Some(&asked.machine), Some(&asked.helper_of), &typed)
+        && machine != shared.api.source().daemon
     {
         asked.machine = machine;
     }
     request
 }
 
-fn has_placement(asked: &api::NewPane) -> bool {
+fn is_repeat(shared: &Shared, caller: &Caller, asked: &api::NewPane) -> bool {
+    let session = shared.lock();
+    session.pane_operations.remembers(&caller.client, &asked.operation, clock::now_ms())
+}
+
+pub(super) fn has_placement(asked: &api::NewPane) -> bool {
     asked.tab.is_some()
         || asked.window.is_some()
         || asked.split.is_some()
