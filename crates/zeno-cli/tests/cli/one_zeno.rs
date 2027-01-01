@@ -114,7 +114,11 @@ fn a_file_for_a_new_pane_is_named_by_the_daemon_of_the_window_that_makes_it() {
     let asked = two.asked.try_recv().unwrap_or_else(|_| panic!("no pane was asked for: {said}"));
     let given: Value = serde_json::from_str(&asked.args_json).unwrap();
     let held = two.made(&["--type", "test.row", "text=a", "root=/srv/repo"]);
-    let held = ok(&command(&two.other).args(["pane", "get", &held, "root"]).output().unwrap());
+    // The type declares no field, so the daemon knows of this one once the pane's code has set it.
+    let held = zeno_harness::until_some("the pane to hold its root", || {
+        let got = command(&two.other).args(["pane", "get", &held, "root"]).output().unwrap();
+        got.status.success().then(|| ok(&got))
+    });
     let held: Value = serde_json::from_str(&held).unwrap();
     assert_eq!(given["root"]["path"], "/srv/repo");
     assert_eq!(given["root"]["daemon"], held["daemon"]);
@@ -185,9 +189,16 @@ fn a_command_that_finds_no_window_says_which_daemon_it_looked_for() {
 #[test]
 fn a_window_named_by_the_environment_of_another_daemon_is_refused() {
     let two = Two::new();
-    let commands: [&[&str]; 4] = [
+    let commands: [&[&str]; 11] = [
         &["pane", "new"],
+        &["pane", "get", "otter"],
         &["window"],
+        &["window", "new"],
+        &["window", "close"],
+        &["window", "focus", "window-1"],
+        &["tab", "focus", "t1w3r07bsd"],
+        &["action", "run", "files.open"],
+        &["schedule", "list"],
         &["plugin", "list"],
         &["plugin", "show", "compaction", "--daemon", "local"],
     ];
@@ -207,7 +218,7 @@ fn a_window_named_by_the_environment_of_another_daemon_is_refused() {
 #[test]
 fn a_window_forwarded_to_the_daemons_machine_is_one_of_its_own() {
     let two = Two::new();
-    let beside = two.own.socket_path().with_file_name("window-release-1.sock");
+    let beside = two.own.socket_path().with_file_name("window-daemon-1.sock");
     let asked = window_at(&beside, Path::new("/laptop/forwarded.sock"));
     let mut new = command(&two.own);
     let ran = new.env("ZENO_SOCKET", &beside).args(["pane", "new"]).output().unwrap();
@@ -226,4 +237,52 @@ fn a_pane_finds_its_window_after_a_handoff_and_a_relaunch() {
     let mut new = command(&two.own);
     let ran = new.env("ZENO_SOCKET", &quit).args(["pane", "new"]).output().unwrap();
     assert!(asked.try_recv().is_ok(), "{}", errors(&ran));
+}
+
+#[test]
+fn a_window_forwarded_for_another_install_is_not_one_of_this_daemons() {
+    let two = Two::new();
+    let beside = two.own.socket_path().with_file_name("window-other-1.sock");
+    let asked = window_at(&beside, Path::new("/laptop/forwarded.sock"));
+    let mut new = command(&two.own);
+    let ran = new.env("ZENO_SOCKET", &beside).args(["pane", "new"]).output().unwrap();
+    assert_eq!(ran.status.code(), Some(1), "{}", errors(&ran));
+    assert!(asked.try_recv().is_err());
+}
+
+#[test]
+fn a_forwarded_window_named_alone_is_about_the_daemon_it_is_forwarded_to() {
+    let two = Two::new();
+    let counter = two.made(&["--type", "test.counter"]);
+    let beside = two.other.socket_path().with_file_name("window-daemon-1.sock");
+    let _asked = window_at(&beside, Path::new("/laptop/daemon.sock"));
+    let mut call = command(&two.own);
+    call.env_remove("ZENO_DAEMON_SOCKET").arg("--socket").arg(&beside);
+    assert_eq!(ok(&call.args(["pane", "call", &counter, "add", "by=2"]).output().unwrap()), "2");
+}
+
+#[test]
+fn with_two_windows_and_no_daemon_named_a_typed_pane_asks_which_window() {
+    let two = Two::new();
+    let state = state_of(&two.own);
+    let paths = ["command-1.sock", "command-2.sock"].map(|name| state.join(name));
+    let _one = window_at(&paths[0], two.own.socket_path());
+    let _two = window_at(&paths[1], two.other.socket_path());
+    let mut new = command(&two.own);
+    let new = new.env_remove("ZENO_DAEMON_SOCKET");
+    let ran = new.args(["pane", "new", "--type", "test.row", "text=a"]).output().unwrap();
+    let said = errors(&ran);
+    for path in paths {
+        assert!(said.contains(&path.display().to_string()), "{said}");
+    }
+}
+
+#[test]
+fn a_schedule_is_not_read_from_another_zeno_when_the_named_one_is_gone() {
+    let two = Two::new();
+    let gone = two.own.root().join("gone.sock");
+    let mut list = command(&two.own);
+    let ran = list.arg("--socket").arg(&gone).args(["schedule", "list"]).output().unwrap();
+    assert_eq!(ran.status.code(), Some(3), "{}", errors(&ran));
+    assert!(errors(&ran).contains(&gone.display().to_string()), "{}", errors(&ran));
 }

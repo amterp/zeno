@@ -699,7 +699,7 @@ zeno.action("placed", { title = "Placed", run_on = "workstation" },
         daemon_proto::Outcome::Done,
     );
     let window = window_over_ssh(&laptop, &ssh, Some((pane, &command)));
-    let app = ssh.socket_path().with_file_name("window-release-1.sock");
+    let app = ssh.socket_path().with_file_name("window-daemon-1.sock");
     std::os::unix::fs::symlink(window, &app).unwrap();
     let from_ssh = |args: &[&str]| {
         let mut cli = Command::new(env!("CARGO_BIN_EXE_zeno"));
@@ -765,6 +765,7 @@ zeno.action("placed", { title = "Placed", run_on = "workstation" },
     let status = daemon_cli(&laptop, None, &["plugin", "status", "scratch"]);
     assert!(String::from_utf8_lossy(&status.stdout).contains("disabled"));
 
+    std::fs::remove_file(&app).unwrap();
     let missing_window = ssh.root().join("absent.sock");
     let local = from_ssh(&["plugin", "list"]).env("ZENO_SOCKET", &missing_window).output().unwrap();
     assert!(local.status.success(), "{local:?}");
