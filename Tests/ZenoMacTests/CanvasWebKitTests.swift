@@ -1524,7 +1524,7 @@ struct CanvasWebKitTests {
     window.contentView?.addSubview(elsewhere)
     window.contentView?.addSubview(canvas.browser.view)
     let shown = try #require(canvas.browser.focusTarget as? WKWebView)
-    #expect(window.makeFirstResponder(pageHasIt ? shown : elsewhere))
+    #expect(window.giveKeyboard(to: pageHasIt ? shown : elsewhere))
     var beforeSwap: NSResponder?
     canvas.browser.onBeforeSwap = { _, _ in beforeSwap = window.firstResponder }
 

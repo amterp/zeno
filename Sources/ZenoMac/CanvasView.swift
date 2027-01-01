@@ -545,7 +545,7 @@ final class CanvasView: NSView, PaneContent {
     }
     if !browser.view.isHidden, let target = browser.focusTarget {
       if current !== target, current?.isDescendant(of: target) != true {
-        window.makeFirstResponder(target)
+        window.giveKeyboard(to: target)
       }
     } else if current !== self {
       window.makeFirstResponder(self)
@@ -998,7 +998,7 @@ final class CanvasView: NSView, PaneContent {
 
   private func focusPage() {
     guard let window, let target = browser.focusTarget else { return }
-    window.makeFirstResponder(target)
+    window.giveKeyboard(to: target)
   }
 
   /// What somebody typed in the address field becomes a web address: one with no scheme gets

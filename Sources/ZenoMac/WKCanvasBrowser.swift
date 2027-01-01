@@ -501,7 +501,7 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
       ]
     }
     view.addSubview(webView)
-    focusWindow?.makeFirstResponder(webView)
+    focusWindow?.giveKeyboard(to: webView)
   }
 
   private func focusedWindow(for candidate: WKWebView?) -> NSWindow? {
@@ -1585,7 +1585,7 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     activeRules = load.rules
     dataStore = load.webView.configuration.websiteDataStore
     displayed = load.document
-    focusWindow?.makeFirstResponder(load.webView)
+    focusWindow?.giveKeyboard(to: load.webView)
     load.completion.resume()
   }
 
