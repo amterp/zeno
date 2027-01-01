@@ -220,6 +220,21 @@ fn a_run_opens_with_the_saved_fields_that_still_fit() {
 }
 
 #[test]
+fn a_row_keeps_its_left_edge_and_can_lose_its_start() {
+    let mut run = Run::opened();
+    let row = json!({
+        "left": [{ "text": "12 " }], "spans": [{ "text": "/home/kim/basket/fruit/figs" }],
+        "cut": "start",
+    });
+    run.says(json!({
+        "type": "update", "handled": 1, "pieces": [{ "type": "line", "row": row }],
+    }));
+    let frame = run.driver.update_pane().unwrap().frame.unwrap();
+    let laid = frame.laid_out(Size { cols: 20, rows: 6 }, zeno_vt::clusters);
+    assert_eq!(laid.rows[0].text(), "12 …asket/fruit/figs");
+}
+
+#[test]
 fn zeno_moves_and_filters_a_list_and_tells_the_program() {
     let mut run = Run::opened();
     run.says(showing(1, &["apple", "fig", "pear"]));

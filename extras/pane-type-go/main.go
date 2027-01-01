@@ -173,6 +173,7 @@ func (i *Item) UnmarshalJSON(given []byte) error {
 // Row is one row of the screen.
 type Row struct {
 	Spans []Span `json:"spans"`
+	Cut   string `json:"cut,omitempty"`
 	File  *File  `json:"file,omitempty"`
 }
 
@@ -287,7 +288,7 @@ func (b *browser) goTo(root File, selected *File, filter string, more object) {
 	more["fields"] = object{"root": root, "selected": selected, "filter": filter}
 	more["title"] = path.Base(root.Path)
 	more["pieces"] = []object{
-		{"type": "line", "row": Row{Spans: []Span{{Text: root.Path, Bold: true}}}},
+		{"type": "line", "row": Row{Spans: []Span{{Text: root.Path, Bold: true}}, Cut: "start"}},
 		{"type": "list", "id": "entries", "source": root.Daemon + root.Path, "asks": true,
 			"selected": "selected", "filter": "filter", "empty": "Nothing here"},
 	}

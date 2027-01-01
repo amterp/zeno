@@ -89,10 +89,19 @@
           "items": {"$ref": "#/$defs/Span"},
           "description": "From the left. In a list with `columns`, one for each column."
         },
+        "left": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/Span"},
+          "description": "Kept at the left edge. What goes on below, in a list with `wrap`, begins after it."
+        },
         "right": {
           "type": "array",
           "items": {"$ref": "#/$defs/Span"},
           "description": "Kept at the right edge. What is on the left is cut to make room for it."
+        },
+        "cut": {
+          "enum": ["end", "start"],
+          "description": "Which end of `spans` too long for the row is lost. `start` suits a path. In a list with `columns`, each column has its own."
         },
         "file": {
           "description": "The file the row stands for, for a drag or a click on any of it.",

@@ -274,7 +274,6 @@ fn columns(at: &At<'_>, value: Json) -> Result<Vec<Column>, String> {
 fn column(at: &At<'_>, value: Json) -> Result<Column, String> {
     let mut parts = Parts::of(at, value)?;
     let align = word(&[("left", Align::Left), ("right", Align::Right)]);
-    let cut = word(&[("end", Cut::End), ("start", Cut::Start)]);
     let column = Column {
         width: parts.may("width", cells)?,
         min: parts.may("min", cells)?.unwrap_or_default(),
@@ -286,14 +285,19 @@ fn column(at: &At<'_>, value: Json) -> Result<Column, String> {
     Ok(column)
 }
 
+fn cut(at: &At<'_>, value: Json) -> Result<Cut, String> {
+    word(&[("end", Cut::End), ("start", Cut::Start)])(at, value)
+}
+
 fn row(at: &At<'_>, value: Json) -> Result<Row, String> {
     let mut parts = Parts::of(at, value)?;
     let row = Row {
         spans: parts.must("spans", many(span))?,
+        left: parts.may("left", many(span))?.unwrap_or_default(),
         right: parts.may("right", many(span))?.unwrap_or_default(),
+        cut: parts.may("cut", cut)?.unwrap_or_default(),
         file: parts.may("file", file)?,
         link: parts.may("link", text)?,
-        ..Row::default()
     };
     parts.end();
     Ok(row)

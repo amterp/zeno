@@ -65,7 +65,10 @@ fn examples() -> Vec<Json> {
         "text": "fig", "fg": "blue", "bg": "#a42e80", "bold": true, "dim": false,
         "file": file, "link": "https://example.com",
     });
-    let row = json!({ "spans": [span], "right": [span], "file": file, "link": "x:y" });
+    let row = json!({
+        "spans": [span], "left": [span], "right": [span], "cut": "start", "file": file,
+        "link": "x:y",
+    });
     examples.push(json!({
         "type": "update", "handled": 3, "focus": "fruit", "act": ["fruit.down"], "notice": "hi",
         "pieces": [{

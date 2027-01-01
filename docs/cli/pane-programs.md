@@ -153,6 +153,10 @@ A row has `spans`, each with a `text` and optionally `fg`, `bg`, `bold`, `dim`, 
 color is one of the theme's, such as `blue` or `bright_red`, or a hex value. A row with a `file` of its
 own, beside `spans`, can be dragged out of the pane.
 
+**`left` and `right` hold spans that stay at the edges of a row**, such as a line's number. `spans` too
+long for the room between lose their end, or their start with `"cut": "start"`, which suits a path. In a
+list with `"wrap": true` they go on below instead, after `left`.
+
 **A list is bound to fields by name.** With `"selected": "selected"`, Zeno sets the field `selected` to
 the key of the item the person moves to and sends you `changed`. Set the field yourself, and the list
 moves there. `filter`, `top` and `follow` work the same way. Arrows, `j`, `k`, `/`, the wheel and clicks
@@ -165,7 +169,7 @@ its place. Under another name it starts at its top.
 
 **The simple way is to send them all.** Zeno keeps them, filters them and shows those on screen:
 
-    Program: {"type": "update", "handled": 5, "items": [{"source": "fruit", "set": [{"key": "fig", "row": {"spans": [{"text": "fig"}]}}, {"key": "pear", "row": {"spans": [{"text": "pear"}]}}]}, {"source": "log", "append": [{"key": 101, "text": "ready", "row": {"spans": [{"text": "101 ", "dim": true}, {"text": "ready"}]}}]}]}
+    Program: {"type": "update", "handled": 5, "items": [{"source": "fruit", "set": [{"key": "fig", "row": {"spans": [{"text": "fig"}]}}, {"key": "pear", "row": {"spans": [{"text": "pear"}]}}]}, {"source": "log", "append": [{"key": 101, "text": "ready", "row": {"left": [{"text": "101 ", "dim": true}], "spans": [{"text": "ready"}]}}]}]}
 
 A `key` is a string, a whole number or a file, and no two items of a list have the same. A filter
 searches `text`, or the key without one. `value` is what `zeno pane items` prints for the item. The

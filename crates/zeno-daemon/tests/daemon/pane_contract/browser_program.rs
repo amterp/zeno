@@ -115,7 +115,7 @@ impl<W: Write + 'static> Browser<W> {
         let name = Path::new(path).file_name().map_or("/".into(), |name| name.to_string_lossy());
         more["title"] = name.into();
         more["pieces"] = json!([
-            { "type": "line", "row": { "spans": [{ "text": path, "bold": true }] } },
+            { "type": "line", "row": { "spans": [{ "text": path, "bold": true }], "cut": "start" } },
             { "type": "list", "id": "entries", "source": path, "asks": true,
               "selected": "selected", "filter": "filter", "empty": "Nothing here" },
         ]);
