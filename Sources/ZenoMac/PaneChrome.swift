@@ -211,6 +211,9 @@ public final class PaneChrome: NSView {
   var canvas: CanvasView? { content as? CanvasView }
   var supportsFind: Bool { terminal != nil || canvas != nil }
 
+  /// The pane's type draws it, so it may show a list with more items than its rows.
+  var isRows = false
+
   /// Called when somebody clicks this pane, meaning they want the keyboard here.
   public var onFocusRequested: ((String) -> Void)?
 

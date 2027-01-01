@@ -48,6 +48,8 @@ struct Place {
     seen_top: Option<Key>,
     /// The list shows its filter in a row of its own.
     shows_filter: bool,
+    /// The source has still to say where a move or a filter takes the list.
+    is_moving: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,6 +72,12 @@ pub enum RowsInput {
     Wheel {
         piece: String,
         rows: isize,
+    },
+    /// Move a list to the item at this position among those its filter leaves. The keys stay where
+    /// they are.
+    Reveal {
+        list: String,
+        index: usize,
     },
 }
 
@@ -130,6 +138,24 @@ impl Move {
     ];
 }
 
+/// Refuses a command that no list has. Which lists there are is known once the type has drawn.
+pub fn check_command(command: &str) -> Result<(), String> {
+    read_command(command).map(drop)
+}
+
+fn read_command(command: &str) -> Result<(Option<&str>, Move), String> {
+    let (id, verb) = match command.split_once('.') {
+        Some((id, verb)) => (Some(id), verb),
+        None => (None, command),
+    };
+    let found = Move::ALL.iter().find(|(_, name, _)| *name == verb);
+    let step = found.map(|(step, ..)| *step).ok_or_else(|| {
+        let known = Move::ALL.map(|(_, name, _)| name).join(", ");
+        format!("a list has no command `{verb}`, only {known}")
+    })?;
+    Ok((id, step))
+}
+
 impl Board {
     pub fn new(size: Size, clusters: Clusters) -> Board {
         Board {
@@ -159,6 +185,12 @@ impl Board {
         }
         self.give_keys(id);
         Ok(())
+    }
+
+    /// Lets the next [`Board::set_pieces`] choose who has the keys.
+    pub fn clear_focus(&mut self) {
+        self.focus = None;
+        self.filtering = false;
     }
 
     fn give_keys(&mut self, id: &str) {
@@ -224,6 +256,12 @@ impl Board {
         }
     }
 
+    /// Whether a list has still to hear where a move or a filter takes it. Until then its field
+    /// names an item that the person has left.
+    pub fn is_moving(&self) -> bool {
+        self.places.values().any(|place| place.is_moving)
+    }
+
     /// Whether a list has a row for its filter: while it is edited and while it hides items. Not
     /// when an input of the type's shows it already.
     fn shows_filter(&self, list: &List, fields: &JsonMap) -> bool {
@@ -240,17 +278,16 @@ impl Board {
         })
     }
 
+    /// Whether [`Board::command`] knows a command, whatever list it is for.
+    pub fn is_command(command: &str) -> bool {
+        let verb = command.split_once('.').map_or(command, |(_, verb)| verb);
+        Move::ALL.iter().any(|(_, name, _)| *name == verb)
+    }
+
     /// Runs a command: `down` for the list that has the keys, `files.down` for a list by its id.
     pub fn command(&mut self, command: &str, fields: &mut JsonMap) -> Result<(), String> {
-        let (id, verb) = match command.split_once('.') {
-            Some((id, verb)) => (Some(id), verb),
-            None => (None, command),
-        };
-        let Some((step, ..)) = Move::ALL.iter().find(|(_, name, _)| *name == verb) else {
-            let known = Move::ALL.map(|(_, name, _)| name).join(", ");
-            return Err(format!("a list has no command `{verb}`, only {known}"));
-        };
-        self.go(id, *step, fields)
+        let (id, step) = read_command(command)?;
+        self.go(id, step, fields)
     }
 
     /// Moves the list `id`, or the one that has the keys, or else the first.
@@ -278,6 +315,26 @@ impl Board {
 
     /// Scrolls the list `id`. What it has selected stays, while that is on screen.
     fn wheel(&mut self, id: &str, rows: isize, fields: &mut JsonMap) -> Outcome {
+        self.with_place(id, fields, |place, list, height, fields| {
+            place.scroll_by(list, rows, height, fields);
+        })
+    }
+
+    fn reveal(&mut self, id: &str, index: usize, fields: &mut JsonMap) -> Outcome {
+        self.with_place(id, fields, |place, list, height, fields| {
+            let height = place.rows_for_items(list, height);
+            let furthest = list.furthest(list.source.shown().page.matching, height);
+            place.go_to(list, Target::Index(index), furthest, fields);
+        })
+    }
+
+    /// Moves the list `id` in some way.
+    fn with_place(
+        &mut self,
+        id: &str,
+        fields: &mut JsonMap,
+        go: impl FnOnce(&mut Place, &List, usize, &mut JsonMap),
+    ) -> Outcome {
         let pieces = Arc::clone(&self.pieces);
         let list = pieces.iter().zip(self.heights()).find_map(|(piece, height)| match piece {
             Piece::List(list) if list.id == id => Some((list, height)),
@@ -285,7 +342,7 @@ impl Board {
         });
         let Some((list, height)) = list else { return Outcome::Ignored };
         let place = self.places.entry(list.id.clone()).or_default();
-        place.scroll_by(list, rows, height, fields);
+        go(place, list, height, fields);
         place.settle(list, height, fields);
         Outcome::Done
     }
@@ -329,6 +386,7 @@ impl Board {
             }),
             RowsInput::Click(under) => Ok(self.click(&under, fields)),
             RowsInput::Wheel { piece, rows } => Ok(self.wheel(&piece, rows, fields)),
+            RowsInput::Reveal { list, index } => Ok(self.reveal(&list, index, fields)),
         }
     }
 
@@ -590,7 +648,15 @@ impl Place {
             if let Some(follow) = &list.follow {
                 fields.insert(follow.clone(), true.into());
             }
-        } else if target != Target::Index(furthest) {
+            self.moving = Some(target);
+        } else {
+            self.go_to(list, target, furthest, fields);
+        }
+    }
+
+    /// Moves the list to a place, and stops holding it at its end unless that is there.
+    fn go_to(&mut self, list: &List, target: Target, furthest: usize, fields: &mut JsonMap) {
+        if target != Target::Index(furthest) {
             list.unfollow(fields);
         }
         self.moving = Some(target);
@@ -624,6 +690,7 @@ impl Place {
             let source = Some(Arc::clone(&list.source));
             *self = Place { source, shows_filter: self.shows_filter, ..Place::default() };
         }
+        self.is_moving = false;
         let height = self.rows_for_items(list, height);
         let field = list.selected.as_ref().or(list.top.as_ref());
         let key = field.and_then(|field| fields.get(field)).and_then(Key::from_json);
@@ -648,13 +715,29 @@ impl Place {
                 (None, None) if field.is_some() => From::Index(0),
                 (None, None) => around(self.at.unwrap_or(0)),
             };
-            let asked = Asked { filter: filter.unwrap_or_default().to_string(), from, count };
+            let filter = filter.unwrap_or_default().to_string();
+            let asked = Asked { filter, from, count, ..Asked::default() };
             list.source.ask(asked.clone());
             let shown = list.source.shown();
-            if shown.asked != asked || shown.state != State::Ready {
+            let page = &shown.page;
+            let same_items = shown.asked.filter == asked.filter;
+            // The item that a move goes to is most often among those on and around the screen, and
+            // then the move need not wait for the machine the list is on.
+            let target = self.moving.map(|target| match target {
+                Target::Index(index) => index,
+                Target::End => page.matching.saturating_sub(1),
+            });
+            let has_target = target.is_some_and(|index| page.item(index).is_some());
+            let answers = shown.asked == asked || (same_items && has_target);
+            if !answers || shown.state != State::Ready {
+                let will_answer = match shown.state {
+                    State::Ready => true,
+                    State::Loading => page.total > 0,
+                    State::NotConnected(_) | State::Failed(_) => false,
+                };
+                self.is_moving = will_answer && (self.moving.is_some() || !same_items);
                 return;
             }
-            let page = &shown.page;
             let furthest = list.furthest(page.matching, height);
             let index = match (self.moving, page.at, &key) {
                 (Some(Target::Index(index)), ..) => index,

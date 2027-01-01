@@ -230,7 +230,7 @@ impl Typed {
         let filter = shown.asked.filter.clone();
         let (done, page) = mpsc::channel();
         let read = source.page(
-            Asked { filter: filter.clone(), from: From::Index(first), count },
+            Asked { filter: filter.clone(), from: From::Index(first), count, ..Asked::default() },
             Box::new(move |page| {
                 let _ = done.send(page);
             }),

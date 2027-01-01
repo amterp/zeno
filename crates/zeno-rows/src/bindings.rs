@@ -50,12 +50,8 @@ impl<T> Default for Chords<T> {
 
 impl<T> Chords<T> {
     fn read(keys: impl IntoIterator<Item = (String, T)>) -> (Chords<T>, Vec<String>) {
-        let known_as = |written: &str| {
-            // A chord's case says nothing, so that `Cmd+D` is `cmd+d`. Alone, a capital does.
-            let capital = written.len() == 1 && written.as_bytes()[0].is_ascii_uppercase();
-            if capital { format!("shift+{written}") } else { written.to_string() }
-        };
-        let entries = keys.into_iter().map(|(written, does)| (known_as(&written), (written, does)));
+        let entries =
+            keys.into_iter().map(|(written, does)| (with_shift(&written), (written, does)));
         let entries: HashMap<String, (String, T)> = entries.collect();
         let (set, refused) = ChordSet::read(entries.keys().cloned());
         (Chords { set, entries }, refused)
@@ -67,6 +63,13 @@ impl<T> Chords<T> {
         let typed = || self.entries.get(typed(key).filter(|text| text.len() == 1)?);
         found.or_else(typed).map(|(written, does)| (written.as_str(), does))
     }
+}
+
+/// The chord that a key is, which for `G` is shift and the letter. The case of any other chord says
+/// nothing, so that `Cmd+D` is `cmd+d`.
+pub fn with_shift(written: &str) -> String {
+    let capital = written.len() == 1 && written.as_bytes()[0].is_ascii_uppercase();
+    if capital { format!("shift+{written}") } else { written.to_string() }
 }
 
 /// The text that `key` types, if it types any. Not that of a chord, such as `alt+b`.
@@ -173,11 +176,10 @@ mod tests {
 
     #[test]
     fn every_key_that_zeno_gives_a_meaning_reads() {
-        let press = |chord| Chord::parse(chord).unwrap().pressed();
+        let press = |chord: &str| Chord::parse(chord).unwrap().pressed();
         for (step, _, chords) in Move::ALL {
             for chord in chords {
-                let chord = if *chord == "G" { "shift+g" } else { chord };
-                assert_eq!(of_lists(&press(chord)), Some(Step::Move(step)), "{chord}");
+                assert_eq!(of_lists(&press(&with_shift(chord))), Some(Step::Move(step)), "{chord}");
             }
         }
         assert_eq!(of_inputs(&press("alt+b")), Some(Edit::Go(To::WordLeft)));

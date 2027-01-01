@@ -1,4 +1,5 @@
-//! `test.on_screen`: a line with everything its list was told of being on screen, oldest first.
+//! `test.on_screen`: a line with everything its list was told of being on screen, oldest first. A
+//! key takes the list out of the pane, and the next puts it back.
 
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -54,14 +55,12 @@ fn run(hears: &Receiver<Told>, view: &ViewHandle) {
     let source: Arc<dyn ListSource> = Arc::new(Overheard { list, told });
     let mut board = Board::new(Size { cols: 0, rows: 0 }, zeno_vt::clusters);
     let mut so_far = Vec::new();
+    let mut is_drawn = true;
     loop {
         match hears.recv_timeout(Duration::from_millis(5)) {
             Ok(Told::Open { size, .. }) => board.resize(size.expect("rows have a size")),
             Ok(Told::Resized(size)) => board.resize(size),
-            Ok(Told::Input(queued)) => {
-                queued.ignored();
-                continue;
-            }
+            Ok(Told::Input(queued)) => is_drawn ^= queued.input().is_some(),
             Err(RecvTimeoutError::Timeout) => match listens.try_recv() {
                 Ok(is_on_screen) => so_far.push(is_on_screen),
                 Err(_) => continue,
@@ -69,10 +68,10 @@ fn run(hears: &Receiver<Told>, view: &ViewHandle) {
             Ok(Told::Closing) | Err(RecvTimeoutError::Disconnected) => return,
             Ok(_) => continue,
         }
-        let pieces = vec![
-            Piece::Line(Row::plain(format!("told {so_far:?}"))),
-            Piece::List(List::new("items", Arc::clone(&source))),
-        ];
+        let mut pieces = vec![Piece::Line(Row::plain(format!("told {so_far:?}")))];
+        if is_drawn {
+            pieces.push(Piece::List(List::new("items", Arc::clone(&source))));
+        }
         board.set_pieces(pieces).expect("the pieces are right");
         let mut fields = JsonMap::new();
         board.settle(&mut fields);

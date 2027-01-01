@@ -529,6 +529,24 @@ fn a_reload_with_a_refused_text_or_keymap_keeps_both_running_chord_blocks() {
     let _ = std::fs::remove_file(&config);
 }
 
+#[test]
+fn the_bindings_say_which_chords_the_config_file_turns_into_text() {
+    let _turn = zeno::testing::fresh_session();
+    let config = zeno_harness::scratch_home("text-bindings").join("config.toml");
+    std::fs::write(&config, "[text]\n\"cmd+j\" = \"x\"\n").unwrap();
+    assert!(is_ok(&answer(&Request::new(request::Payload::Startup(Startup {
+        config_path: config.to_string_lossy().into_owned(),
+        ..Startup::default()
+    })))));
+    let asked = answer(&Request::new(request::Payload::ReadBindings(zeno::proto::ReadBindings {})));
+    let Some(response::Payload::Bindings(bindings)) = asked.payload else {
+        panic!("expected the bindings, got {asked:?}")
+    };
+    let text: Vec<_> =
+        bindings.text.iter().map(|text| (text.key.as_str(), text.modifiers.as_slice())).collect();
+    assert_eq!(text, [("KeyJ", ["super".to_string()].as_slice())]);
+}
+
 /// Which key zooms, as the core would tell a shell building its menu.
 fn zoom_chord() -> Option<String> {
     let response =

@@ -21,6 +21,11 @@ nothing, and `describe` says so. Use `zeno pane send`, `read` and `wait` on a pa
 
 Add `--json` to any of them for the message that the API gives (`zeno docs api`).
 
+`describe` lists the keys that the type takes, and marks each one that never reaches the pane because
+Zeno uses it, by default or in your `config.toml`. The open window says which those are, so with no
+window open none is marked. A shortcut that macOS catches for Zeno in every app is not marked either.
+With `--json` they are in `hidden_keys`, which is left out when no window answers.
+
 ## Reading a list
 
 `zeno pane read` gives what is drawn, cut to the pane's width. `items` gives what a list holds, one

@@ -59,6 +59,7 @@ mod messaging;
 mod migration;
 mod on_screen;
 mod opencode_live;
+mod opens_on;
 mod overlays;
 #[cfg(target_os = "macos")]
 mod own_app;

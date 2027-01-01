@@ -23,19 +23,19 @@ use crate::crew::StateId;
 use crate::diagnostics::slow_handler_threshold;
 use crate::host::{
     BannerAnswer, ExecId, ExecResult, JsonMap, Kind, Observation, PanePlacement, PluginIdentity,
-    ProcessEvent, ProcessId, Publication, SpawnExit, Subject, World, ending_of,
+    ProcessEvent, ProcessId, Publication, SpawnBatch, SpawnExit, Subject, World, ending_of,
 };
 use crate::loader::{Layer, PluginSource};
 use crate::operations::{HeldEnding, Operation, WatchRun};
 use crate::pane_code::Told;
 use crate::pane_jobs::Answered;
-use crate::pane_run::{self, Doing, Meant, PaneRun};
+use crate::pane_run::{self, Doing, Meant, PaneRun, source_changed};
 use crate::pane_type::TypeRead;
 use crate::plugin::{
     self, Env, HandlerWorld, Newest, Phase, PluginParts, Role, Settled, Shared, Suspending,
 };
 use crate::plugin_io;
-use crate::plugin_process::{self, ProcessCallback, ProcessCallbackKind};
+use crate::plugin_process::{self, ProcessCallback, ProcessCallbackKind, SpawnHandlers};
 use crate::prompt::{MOST_WAITING, Prompt};
 use crate::runtime::{
     Call, HANDING_OVER, Outcome, Ran, describe, fields, impact_of, is_memory_error, settle_pane,
@@ -885,6 +885,7 @@ impl Instance {
             Task::BeginJob(id) => self.begin_job(id),
             Task::Answered(answered) => self.job_answered(answered),
         }
+        self.take_kept_inputs();
     }
 
     /// Ends what a pane's code left running, once the pane has no use for it. A plugin's is ended
@@ -2328,6 +2329,9 @@ impl Instance {
         match event {
             ProcessEvent::SpawnStarted(id, result) => self.spawn_started(id, result),
             ProcessEvent::Lines(id, batches) => {
+                if self.lines_into_list(id, &batches) {
+                    return;
+                }
                 for batch in batches {
                     let callback = {
                         let mut state = self.shared.state();
@@ -2357,6 +2361,11 @@ impl Instance {
                 .filter_map(|(key, value)| Some((key.to_string(), value?)))
                 .collect();
                 self.shared.log_spawn("plugin.spawn.exited", id, record);
+                if let Some(list) = &spawn.into {
+                    // One that printed nothing leaves an empty list, and not one that loads.
+                    let _ = list.append(Vec::new());
+                    source_changed(&self.shared);
+                }
                 if let Some(callback) = spawn.exit {
                     self.call_process(callback, 0, |lua| plugin_process::exit_table(lua, &exit));
                 }
@@ -2369,6 +2378,28 @@ impl Instance {
             }
         }
         self.settle();
+    }
+
+    /// Adds a program's lines to the list that it was started for, if there is one. No handler runs
+    /// meanwhile, so none that fails can take them back.
+    fn lines_into_list(&mut self, id: ProcessId, batches: &[SpawnBatch]) -> bool {
+        let into = |spawn: &SpawnHandlers| spawn.into.clone();
+        let Some(list) = self.shared.state().spawns.get(&id).and_then(into) else { return false };
+        for batch in batches {
+            if let Err(why) = list.append(plugin_process::line_items(batch)) {
+                self.shared.stop_spawn(id, "list_full");
+                self.say_in_pane(&Fault::wrong(format!(
+                    "zeno.spawn: the program was stopped, since the list it prints into is full: \
+                     {why}. `max_items` in `zeno.list` has the oldest go"
+                )));
+                break;
+            }
+            let mut state = self.shared.state();
+            state.spawn_lines_delivered =
+                state.spawn_lines_delivered.saturating_add(batch.lines.len() as u64);
+        }
+        source_changed(&self.shared);
+        true
     }
 
     fn spawn_started(&mut self, id: ProcessId, result: Result<(), crate::host::IoFailure>) {

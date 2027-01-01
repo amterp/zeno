@@ -47,7 +47,7 @@ function methods:open_pane(opts)
   end
   return opened, call("open_pane", opened, given)
 end
-function methods:act() error_("view:act moves a list, and this pane holds none", 2) end
+function methods:act(command) held.act(command) end
 
 local view = setmetatable_({}, {
   __index = function(_, name)

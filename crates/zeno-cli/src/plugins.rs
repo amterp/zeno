@@ -959,10 +959,12 @@ fn report_json(report: &daemon_proto::PluginReport, machine: &str, socket: &str)
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn action(
     task: &ActionTask,
     socket: Option<&str>,
     no_window: bool,
+    here: Option<&Path>,
     environment: &BTreeMap<String, String>,
     json_mode: bool,
     out: &mut impl Write,
@@ -1005,6 +1007,7 @@ pub(crate) fn action(
             arguments,
             socket,
             no_window,
+            here,
             environment,
             json_mode,
             out,
@@ -1021,13 +1024,14 @@ fn run_action_task(
     arguments: &[String],
     socket: Option<&str>,
     no_window: bool,
+    here: Option<&Path>,
     environment: &BTreeMap<String, String>,
     json_mode: bool,
     out: &mut impl Write,
     errors: &mut impl Write,
 ) -> i32 {
-    let args_json = match values_by_name(arguments).map_err(Trouble::Refused) {
-        Ok(args) => Value::Object(args).to_string(),
+    let mut args = match values_by_name(arguments).map_err(Trouble::Refused) {
+        Ok(args) => args,
         Err(trouble) => return crate::report(&trouble, json_mode, errors),
     };
     if action.starts_with("core.") {
@@ -1041,7 +1045,7 @@ fn run_action_task(
         let request = zeno_proto::Request {
             payload: Some(zeno_proto::request::Payload::RunAction(zeno_proto::RunAction {
                 action: action.to_string(),
-                args_json,
+                args_json: Value::Object(args).to_string(),
                 pane: pane.unwrap_or_default().to_string(),
                 daemon_id: daemon.unwrap_or_default().to_string(),
                 ..zeno_proto::RunAction::default()
@@ -1081,6 +1085,14 @@ fn run_action_task(
         Ok(target) => target,
         Err(trouble) => return crate::report(&trouble, json_mode, errors),
     };
+    if !args.is_empty() {
+        let declared = declared_args(&target, action);
+        let named = crate::pane_type::name_files(&mut args, &declared, here, environment);
+        if let Err(trouble) = named {
+            return crate::report(&trouble, json_mode, errors);
+        }
+    }
+    let args_json = Value::Object(args).to_string();
     let caller_pane = if target.relay.is_none() && target.may_hold_caller(socket, environment) {
         environment.get("ZENO_PANE").cloned().filter(|pane| !pane.is_empty())
     } else {
@@ -1115,6 +1127,23 @@ fn run_action_task(
         }
         Err(trouble) => crate::report(&trouble, json_mode, errors),
     }
+}
+
+/// What `action` declares that it takes. Empty when the daemon does not say, which leaves the words as
+/// they were typed for it to judge.
+fn declared_args(target: &Target, action: &str) -> Vec<zeno_api::TypeParam> {
+    let list = daemon_proto::ListPluginActions {};
+    let answer = ask(target, daemon_proto::session_request::Request::ListPluginActions(list));
+    let Ok(Some(daemon_proto::answer::Detail::PluginActions(listed))) =
+        answer.map(|answer| answer.detail)
+    else {
+        return Vec::new();
+    };
+    let spec = listed.actions.into_iter().find(|spec| spec.id == action);
+    let args = spec.map_or_else(Vec::new, |spec| spec.args);
+    args.into_iter()
+        .map(|arg| zeno_api::TypeParam { name: arg.name, r#type: arg.r#type, ..Default::default() })
+        .collect()
 }
 
 fn core_action_output(payload: Option<zeno_proto::response::Payload>) -> String {
@@ -1793,6 +1822,7 @@ mod tests {
             &[],
             None,
             true,
+            None,
             &env,
             false,
             &mut out,
@@ -1885,6 +1915,7 @@ mod tests {
                 &[],
                 Some(&sock_plain),
                 false,
+                None,
                 &env,
                 false,
                 &mut out,
@@ -1903,6 +1934,7 @@ mod tests {
                 &[],
                 Some(&sock_json),
                 false,
+                None,
                 &env,
                 true,
                 &mut out,

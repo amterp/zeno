@@ -537,6 +537,46 @@ fn events_text_mode_prints_readable_lines() {
 }
 
 #[test]
+fn an_action_gets_the_file_that_a_path_names() {
+    const PLUGIN: &[(&str, &str)] = &[
+        ("plugin.toml", "name = \"test\"\nversion = \"1.0.0\"\napi = \"0.14\"\n"),
+        (
+            "init.lua",
+            r#"
+zeno.action("show", { title = "Show", args = { file = { type = "file" } } }, function(ctx)
+  return { json = { file = ctx.args.file } }
+end)
+"#,
+        ),
+    ];
+    let daemon = Daemon::start_with_plugins(zeno_harness::built_daemon(), &[("test", PLUGIN)]);
+    let home = daemon.root();
+    let run = |word: &str| {
+        let argv = ["action", "run", "test.show", word, "--json"];
+        command(daemon.socket_path(), home, &argv).current_dir("/usr").output().unwrap()
+    };
+    let shown = run("file=lib/../bin");
+    assert!(shown.status.success(), "{shown:?}\n{}", plugins_and_log(&daemon));
+    let shown: Value = serde_json::from_slice(&shown.stdout).unwrap();
+    let file = &shown["json"]["file"];
+    assert_eq!(file["path"], "/usr/bin", "{shown}");
+    assert!(file["daemon"].as_str().is_some_and(|daemon| !daemon.is_empty()), "{shown}");
+
+    let nowhere = run("file=nowhere:/etc/hosts");
+    assert!(!nowhere.status.success(), "{nowhere:?}");
+    let said = String::from_utf8_lossy(&nowhere.stderr);
+    assert!(said.contains("no machine called nowhere"), "{said}\n{}", plugins_and_log(&daemon));
+}
+
+/// Which plugins a daemon runs and what it logged, for a test that failed for want of one.
+fn plugins_and_log(daemon: &Daemon) -> String {
+    let listed =
+        command(daemon.socket_path(), daemon.root(), &["plugin", "list", "--json"]).output();
+    let log = std::fs::read_to_string(daemon.root().join("daemon.log"));
+    format!("plugins: {listed:?}\nlog: {}", log.unwrap_or_default())
+}
+
+#[test]
 fn action_cli_lists_and_runs_a_lua_action_and_events_stream_its_publications() {
     const PLUGIN: &[(&str, &str)] = &[
         ("plugin.toml", "name = \"test\"\nversion = \"1.0.0\"\napi = \"0.3\"\n"),

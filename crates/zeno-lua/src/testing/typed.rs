@@ -7,14 +7,16 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use serde::Deserialize;
 use zeno_core::diagnostics::poison;
 use zeno_core::input::Chord;
-use zeno_rows::Size;
+use zeno_core::pane_type::Content;
+use zeno_rows::{Frame, LaidRow, RowsInput, Size, one_cell_each, with_shift};
 
 use super::FixturePane;
 use super::harness::Harness;
 use crate::command::read_params;
 use crate::host::{Json, JsonMap};
-use crate::pane_code::{Behavior, Call, CallEnd, Sink, Told, Update};
+use crate::pane_code::{Behavior, Call, CallEnd, Ended, Queued, Sink, Told, Update};
 use crate::pane_run::{PaneCode, TypeCode};
+use crate::pane_type::whole_name;
 use crate::runtime::{FirstCommand, PluginType};
 
 /// The size of a pane that a test opens without one.
@@ -43,6 +45,8 @@ struct Held {
     notice: Option<String>,
     failed: Option<String>,
     events: Vec<Json>,
+    /// What a pane of rows shows.
+    frame: Option<Frame>,
     ended: BTreeMap<u64, CallEnd>,
     /// Every call made in the pane.
     called: BTreeSet<u64>,
@@ -71,6 +75,7 @@ impl Sink for Shown {
         if let Some(title) = update.title {
             held.title = Some(title).filter(|title| !title.is_empty());
         }
+        held.frame = update.frame.or(held.frame.take());
         held.notice = update.notice.or(held.notice.take());
         held.ended.extend(update.answers.into_iter().map(|answer| (answer.id, answer.end)));
         held.events.extend(
@@ -100,6 +105,19 @@ impl From<GivenSize> for Size {
     fn from(given: GivenSize) -> Size {
         Size { cols: given.cols, rows: given.rows }
     }
+}
+
+/// A row and a column of a pane, from 1.
+#[derive(Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct GivenCell {
+    row: u16,
+    #[serde(default = "first_column")]
+    col: u16,
+}
+
+fn first_column() -> u16 {
+    1
 }
 
 /// How a call of a method stands.
@@ -148,6 +166,7 @@ impl Harness {
         mut given: JsonMap,
     ) -> Result<FixturePane, String> {
         let wrong = |why: String| format!("t.open_type: {why}");
+        let name = &*whole_name(self.source.id(), name);
         let named = |what: &str, given: Option<Json>| match given {
             None => Ok(JsonMap::new()),
             Some(Json::Object(fields)) => Ok(fields),
@@ -189,12 +208,82 @@ impl Harness {
             .ok_or_else(|| format!("{what}: `{reference}` was not opened by t.open_type"))
     }
 
-    /// Presses a key that the pane's type declares.
+    /// The rows of a pane down to the last that is not blank.
+    pub(super) fn rows_of_type(
+        &mut self,
+        what: &str,
+        reference: &str,
+    ) -> Result<Vec<LaidRow>, String> {
+        let typed = self.typed_pane(what, reference)?;
+        let held = typed.shown.held();
+        let Some(frame) = &held.frame else {
+            return Err(match &held.failed {
+                Some(why) => format!("{what}: the pane shows no rows, since its type broke: {why}"),
+                None => format!("{what}: the pane's type does not draw rows"),
+            });
+        };
+        let mut rows = frame.laid_out(typed.size, one_cell_each).rows;
+        while rows.last().is_some_and(|row| !row.selected && row.text().trim_end().is_empty()) {
+            rows.pop();
+        }
+        Ok(rows)
+    }
+
+    /// Gives a pane of rows an input, and says whether the code came to it or why not.
+    fn rows_input(&mut self, what: &str, reference: &str, input: RowsInput) -> Result<(), String> {
+        let became = Arc::new(Mutex::new(None));
+        let over = {
+            let became = Arc::clone(&became);
+            move |ended| *poison::lock(&became, "plugin.test.input") = Some(ended)
+        };
+        let typed = self.typed_pane(what, reference)?;
+        // The person has read it.
+        typed.shown.held().notice = None;
+        for queued in Queued::together(vec![input], over) {
+            typed.code.tell(Told::Input(queued));
+        }
+        self.settle();
+        let ended = *poison::lock(&became, "plugin.test.input");
+        match ended {
+            Some(Ended::NoText) => {
+                Err(format!("{what}: no input or filter of the pane has the keys, to take text"))
+            }
+            Some(Ended::Unread) => Err(format!("{what}: the code of the pane's type has stopped")),
+            Some(Ended::Done) | None => Ok(()),
+        }
+    }
+
+    /// Types text into the input or the filter that has the keys.
+    pub(super) fn type_text(&mut self, reference: &str, text: String) -> Result<(), String> {
+        self.rows_of_type("t.type_text", reference)?;
+        self.rows_input("t.type_text", reference, RowsInput::Paste(text))
+    }
+
+    pub(super) fn click(&mut self, reference: &str, at: GivenCell) -> Result<(), String> {
+        const WHAT: &str = "t.click";
+        self.rows_of_type(WHAT, reference)?;
+        let typed = self.typed_pane(WHAT, reference)?;
+        let cell = at.row.checked_sub(1).zip(at.col.checked_sub(1));
+        let under = cell.and_then(|cell| {
+            typed.shown.held().frame.as_ref()?.under(cell, typed.size, one_cell_each)
+        });
+        let under = under.ok_or_else(|| {
+            let GivenCell { row, col } = at;
+            format!("{WHAT}: there is no list or input at row {row}, column {col}")
+        })?;
+        self.rows_input(WHAT, reference, RowsInput::Click(under))
+    }
+
+    /// Presses a key: any in a pane of rows, and in any other one that its type declares.
     pub(super) fn type_key(&mut self, reference: &str, chord: &str) -> Result<(), String> {
         let wrong = |why: String| format!("t.key: {why}");
-        let pressed = Chord::parse(chord).map_err(wrong)?;
         let name = self.typed_pane("t.key", reference)?.type_name.clone();
         let declared = self.type_named(&name).and_then(|found| found.read).map_err(wrong)?;
+        if declared.declaration.content == Content::Rows {
+            let pressed = Chord::parse(&with_shift(chord)).map_err(wrong)?.pressed();
+            return self.rows_input("t.key", reference, RowsInput::Key(pressed));
+        }
+        let pressed = Chord::parse(chord).map_err(wrong)?;
         let keys = declared.declaration.keys;
         let Some(chord) = keys.into_iter().find(|key| Chord::parse(key) == Ok(pressed)) else {
             return Err(wrong(format!("`{name}` has no key `{chord}`")));
@@ -259,6 +348,10 @@ impl Harness {
 
     /// What the pane holds, says and has sent.
     pub(super) fn view_of_type(&mut self, reference: &str) -> Result<Json, String> {
+        let rows = self.rows_of_type("t.view", reference).ok();
+        let rows = rows.map(|rows| {
+            rows.iter().map(|row| row.text().trim_end().to_string()).collect::<Vec<_>>()
+        });
         let typed = self.typed_pane("t.view", reference)?;
         let held = typed.shown.held();
         Ok(serde_json::json!({
@@ -268,6 +361,7 @@ impl Harness {
             "notice": held.notice,
             "failed": held.failed,
             "events": held.events,
+            "rows": rows,
         }))
     }
 
@@ -312,6 +406,7 @@ impl Harness {
                     fields: std::mem::take(&mut held.fields),
                     focus: held.focus.take(),
                     title: held.title.take(),
+                    frame: held.frame.take(),
                     events: std::mem::take(&mut held.events),
                     ended,
                     called,

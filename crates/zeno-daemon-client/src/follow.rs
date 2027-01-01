@@ -108,8 +108,7 @@ pub enum Notice {
         name: String,
         data_json: String,
     },
-    /// Every copy this daemon is running that has lasted a second. Only from the daemon on this
-    /// machine, which is the one that copies.
+    /// Every copy this daemon is running that has lasted a second.
     CopiesChanged(Vec<proto::RunningCopy>),
 }
 
@@ -920,7 +919,7 @@ fn canvas_event(canvas: proto::CanvasEvent) -> Option<Notice> {
 /// What an event from a daemon is worth telling, having applied it to the mirror.
 fn notices(event: proto::Event, remote: bool, mirror: &Mutex<Mirror>) -> Vec<Notice> {
     if let Some(proto::event::Event::CopiesChanged(changed)) = event.event {
-        return if remote { Vec::new() } else { vec![Notice::CopiesChanged(changed.copies)] };
+        return vec![Notice::CopiesChanged(changed.copies)];
     }
     match convert::event(event) {
         None => Vec::new(),

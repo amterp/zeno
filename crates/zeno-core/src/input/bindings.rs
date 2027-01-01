@@ -405,6 +405,11 @@ impl Action {
         )
     }
 
+    /// Whether its chord never reaches a pane: neither the pane's type nor its program.
+    pub fn hides_chord_from_panes(self) -> bool {
+        !self.in_text_field() && !self.in_url_canvas()
+    }
+
     /// Whether the omni bar offers it. Not the numbered chords, whose meaning depends on a press
     /// before them; not the actions a text field of Zeno's takes, which the bar's own field
     /// would hold the keyboard from; and not the omni bar itself, either way of opening it.

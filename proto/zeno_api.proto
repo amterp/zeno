@@ -184,7 +184,7 @@
 // TOPIC_PANES holds every pane its daemon runs, each as a whole Pane: in the snapshot, and again
 // in an event when it appears, when anything a client reads of it changes, and an id when it
 // closes. A client replaces what it holds of a pane with each event's. Nothing fires for a pane's
-// output, and a title on its own fires nothing either, since a harness redraws its title while it
+// output, and `title` on its own fires nothing either, since a harness redraws its title while it
 // works; every event and snapshot carries the latest title.
 //
 // `Pane.context_change` says when an agent's context was last cleared or compacted. It is a field
@@ -909,7 +909,8 @@ message PluginActionWhen {
 
 message PluginActionArgument {
   string name = 1;
-  // string, int, number, bool, duration, time, pane or enum.
+  // string, int, number, bool, duration, time, pane, enum, or since 0.18 file: an object with the
+  // `daemon`, `machine` and `path` of one.
   string type = 2;
   // The words an enum may be.
   repeated string values = 3;

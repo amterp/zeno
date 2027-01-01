@@ -491,6 +491,7 @@ compaction/
   init.lua         runs once at load; registers listeners, timers, actions, commands
   lib/*.lua        optional; reached with require("lib.name")
   panes/*.lua      optional; each defines a pane type (section 5.4)
+  panes/*.toml     the same for a type whose code is a program in any language
   tests/*.lua      optional; run by `zeno plugin test`
 ```
 
@@ -621,7 +622,12 @@ shares nothing with the next.
 Since Lua API 0.14, a file in a plugin's `panes/` defines a type of pane (`docs/pane-types.md`, section 4).
 `files/panes/viewer.lua` is the type `files.viewer`. Files in directories below `panes/` define nothing and
 are there to be required. A person's own types go in the `panes/` beside `config.toml` and are named
-`user.<file>`. A plugin with a type needs no `init.lua`.
+`user.<file>`. In `zeno.pane.new`, `view:open_pane` and `t.open_type` a dot in front stands for the plugin that asks:
+`type = ".viewer"` is `files.viewer` in the plugin `files`. A plugin with a type needs no `init.lua`.
+
+**A `.toml` in place of the `.lua` has a program power the type**, in any language (`zeno docs pane-programs`).
+Zeno reads what the type declares from that file and runs nothing to do so. A type has a file of one
+kind: with both, it is refused.
 
 **The file returns one table and does nothing else.** It runs in a Lua state of its own, where `init.lua` does
 not run, under the budgets of a load. It may `require` the plugin's other files, read `zeno.config`, and log.
@@ -638,7 +644,15 @@ the file is right again, open panes keep what they hold and the keys that the ty
 keys do not fall through to the shell. When the plugin is off, does not load or is gone, its types go
 with it, and the keys are the shell's again.
 
-Only `content = "shell"` is taken so far. A type that asks for `rows` or `web` is refused by that name.
+`content` is `"shell"` for a terminal and `"rows"` for rows that the type draws. A type that asks for `web` is
+refused by that name so far.
+
+**A pane opens on the machine its files are on.** When whoever opens it names no machine, that is the one
+machine that all its `file` arguments are on, so its programs work beside them. A pane with no files, or
+with files on several machines, opens where a shell would. `run_on = "workstation"` in the type's table opens its
+panes on the person's own machine instead, for a type that needs a program installed only there. This holds
+for `view:open_pane`, `zeno.pane.new`, the API and `zeno pane new --type`. A helper opens on its parent's
+machine all the same.
 
 #### What a type does in its pane
 
@@ -654,6 +668,7 @@ plugin's store and nothing else. `view` is the first argument of every function 
 | `view.pane`, `view.size` | The pane's id, and its `cols` and `rows`. |
 | `view:emit(name, value)` | Sends one of the type's `events`, whose value is checked against what it declares. |
 | `view:open_pane{ type, args, split }` | Opens a pane beside this one and returns its id at once. It takes what `zeno.pane.new` does, except `operation`, and splits to the right unless told otherwise. Until the pane is there `zeno.pane(id)` has only `pane` and `opening = true`, and it is nil when the pane could not be made. |
+| `view:act(command)` | Moves a list of a pane that holds rows, as a key would: `"down"` or `"files.down"`. |
 | `view:close()` | Closes the pane. |
 | `view:load(name, fn)`, `view:task(name, fn)` | Starts work that may wait, and returns at once. `view:cancel(name)` drops it. |
 | `view.caller` | In a method, the id of the pane it was called from, or nil when that was no pane. Nil elsewhere. |
@@ -739,6 +754,142 @@ A caller that stops waiting does not end the method. Asking again with the same 
 off by the circuit breaker (section 7.3) and the others run on. `changed` and `title` have breakers of their own.
 Both stay on screen until the code starts again. The budgets of section 7.2 hold for each pane by itself, and a
 pane's fields may take 64 KiB as JSON.
+
+#### A type that draws rows
+
+**With `content = "rows"`, `draw(view)` returns what the pane shows**, as pieces from top to bottom. This one
+goes through the directories of a machine:
+
+```lua
+local ui = require("zeno.ui")
+
+local function open_directory(view)
+  view.scratch.entries = zeno.fs.open_list(view.fields.directory)
+end
+
+return {
+  content = "rows",
+  args = { directory = "file" },
+  fields = {
+    directory = { type = "file" },
+    selected = { type = "file", optional = true },
+    filter = { type = "string", default = "" },
+  },
+  open = function(view, args)
+    view.fields.directory = view.fields.directory or args.directory
+    open_directory(view)
+  end,
+  changed = { directory = open_directory },
+  title = function(view) return view.fields.directory.path end,
+  draw = function(view)
+    return {
+      ui.line({ { view.fields.directory.path, bold = true } }),
+      ui.list({
+        id = "entries",
+        source = view.scratch.entries,
+        selected = "selected",
+        filter = "filter",
+        row = function(entry)
+          local bytes = view.size.cols >= 40 and entry.file.size_bytes
+          return {
+            { entry.name, fg = entry.directory and "blue" },
+            right = bytes and { { bytes .. " B", dim = true } },
+            file = entry.file,
+          }
+        end,
+      }),
+    }
+  end,
+  keys = {
+    enter = function(view)
+      local entry = view.scratch.entries:get(view.fields.selected)
+      if entry and entry.directory then
+        view.fields.directory, view.fields.selected = entry.file, nil
+      end
+    end,
+    backspace = function(view)
+      local left = view.fields.directory
+      view.fields.directory, view.fields.selected = zeno.fs.parent(left) or left, left
+    end,
+  },
+}
+```
+
+**`draw` runs after every handler, and when a list has something new.** So a handler only sets fields and fills
+lists, and never says what to draw again. `draw` and `row` may read `view` and keep what they worked out in
+`view.scratch`, and change nothing else. An entry of what `draw` returns that is `nil` or `false` is skipped.
+
+**A narrow pane shows less when `draw` and `row` look at `view.size`.** They run again when the pane gets a new size,
+so this example shows the size of each file only while the pane has 40 columns or more.
+
+| Piece | What it shows |
+|---|---|
+| `ui.line(row)` | One row. |
+| `ui.input{ id, field, prompt, submit, cancel }` | One line of text that a person edits, bound to a `string` field. Return calls `submit(view, text)` and Esc `cancel(view)`. |
+| `ui.list{ id, source, row, ... }` | A row for each item of a list. It scrolls, and answers to the wheel and to clicks. |
+
+**A row is a list of parts, and each part is a table with its text first**: `{ { "M ", fg = "yellow" }, { path } }`.
+A part takes `fg`, `bg`, `bold`, `dim`, `link` and `file`. A color is one of the theme's, such as `"red"` or
+`"bright_red"`, or a hex value. The row itself takes `file` and `link` for what all of it stands for, and `right`,
+a list of parts at the right edge. Any of these may be `false`, as in the example, and is then left out. A part of a row that is `nil` or `false` is empty, so the parts after it keep
+their columns.
+
+| Option of `ui.list` | |
+|---|---|
+| `id` | A name of its own in the pane. |
+| `source` | What `zeno.list`, `zeno.fs.open_list` or `zeno.fs.open_lines` returned. |
+| `row` | `row(item)` returns the row of an item. It runs only for items on screen. |
+| `selected` | The field with the key of the selected item. It has no value while the list is empty, so it is `optional` or has a `default`. Without this option the list only scrolls. |
+| `filter` | The `string` field that `/` edits. The list shows the items that match it. |
+| `top` | The field with the key of the first item on screen. |
+| `follow` | The `bool` field that keeps the list at its end while it is true. |
+| `height` | How many rows it has. Lists without one share what is left. |
+| `wrap` | `true` wraps long rows. |
+| `columns` | Lines up the parts of the rows, one to a column: `{ { width = 6 }, { min = 20 }, { width = 12, drop = 1 } }`. A column takes `width` or `min`, and `drop`, `align` and `cut` (`docs/pane-types.md`, section 5.1). Rows with columns do not wrap. |
+| `empty` | What an empty list says. |
+
+**A list and its fields follow each other.** When the person moves, the list sets the field and `changed` runs for
+it. When a handler sets the field, the list moves there. When it names an item that is gone or filtered out, the
+list selects the one that took its place. Nil selects the first. When a list selects its first item after `open`, `changed` runs for that too, though not before the
+first `draw`.
+
+**`zeno.list{ key, text, max_items }` is a list that the type fills**, from any function that may change the pane:
+
+```lua
+view.scratch.prs = zeno.list({ key = "number", text = "title" })
+view.scratch.prs:set(zeno.json.decode(ran.stdout))
+```
+
+`key` names the part of an item that tells it from the others, and without one items are numbered from 1 as they
+arrive. Two items with one key are refused. `text` names what a filter searches, which is otherwise the key. Past
+`max_items` the oldest go. It says that it loads until the first `:set(items)`, which replaces what it holds, or `:append(items)`, which adds to it. All such lists of a
+pane hold at most 64 MiB together, which `pane_lists_mib` under `[plugins]` sets, and none of it counts as the
+plugin's memory.
+
+**`source:get(key)` returns the item with that key**, and never waits. On a list of files it looks among the items
+that the pane holds now, which are those around the screen, and returns nil for any other.
+
+**`source:items(from, count)` returns some of the items that the filter leaves**, from position `from`, which is 1
+without one, and at most `count` of them, which is 100 without one and never more than 512. A list from `zeno.list`
+answers at once, in any function. A list of files may have to read them from its machine, so there it waits, and only a
+load, a task or a method may call it. If the read fails it returns nil and a message.
+
+**A program can print straight into a list.** `zeno.spawn(argv, { into = list })` adds each line to a `zeno.list` as an
+item `{ text = line }`. The text is what the program printed, so have one that would color its output leave that out. No
+line is lost: a program that prints faster than the list takes the lines waits. The list may not have a `key`, since a
+program may print a line twice. When the pane's lists are full the program is stopped and the pane says so, which
+`max_items` avoids by letting the oldest lines go.
+
+**Every list has keys of its own**: the arrows, `j`, `k`, `g`, `G`, ⌃D, ⌃U, page up and down, `/` to filter, and Tab
+to go to the next list or input. In `keys` a value is a function or a list's command, such as `"down"` for the list
+that has the keys and `"files.down"` for one by its id. The commands are `down`, `up`, `top`, `bottom`,
+`page_down`, `page_up`, `half_page_down` and `half_page_up`. While an input or a filter has the keys, letters go
+there. A handler gives the keys to a piece by setting `view.focus` to its id, and may do so before `draw` has
+returned that piece. The handler fails when `draw` then does not return it.
+
+**A mistake in a piece is an error at the line that made it**, and one in `row` names the list and the item's key.
+`draw` and `row` share one circuit breaker. When it opens, the type stops: the pane keeps its last rows and says why
+until its code starts again. A handler that fails takes back what it put in the type's lists too.
 
 ## HTML canvas events
 
@@ -917,7 +1068,7 @@ there, says that a script's `#!` interpreter may be the missing part.
 zeno.action("revision", { title = "Show Git revision" }, function()
   local ran = zeno.exec({ "git", "rev-parse", "HEAD" }, { cwd = "/path/to/checkout" })
   if ran.ok then return ran.stdout end
-  return { exit = 1, stderr = ran.error or ran.reason or ran.stderr }
+  return { exit = 1, stderr = ran.error }
 end)
 ```
 
@@ -951,10 +1102,10 @@ A process result contains `ok`, `matched`, `exit_code`, `signal`, `stdout`, `std
 `stdout_truncated`, `stderr_truncated`, `timed_out` and `duration_ms`. `ok` means the exit
 code was zero. `matched` is true if the regex matched a stdout line, regardless of exit code.
 `exit_code` and `signal` are present when they apply. Output is returned as Lua
-byte strings. The daemon drains both streams even after reaching their retention limits. A failure
-to start the program has `reason` and may include `error`. Since Lua API 0.14, `error` is also set for a program
-that ran and failed: the last line it wrote to stderr, or how it ended. Only one that did not run to its end
-for a reason of Zeno's has a `reason`.
+byte strings. The daemon drains both streams even after reaching their retention limits. Since Lua API
+0.14, `error` says in words what went wrong with any program that failed: the last line it wrote to stderr,
+how it ended, or why it did not start. Only one that did not run to its end for a reason of Zeno's has a
+`reason`.
 
 Since Lua API 0.14, `cwd` may be a file, `{ daemon, path }`, such as a field of the type `file` holds or
 `zeno.fs.file(path)` makes. The program then runs on that file's machine, in that directory, with the environment
@@ -1008,6 +1159,7 @@ in `env`.
 | `max_batch_bytes` | Bytes retained for a batch, including one byte per line delimiter. Defaults to 4,096 bytes and accepts 1 through 65,536. |
 | `max_line_bytes` | Bytes kept from one line before filtering. Defaults to 16,384 bytes and accepts 1 through 65,536. |
 | `on_lines` | Function called with a batch `{ lines, stream, dropped, truncated }`. |
+| `into` | In a pane type, a `zeno.list` that gets the lines in place of `on_lines`, and loses none of them ([5.4](#54-pane-types)). Lines are then collected for 50 ms by default. Since 0.14. |
 | `on_exit` | Function called after the last batch, with `{ exit_code, signal, reason?, error? }`. The run reports `reason = "error"` if it could not start or read the process, and `error` says why: for a program that could not start, as `zeno.exec` does. |
 
 Lines are byte strings without their newline delimiters. A batch says `stdout`, `stderr`, or
@@ -1015,7 +1167,7 @@ Lines are byte strings without their newline delimiters. A batch says `stdout`, 
 the reader queues up to 64 lines at a time. A line clipped by the line or batch limit sets
 `truncated` on the batch. The reader delivers a final unterminated line when its stream closes.
 
-An admission failure returns `nil, { reason, error? }`. `spawn_limit` means the plugin already
+An admission failure returns `nil, { reason, error }`. `spawn_limit` means the plugin already
 holds its allotment of `[plugins].max_spawns` children on this daemon, 32 by default. Streaming
 uses separate readers and leaves the exec worker pool available.
 
@@ -1041,7 +1193,7 @@ The callback receives `{ pid, already_gone, reason? }`. If the process has alrea
 callback runs after the registering handler with `already_gone = true` and `reason = "gone"`.
 The info table omits `start_time_ns` in that case. A different start time returns the current
 identity and delivers `reason = "pid_reused"` with `already_gone = true`. A registration failure
-returns `nil, { reason, error? }`. `handle:stop()` cancels the watch without signaling any process.
+returns `nil, { reason, error }`. `handle:stop()` cancels the watch without signaling any process.
 The daemon holds up to 256 active PID watches and returns `reason = "watch_limit"` at that limit.
 On Linux, a wall-clock step can change the timestamp returned after a daemon restart. Passing
 the old timestamp can report `pid_reused` for a process that is still running.
@@ -1066,8 +1218,28 @@ the directory above, or nil at the root. Neither reads the disk.
 
 Reads can follow symlinks to regular files. Writes accept regular files or a new path. An atomic
 write syncs the temporary file before the rename. After a crash, the directory can still name
-the previous file. A failed call returns `{ ok = false, reason, error? }`. Reads or writes over the
+the previous file. A failed call returns `{ ok = false, reason, error }`. Reads or writes over the
 byte limit return `reason = "too_large"`. Invalid arguments raise an error.
+
+Since Lua API 0.14, `zeno.fs.copy(files, directory)` copies a list of files and folders into a directory, and a pane's
+code waits for it in a load, a task or a method. The files and the directory can be on any linked machines, each on
+another one if need be. Only a pane has it: in `init.lua`, run `zeno cp`. It returns `{ ok = true, files }` with where
+each file is now, in the order given.
+
+```lua
+view:task("copy", function()
+  local copied = zeno.fs.copy(view.scratch.picked, view.fields.directory)
+  if not copied.ok then view:fail(copied.error) end
+end)
+```
+
+A name that is taken in the directory gets a number, as in `notes 2.txt`, and nothing is replaced. A copy may take as
+long as it needs. After a second it shows in the window, with a button that cancels it. It also ends when the load, task
+or method that waits for it is canceled. A copy that fails returns `{ ok = false, reason, error, files }`: the files
+before the one that failed have arrived, `files` says where they are, and nothing is left of the one that failed. When a
+file is missing or cannot be read, nothing is copied at all. `reason` is `cancelled` when somebody canceled it,
+`unreachable` when a machine is not connected, `io_error` for what `error` says, and `unknown` when a connection was
+lost at a moment when files may have arrived.
 
 Since Lua API 0.14, two calls give a list for a pane to show. Its items stay out of Lua, so a directory of 100,000
 entries or a log of a gigabyte costs the plugin's memory nothing.
@@ -1085,9 +1257,10 @@ list, so `title` cannot, and `init.lua` has no pane to show one in. A pane holds
 While a window shows the pane, a list of a directory on the daemon's machine is looked at every second, and a file
 there that is followed every 250 ms. A pane that comes back on screen has its lists looked at once right away. A list is
 read again only when it changed, and looked at less often when a look takes long. Every other list reads again when its
-machine was away and is back.
+machine was away and is back. `zeno pane items` looks again first, whatever machine the list is of and whether or not
+a window shows it, but for a file that is not followed.
 
-In `zeno plugin test` both read the files of `t.file_fixture`. A directory of this machine, and a file here that is
+In `zeno plugin test` both read the files of `t.file_fixture`, and `zeno.fs.copy` copies them. A directory of this machine, and a file here that is
 followed, keep up with the fixtures.
 
 ### 7.2 Budgets
@@ -2101,7 +2274,7 @@ or, for `--watch`, `LuaWatched`.
 | `~/.zeno/daemon/<install>.plugins/code/` | Pushed plugins and `manifest.json` (section 10.2). |
 | `~/.zeno/plugins/<name>/` | A person's own plugins, on the machine the app runs on. |
 | `~/.zeno/init.lua` | The `user` plugin. |
-| `~/.zeno/panes/*.lua` | The `user` plugin's pane types (section 5.4). |
+| `~/.zeno/panes/*.lua`, `*.toml` | The `user` plugin's pane types (section 5.4). |
 | `~/.zeno/state/plugin-commands.json` | The CLI's cache of command specs (section 14.2). |
 
 ## 18. The run log

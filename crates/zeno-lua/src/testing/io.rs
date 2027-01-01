@@ -111,6 +111,17 @@ impl Files {
         Ok(())
     }
 
+    pub(super) fn make_directory(
+        &mut self,
+        path: &str,
+        home: &str,
+        now_ms: u64,
+    ) -> Result<(), IoFailure> {
+        let directory = Entry { content: None, modified_at_ms: now_ms };
+        self.entries.insert(path_in_home(path, home)?, directory);
+        Ok(())
+    }
+
     pub(super) fn stat(&self, path: &str, home: &str) -> Result<Option<FileStat>, IoFailure> {
         let path = path_in_home(path, home)?;
         if path

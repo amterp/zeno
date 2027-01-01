@@ -40,7 +40,8 @@ pub(super) struct Lines {
     read_bytes: u64,
     /// How large the file was when it was last looked at.
     size_bytes: u64,
-    sample: Sample,
+    /// Of what was read. None before the first of it.
+    sample: Option<Sample>,
 }
 
 /// The file as it was when it was last looked at.
@@ -86,7 +87,7 @@ impl Lines {
             last_from_bytes: 0,
             read_bytes: 0,
             size_bytes: 0,
-            sample: Sample::default(),
+            sample: None,
         }
     }
 
@@ -104,7 +105,7 @@ impl Lines {
                 return Ok(Now::Same);
             }
             let is_kept = metadata.len() >= self.read_bytes
-                && sample(file, self.read_bytes).is_ok_and(|now| now == self.sample);
+                && sample(file, self.read_bytes).is_ok_and(|now| Some(now) == self.sample);
             if is_kept && (looks_same || metadata.len() > self.read_bytes) {
                 self.seen = seen;
                 self.has_settled = has_settled(&metadata);
@@ -151,9 +152,8 @@ impl Lines {
         self.read_bytes += read as u64;
         // One that got shorter while it was read ends here, and the next look finds out.
         let is_all = read < bytes.len() || self.read_bytes == self.size_bytes;
-        if is_all {
-            self.sample = sample(file, self.read_bytes).map_err(IoFailure::from)?;
-        }
+        // At each step, since the list may be told to look again before it has read all.
+        self.sample = Some(sample(file, self.read_bytes).map_err(IoFailure::from)?);
         Ok(is_all)
     }
 
@@ -247,11 +247,12 @@ impl Lines {
 
     /// What tells a later list whether its lines are the ones that this one had.
     pub(super) fn mark(&self) -> Vec<u8> {
+        let Some(sample) = self.sample else { return Vec::new() };
         let mut mark = Vec::with_capacity(56);
         for part in [self.seen.device, self.seen.inode, self.read_bytes] {
             mark.extend(part.to_be_bytes());
         }
-        mark.extend(self.sample);
+        mark.extend(sample);
         mark
     }
 
@@ -481,6 +482,25 @@ mod tests {
         }
         let shown: Vec<_> = all(&lines).into_iter().map(|(text, _)| text).collect();
         assert_eq!(shown, ["one", "two!", "three", "wo!"]);
+    }
+
+    #[test]
+    fn a_look_at_a_file_that_is_still_being_read_goes_on_with_it() {
+        let scratch = Scratch::new("still-read");
+        let path = scratch.0.join("log");
+        fs::write(&path, "x\n".repeat(STEP_BYTES)).unwrap();
+        let mut lines = Lines::new(path.clone());
+        assert_eq!(lines.look().unwrap(), Now::Again { other: false });
+        assert!(!lines.load().unwrap());
+        assert_eq!(lines.look().unwrap(), Now::Same);
+        assert!(opened(&path).has_lines_of(&lines.mark()), "what was read of it is still there");
+
+        let mut log = OpenOptions::new().append(true).open(&path).unwrap();
+        log.write_all(b"last\n").unwrap();
+        assert_eq!(lines.look().unwrap(), Now::Longer);
+        assert!(!lines.load().unwrap(), "it had the second half and a line left");
+        read_on(&mut lines);
+        assert_eq!(lines.total(), STEP_BYTES + 1);
     }
 
     #[test]

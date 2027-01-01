@@ -1,0 +1,19 @@
+[package]
+name = "zeno-pane-program"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+zeno-core.workspace = true
+zeno-lua.workspace = true
+zeno-rows.workspace = true
+
+[dev-dependencies]
+boon.workspace = true
+conformance.workspace = true
+zeno-vt.workspace = true
+
+[lints]
+workspace = true

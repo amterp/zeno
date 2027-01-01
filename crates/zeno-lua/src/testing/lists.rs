@@ -4,13 +4,13 @@
 //! changes a file. Any other list is read again when it is told to, or when its machine is back.
 //! The same lists keep up in a daemon.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use zeno_core::diagnostics::poison;
 use zeno_core::file_ref::{FileKind, FileRef};
 use zeno_rows::{
-    Asked, EntryName, From, Item, Key, ListSource, Page, Paged, Search, Shown, State, Ticket,
-    line_text,
+    Asked, EntryName, Item, Key, ListSource, Page, Paged, Search, Shown, State, Ticket, line_text,
 };
 
 use super::host::RecordingHost;
@@ -18,7 +18,10 @@ use crate::host::{FileList, IoFailure, Wake};
 
 /// The lists that are open, which a change of the files is told to.
 #[derive(Clone, Debug, Default)]
-pub(super) struct Lists(Arc<Mutex<Vec<Weak<FixtureList>>>>);
+pub(super) struct Lists {
+    open: Arc<Mutex<Vec<Weak<FixtureList>>>>,
+    hold_answers: Arc<AtomicBool>,
+}
 
 impl Lists {
     pub(super) fn open(
@@ -33,17 +36,32 @@ impl Lists {
             file: file.clone(),
             of,
             wake,
+            holds_answers: Arc::clone(&self.hold_answers),
             held: Mutex::new(Held::default()),
         });
         list.read();
-        poison::lock(&self.0, "plugin.test.lists").push(Arc::downgrade(&list));
+        poison::lock(&self.open, "plugin.test.lists").push(Arc::downgrade(&list));
         list
     }
 
     fn all(&self) -> Vec<Arc<FixtureList>> {
-        let mut lists = poison::lock(&self.0, "plugin.test.lists");
+        let mut lists = poison::lock(&self.open, "plugin.test.lists");
         lists.retain(|list| list.strong_count() > 0);
         lists.iter().filter_map(Weak::upgrade).collect()
+    }
+
+    /// Keeps the answers to what is asked from now on, or gives those that were kept.
+    pub(super) fn hold_answers(&self, holds: bool) {
+        self.hold_answers.store(holds, Ordering::SeqCst);
+        for list in self.all().into_iter().filter(|_| !holds) {
+            let mut held = list.held();
+            let is_new = held.answered != held.asked;
+            held.answered = held.asked.clone();
+            drop(held);
+            if is_new {
+                (list.wake)();
+            }
+        }
     }
 
     /// Has each list of this machine's files look at them again.
@@ -70,6 +88,7 @@ struct FixtureList {
     file: FileRef,
     of: FileList,
     wake: Wake,
+    holds_answers: Arc<AtomicBool>,
     held: Mutex<Held>,
 }
 
@@ -82,15 +101,20 @@ impl std::fmt::Debug for FixtureList {
 #[derive(Debug)]
 struct Held {
     items: Vec<Item>,
+    /// The items when they could last be read.
+    known: Vec<Item>,
     state: State,
     asked: Asked,
+    /// What the answer there is now is to.
+    answered: Asked,
     generation: u64,
 }
 
 impl Default for Held {
     fn default() -> Held {
-        let asked = Asked { filter: String::new(), from: From::Index(0), count: 0 };
-        Held { items: Vec::new(), state: State::Loading, asked, generation: 0 }
+        let [items, known] = [Vec::new(), Vec::new()];
+        let [asked, answered] = [Asked::default(), Asked::default()];
+        Held { items, known, state: State::Loading, asked, answered, generation: 0 }
     }
 }
 
@@ -109,8 +133,10 @@ impl FixtureList {
             Err(why) => (Vec::new(), State::Failed(why.worded().error.unwrap_or_default())),
             Ok(items) => (items, State::Ready),
         };
-        let is_other = state == State::Ready && !has_lines_of(&items, &held.items);
-        held.generation += u64::from(is_other);
+        if state == State::Ready {
+            held.generation += u64::from(!has_lines_of(&items, &held.known));
+            held.known.clone_from(&items);
+        }
         (held.items, held.state) = (items, state);
     }
 
@@ -143,12 +169,13 @@ fn page_of(items: &[Item], asked: &Asked) -> Result<Page, String> {
     let found = if asked.filter.is_empty() {
         None
     } else {
-        let search = Search::new(&asked.filter)?;
+        let texts = [&asked.filter, &asked.find].into_iter().filter(|text| !text.is_empty());
+        let searches = texts.map(|text| Search::new(text)).collect::<Result<Vec<_>, _>>()?;
         let holds = |item: &Item| match item {
             Item::Entry { name: text, .. } | Item::Line { text, .. } => {
-                search.is_in(text.as_bytes())
+                searches.iter().all(|search| search.is_in(text.as_bytes()))
             }
-            Item::Given { .. } => false,
+            Item::Given { .. } | Item::Made(_) => false,
         };
         let found = items.iter().enumerate().filter(|(_, item)| holds(item));
         Some(found.map(|(position, _)| position).collect::<Vec<_>>())
@@ -200,16 +227,20 @@ fn name_of(item: &Item) -> EntryName {
 /// Every answer is ready at once, so asking wakes nobody.
 impl ListSource for FixtureList {
     fn ask(&self, asked: Asked) {
-        self.held().asked = asked;
+        let mut held = self.held();
+        if !self.holds_answers.load(Ordering::SeqCst) {
+            held.answered = asked.clone();
+        }
+        held.asked = asked;
     }
 
     fn shown(&self) -> Arc<Shown> {
         let held = self.held();
-        let (state, page) = match page_of(&held.items, &held.asked) {
+        let (state, page) = match page_of(&held.items, &held.answered) {
             Ok(page) => (held.state.clone(), page),
             Err(why) => (State::Failed(why), Page::default()),
         };
-        Arc::new(Shown { asked: held.asked.clone(), state, page, generation: held.generation })
+        Arc::new(Shown { asked: held.answered.clone(), state, page, generation: held.generation })
     }
 
     fn reload(&self) {
@@ -218,6 +249,9 @@ impl ListSource for FixtureList {
     }
 
     fn page(&self, asked: Asked, done: Paged) -> Ticket {
+        if self.of != (FileList::Lines { follow: false }) {
+            self.read();
+        }
         let page = {
             let held = self.held();
             match &held.state {
@@ -234,10 +268,13 @@ impl ListSource for FixtureList {
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::mpsc::channel;
+
+    use zeno_rows::From;
 
     use super::*;
     use crate::crew::StateId;
-    use crate::host::Host;
+    use crate::host::{FilesCopied, Host};
 
     struct Opened {
         list: Arc<dyn ListSource>,
@@ -260,13 +297,21 @@ mod tests {
     }
 
     fn asked(filter: &str, from: From) -> Asked {
-        Asked { filter: filter.to_string(), from, count: 3 }
+        Asked { filter: filter.to_string(), from, count: 3, ..Asked::default() }
     }
 
     impl Opened {
         fn texts(&self) -> Vec<String> {
             let page = &self.list.shown().page;
             page.items.iter().map(text_of).collect()
+        }
+
+        /// How many items there are for a page beside the screen.
+        fn total_beside(&self) -> usize {
+            let (pages, page) = channel();
+            let done = Box::new(move |page| pages.send(page).unwrap());
+            let _ticket = self.list.page(asked("", From::Index(0)), done);
+            page.recv().unwrap().unwrap().total
         }
 
         fn wakes(&self) -> usize {
@@ -277,7 +322,7 @@ mod tests {
     fn text_of(item: &Item) -> String {
         match item {
             Item::Entry { name: text, .. } | Item::Line { text, .. } => text.clone(),
-            Item::Given { .. } => panic!("a list of files has {item:?}"),
+            Item::Given { .. } | Item::Made(_) => panic!("a list of files has {item:?}"),
         }
     }
 
@@ -367,6 +412,54 @@ mod tests {
         assert_eq!(near.texts(), ["one", "two"]);
         assert!(near.wakes() > 0);
         assert_eq!((far.texts(), far.wakes()), (vec!["one".into()], 0));
+    }
+
+    #[test]
+    fn a_page_beside_the_screen_is_of_what_is_there_now() {
+        let host = RecordingHost::new();
+        let [here, there] = ["", "far"].map(|daemon| file(daemon, "/a.log"));
+        for log in [&here, &there] {
+            put(&host, log, "one\n");
+        }
+        let far = open(&host, &there, FileList::Lines { follow: true });
+        let still = open(&host, &here, FileList::Lines { follow: false });
+        for log in [&here, &there] {
+            put(&host, log, "one\ntwo\n");
+        }
+        assert_eq!((far.total_beside(), still.total_beside()), (2, 1));
+    }
+
+    #[test]
+    fn a_file_that_comes_back_with_other_lines_is_told_from_the_same_one() {
+        let host = RecordingHost::new();
+        let log = file("", "/a.log");
+        put(&host, &log, "one\n");
+        let lines = open(&host, &log, FileList::Lines { follow: true });
+        let first = lines.list.shown().generation;
+        for (content, is_same) in [("one\ntwo\n", true), ("other\n", false)] {
+            host.fixture_file("/a.log", None).unwrap();
+            assert!(matches!(lines.list.shown().state, State::Failed(_)));
+            put(&host, &log, content);
+            assert_eq!(lines.list.shown().generation == first, is_same, "{content}");
+        }
+    }
+
+    #[test]
+    fn a_directory_shows_an_empty_folder_that_was_copied_into_it() {
+        let host = RecordingHost::new();
+        for path in ["/from/folder/a.txt", "/once/b.txt", "/twice/c.txt"] {
+            put(&host, &file("", path), "text");
+        }
+        let copy = |from: &str, into: &str| {
+            let done = Box::new(|copied: FilesCopied| assert_eq!(copied.failure, None));
+            host.copy_files(StateId::for_test(1), vec![file("", from)], file("", into), done);
+        };
+        copy("/from/folder", "/once");
+        // Only a folder that was copied is there without a file in it.
+        host.fixture_file("/once/folder/a.txt", None).unwrap();
+        let twice = open(&host, &file("", "/twice"), FileList::Entries);
+        copy("/once/folder", "/twice");
+        assert_eq!(twice.texts(), ["folder", "c.txt"]);
     }
 
     #[test]

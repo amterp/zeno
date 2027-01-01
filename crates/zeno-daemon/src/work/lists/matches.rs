@@ -2,7 +2,7 @@
 
 const BITS: usize = u64::BITS as usize;
 
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub(super) struct Matches {
     words: Vec<u64>,
     /// How many items before each word hold it.
@@ -39,6 +39,16 @@ impl Matches {
             self.words.resize(words, 0);
             self.known = known;
         }
+    }
+
+    /// The items that hold what `other` looks for as well.
+    pub(super) fn and(&self, other: &Matches) -> Matches {
+        let mut both = Matches { known: self.known.min(other.known), ..Matches::default() };
+        for (word, other) in self.words.iter().zip(&other.words) {
+            both.before.push(both.count());
+            both.words.push(word & other);
+        }
+        both
     }
 
     /// Forgets the items from `known` on.
@@ -100,6 +110,23 @@ fn bits(mut word: u64) -> impl Iterator<Item = usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn two_are_the_items_that_hold_both() {
+        let made = |items: &[usize], known| {
+            let mut matches = Matches::default();
+            for item in items {
+                matches.skip_to(*item);
+                matches.push(true);
+            }
+            matches.skip_to(known);
+            matches
+        };
+        let both = made(&[1, 64, 70, 200], 300).and(&made(&[1, 2, 70, 130], 140));
+        assert_eq!((both.known(), both.count()), (140, 2));
+        assert_eq!(both.from(0).collect::<Vec<_>>(), [1, 70]);
+        assert_eq!((both.before(70), both.holds(200)), (1, false));
+    }
 
     #[test]
     fn it_counts_and_finds_what_a_plain_list_of_positions_does() {

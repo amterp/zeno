@@ -479,7 +479,8 @@ and `cmd+shift+g` anywhere walk the matches, and landing on one scrolls the pane
 it. `cmd+f` again, or `escape`, closes the bar and gives the pane the keyboard back. It searches the screen that is showing, as Ghostty does: a pane
 whose program has taken the whole terminal - an agent harness, an editor, anything on the
 alternate screen - is searched as that one screen, and its history is searchable again once
-the program gives the terminal back.
+the program gives the terminal back. In a pane of rows with a list it searches the whole list, off
+the screen too, and a match selects its item.
 
 **`copy_mode` moves a cursor through a pane's screen and scrollback and copies text without the
 mouse.** `cmd+shift+c` (or **Pane → Copy Mode**, the omni bar, or `zeno action run

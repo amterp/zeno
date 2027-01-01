@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use crate::host::PluginId;
 use crate::identity::PluginIdentity;
+use crate::pane_type::type_path;
 
 use zeno_core::plugin_code::lua_beside_init;
 pub use zeno_core::plugin_manifest::{Manifest, check_directory_name};
@@ -64,7 +65,8 @@ pub struct PluginSource {
     pub manifest: Manifest,
     pub manifest_toml: Option<String>,
     pub layer: Layer,
-    /// Each `.lua` file by its path inside the plugin, with `/` between parts.
+    /// Each `.lua` file, and each `.toml` that defines a pane type, by its path inside the plugin,
+    /// with `/` between parts.
     pub files: BTreeMap<String, String>,
     /// For a package plugin, the names `[packages.<name>] replaces` lets it take from a
     /// built-in plugin: its own name, and the names of commands a built-in plugin registers.
@@ -72,6 +74,15 @@ pub struct PluginSource {
     /// For a package plugin, the repository its package is fetched from, with `#<directory>`
     /// for a package in a directory of it; empty when whoever pushed the plugin did not say.
     pub repository: String,
+}
+
+/// Whether a plugin's file at `path` is one of [`PluginSource::files`].
+pub fn is_loaded(path: &str) -> bool {
+    is_lua(path) || type_path(path).is_some()
+}
+
+pub(crate) fn is_lua(path: &str) -> bool {
+    Path::new(path).extension().is_some_and(|extension| extension == "lua")
 }
 
 impl PluginSource {
@@ -263,7 +274,7 @@ fn read_user_files(
     let mut files = BTreeMap::new();
     let mut total = 0;
     for (name, path) in paths {
-        let text = read_lua(&path, files.len(), &mut total)?;
+        let text = read_text(&path, files.len(), &mut total)?;
         files.insert(name, text);
     }
     if has_types {
@@ -286,7 +297,7 @@ pub fn read_test_files(paths: &[PathBuf]) -> Result<Vec<(String, String)>, LoadE
             vec![given.clone()]
         };
         for path in found {
-            let text = read_lua(&path, files.len(), &mut total)?;
+            let text = read_text(&path, files.len(), &mut total)?;
             files.push((path.display().to_string(), text));
         }
     }
@@ -369,10 +380,6 @@ fn collect(
             collect(root, &path, depth + 1, files, total)?;
             continue;
         }
-        if path.extension().is_none_or(|extension| extension != "lua") {
-            continue;
-        }
-        let text = read_lua(&path, files.len(), total)?;
         let relative = path
             .strip_prefix(root)
             .unwrap_or(&path)
@@ -380,14 +387,17 @@ fn collect(
             .map(|part| part.as_os_str().to_string_lossy())
             .collect::<Vec<_>>()
             .join("/");
-        files.insert(relative, text);
+        if is_loaded(&relative) {
+            let text = read_text(&path, files.len(), total)?;
+            files.insert(relative, text);
+        }
     }
     Ok(())
 }
 
-/// The text of the Lua file at `path`, the plugin holding `held` files and `total` bytes before
+/// The text of the file at `path`, the plugin holding `held` files and `total` bytes before
 /// it, or why it cannot be one of the plugin's files.
-fn read_lua(path: &Path, held: usize, total: &mut u64) -> Result<String, LoadError> {
+fn read_text(path: &Path, held: usize, total: &mut u64) -> Result<String, LoadError> {
     let unreadable =
         |error: std::io::Error| LoadError(format!("{} could not be read: {error}", path.display()));
     let size = std::fs::metadata(path).map_err(unreadable)?.len();
@@ -481,6 +491,9 @@ mod tests {
             ("notes/y.lua", "-- notes"),
             ("panes/shell.lua", "return { content = 'shell' }"),
             ("panes/lib/names.lua", "return {}"),
+            ("panes/lib/names.toml", ""),
+            ("panes/fruit.toml", "content = 'rows'"),
+            ("notes.toml", ""),
         ] {
             std::fs::create_dir_all(home.join(path).parent().unwrap()).unwrap();
             std::fs::write(home.join(path), text).unwrap();
@@ -493,6 +506,7 @@ mod tests {
                 [
                     "helpers.lua",
                     "init.lua",
+                    "panes/fruit.toml",
                     "panes/lib/names.lua",
                     "panes/shell.lua",
                     "tests/a.lua"

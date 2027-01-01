@@ -75,6 +75,10 @@ it does for `zeno cp`, so write `./devenv:/x` for a file here whose name looks l
 
     zeno pane new --type NAME file=devenv:/srv/app/notes.md
 
+A pane given files opens on the machine they are all on, unless its type always opens on the
+workstation, and `--daemon ID` names another. With no window open a pane is made only on the machine
+the command runs on, so one that belongs on another is refused.
+
 Pass `--no-sidebar` to leave the pane out of the sidebar and its Hidden section. Commands can
 still address it by callsign.
 

@@ -375,6 +375,14 @@ On Linux, about 4 KiB of pointer reports queued after unread keys can hide those
 count Zeno uses to detect a stuck pane. Zeno can miss the hang until a fresh keystroke
 leaves typed input at the end of the queue.
 
+## A key pressed as a pane type's plugin loads again can be lost
+
+While a plugin loads again, the keys pressed in the panes of its types wait for the new code. A key
+pressed just before that may still be waiting behind the old code's work, such as a slow handler, and
+that code begins nothing more once its plugin loads again. Such a key does nothing, and the person
+presses it again. Zeno cannot tell in every case whether the old code had begun with it, and a key
+that runs twice could delete or send something twice.
+
 ## A restart types its resume at the pane's shell
 
 `zeno pane restart` types the resume into the shell the agent leaves, so it needs that shell to
@@ -489,7 +497,7 @@ screen and its history (`zeno docs agents`). It searches what the daemon holds, 
 nothing and scrolls nothing. The matches `cmd+f` shows are Ghostty's own search, running in the
 pane's surface. `zeno action run core.find` opens its bar, but no command can say what to look for
 there or read the matches. The same goes for `cmd+f` in a canvas, whose document `zeno canvas
-read` prints.
+read` prints, and in a list, whose items `zeno pane items` prints.
 
 ## A pane's callsign is not completed
 

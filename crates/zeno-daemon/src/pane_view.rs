@@ -14,7 +14,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt::{self, Debug};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use serde_json::Value as Json;
@@ -28,9 +28,10 @@ pub(crate) use zeno_lua::pane_code::{
     Answer, Behavior, Call, CallEnd, Emitted, Ended, Sink, Told, Update,
 };
 use zeno_lua::pane_run::TypeCode;
-use zeno_rows::{ListSource, Row, Size, Under};
+use zeno_rows::{ListSource, Row, RowsInput, Size, Under};
 
 use crate::effects::{Reported, Reports};
+use crate::list_find::Searched;
 use crate::pane_history::{Happened, History, Look};
 use crate::pane_screen::PaneScreen;
 use crate::pane_types::TypeIdentity;
@@ -104,6 +105,8 @@ pub(crate) struct View {
     /// Whether the next key changes what the pane says: there is a notice to take away, or the
     /// header has not been told the latest. Any other key takes no lock.
     key_has_work: AtomicBool,
+    /// How many searches of its lists began.
+    finds: AtomicU64,
     held: Mutex<Held>,
 }
 
@@ -213,6 +216,10 @@ fn tell_latest(held: &mut Held) {
     code.tell(Told::Call { id, call });
 }
 
+fn has(lists: &[(String, Arc<dyn ListSource>)], list: &Arc<dyn ListSource>) -> bool {
+    lists.iter().any(|(_, known)| Arc::ptr_eq(known, list))
+}
+
 impl View {
     /// A view with no code running yet.
     pub(crate) fn new(of: ViewOf) -> Arc<View> {
@@ -227,6 +234,7 @@ impl View {
             persister: of.persister,
             reports: of.reports,
             key_has_work: AtomicBool::new(false),
+            finds: AtomicU64::new(0),
             held: Mutex::new(Held {
                 fields,
                 focus,
@@ -425,6 +433,17 @@ impl View {
             }
             return Ok(());
         }
+        self.enter(held, &*code, asked, over)
+    }
+
+    /// Hands the code what an input asks of its pieces, or nothing while too much waits.
+    fn enter(
+        &self,
+        held: &mut Held,
+        code: &dyn Behavior,
+        asked: Vec<RowsInput>,
+        over: Option<Over>,
+    ) -> Result<(), Dropped> {
         if held.queue.catches_up() {
             self.say(held);
         }
@@ -687,9 +706,16 @@ impl View {
         if let Some(frame) = drawn {
             let before = held.drawing.lists();
             held.drawing.set_frame(frame);
-            for (_, list) in held.drawing.lists() {
-                if !before.iter().any(|(_, known)| Arc::ptr_eq(known, &list)) {
+            let after = held.drawing.lists();
+            for (_, list) in &after {
+                if !has(&before, list) {
                     list.on_screen(held.is_on_screen);
+                }
+            }
+            // The type may keep one that it draws no more, and nobody sees that.
+            for (_, list) in &before {
+                if !has(&after, list) {
+                    list.on_screen(false);
                 }
             }
             held.fault = None;
@@ -752,6 +778,34 @@ impl View {
     /// The lists in the pane by their ids, from the top.
     pub(crate) fn lists(&self) -> Vec<(String, Arc<dyn ListSource>)> {
         self.held().drawing.lists()
+    }
+
+    /// The list that find searches. None when the pane shows none.
+    pub(crate) fn searched(&self) -> Option<Searched> {
+        let held = self.held();
+        held.drawing.searched(held.focus.as_deref())
+    }
+
+    /// Gives a search of the pane its number. The one before it has then lost its asker.
+    pub(crate) fn begin_find(&self) -> u64 {
+        self.finds.fetch_add(1, Ordering::Relaxed) + 1
+    }
+
+    pub(crate) fn is_newest_find(&self, number: u64) -> bool {
+        self.finds.load(Ordering::Relaxed) == number
+    }
+
+    /// Moves a list to an item, by its position among those that the list's filter leaves.
+    pub(crate) fn reveal(&self, list: &str, index: usize) -> Result<(), String> {
+        let mut held = self.held();
+        let asked = vec![RowsInput::Reveal { list: list.to_string(), index }];
+        let running = held.code.clone().filter(|_| held.waiting.is_none() && held.fault.is_none());
+        let entered = running.map(|code| self.enter(&mut held, &*code, asked, None));
+        match entered {
+            Some(Ok(())) => Ok(()),
+            Some(Err(_)) => Err("the pane's type is behind, so its list did not move".to_string()),
+            None => Err("the pane's type is not running, so its list did not move".to_string()),
+        }
     }
 
     /// Hears whether a window shows the pane.

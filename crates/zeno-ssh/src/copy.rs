@@ -19,6 +19,8 @@ use std::sync::{Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use zeno_core::file_ref::numbered_parts;
+
 use crate::Remote;
 use crate::remote::{quoted, silence_sigpipe};
 
@@ -623,14 +625,6 @@ name=$stem$extension
 mv -- "$item" "$staged/out/$name" && mv -f -- "$staged/out/$name" "$directory/" || exit 1
 printf 'placed %s\n' "$name"
 "#;
-
-/// Where a number goes in a name that is taken: `notes 2.txt`, `a.folder 2`, `.env 2`.
-fn numbered_parts(name: &str, folder: bool) -> (&str, &str) {
-    match name.rfind('.') {
-        Some(dot) if dot > 0 && !folder => name.split_at(dot),
-        _ => (name, ""),
-    }
-}
 
 /// An absolute path's directory and last name.
 fn split(path: &str) -> Result<(&str, &str), Failure> {

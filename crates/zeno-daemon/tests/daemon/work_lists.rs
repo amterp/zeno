@@ -438,3 +438,28 @@ fn a_list_that_nobody_sees_or_that_follows_nothing_is_left_alone() {
     near.tell("list_on_screen", hidden, json!({ "is_on_screen": true }));
     near.shows(hidden, |shown| each(shown, "name") == ["a", "b", "c"]);
 }
+
+/// Nothing else has the first two lists look again: no window shows one, and the other's machine is
+/// not this one.
+#[test]
+fn a_page_beside_the_screen_is_of_what_is_there_now() {
+    let mut machines = Machines::start();
+    let (directory, log) = (machines.file("listed"), machines.file("log"));
+    fs::create_dir(&directory).unwrap();
+    fs::write(&log, "one\n").unwrap();
+    let (here, far) = (machines.near_machine.clone(), machines.far_machine.clone());
+    let near = &mut machines.near;
+    let follow = json!({ "lines": true, "follow": true });
+    let hidden = near.list(&here, &directory, &json!({}));
+    near.tell("list_on_screen", hidden, json!({ "is_on_screen": false }));
+    let lists = [hidden, near.list(&far, &log, &follow), near.list(&here, &log, &lines())];
+    for list in lists {
+        near.items(list, json!({ "count": 9 }));
+    }
+    fs::write(directory.join("new"), "").unwrap();
+    fs::write(&log, "one\ntwo\n").unwrap();
+    for (list, total) in lists.into_iter().zip([1, 2, 1]) {
+        let page = near.send("list_page", &here, &log, &json!({ "list": list, "count": 9 }));
+        assert_eq!(near.shows(page, |_| true)["total"], total);
+    }
+}

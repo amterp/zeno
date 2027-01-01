@@ -15,6 +15,7 @@ use zeno_rows::{
 };
 use zeno_vt::Rgb;
 
+use crate::list_find::Searched;
 use crate::pane_screen::PaneScreen;
 use crate::pty::Grid;
 use crate::screen::Screen;
@@ -170,6 +171,20 @@ impl Drawing {
         let list =
             |part: &Part| Some((part.id.clone()?, Arc::clone(&part.listed.as_ref()?.source)));
         self.frame.parts.iter().filter_map(list).collect()
+    }
+
+    /// The list that find searches: the one called `focus`, or else the first.
+    pub(crate) fn searched(&self, focus: Option<&str>) -> Option<Searched> {
+        let mut lists = self.frame.parts.iter().filter(|part| part.listed.is_some());
+        let part = lists.clone().find(|part| part.id.as_deref() == focus).or(lists.next())?;
+        let source = &part.listed.as_ref()?.source;
+        let at = part.rows.iter().find(|row| row.selected).or(part.rows.first());
+        Some(Searched {
+            list: part.id.clone()?,
+            source: Arc::downgrade(source),
+            filter: source.shown().asked.filter.clone(),
+            at: at.and_then(|row| row.item.clone()),
+        })
     }
 
     /// What of the pieces is at a cell, counted from 0. Nothing is under a notice.

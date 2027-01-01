@@ -16,7 +16,7 @@ use zeno_core::canvas::{CanvasDocumentKind, CanvasRead, ScriptErrors};
 use zeno_core::input::{InputEvent, InputSink, NotSent};
 use zeno_core::intent::{
     ActionCaller, ActiveHelper, BackendChannel, BackendIntent, CanvasPosted, CompactionGuards,
-    Directory, ExpectedSession, Grid, InTree, LuaRan, LuaScript, LuaWatch, LuaWatched,
+    Directory, ExpectedSession, Grid, InTree, ListFound, LuaRan, LuaScript, LuaWatch, LuaWatched,
     MoveDestination, NewPane, NewPaneBody, Outcome, PanePlacement, PluginActionOutcome,
     PluginActionStep, PluginAnswer, PluginLinkClick, PluginPrompt, Refusal, Reopened, Restarted,
     Side,
@@ -59,6 +59,9 @@ pub struct DaemonBackend {
 /// The daemon ends a preview at its own limit, and then has to say so.
 const LINK_PREVIEW_PATIENCE: Duration =
     proto::LINK_PREVIEW_TIMEOUT.saturating_add(Duration::from_secs(2));
+
+const LIST_FIND_PATIENCE: Duration =
+    proto::LIST_FIND_TIMEOUT.saturating_add(Duration::from_secs(2));
 
 fn link_message(matched: PluginLinkClick) -> proto::PluginLinkClick {
     use proto::plugin_link_click::{Match, r#match::Capture};
@@ -1292,6 +1295,27 @@ impl BackendChannel for DaemonBackend {
                 Ok(SocketAddr::new(ip, port))
             })
             .collect()
+    }
+
+    fn find_in_list(
+        &self,
+        pane: &PaneId,
+        text: &str,
+        forward: Option<bool>,
+        from: Option<u64>,
+    ) -> Result<ListFound, Refusal> {
+        self.speaks_since(proto::version::PANE_TYPES, "search a pane's list")?;
+        let (pane, text) = (pane.to_string(), text.to_string());
+        let find = pane_request::FindInList { pane, text, forward, from };
+        let request = Some(pane_request::Request::FindInList(find));
+        let answer =
+            self.ask_within(Service::Pane(proto::PaneRequest { request }), LIST_FIND_PATIENCE)?;
+        let Some(answer::Detail::ListFound(proto::ListFound { list, matching, at })) =
+            answer.detail
+        else {
+            return Err(Refusal::Declined("the daemon did not say what it found".into()));
+        };
+        Ok(ListFound { list, matching, at })
     }
 
     fn grids(&self) -> Result<BTreeMap<PaneId, Grid>, Refusal> {

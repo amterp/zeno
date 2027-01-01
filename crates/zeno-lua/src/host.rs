@@ -278,6 +278,26 @@ pub trait Host: Send + Sync {
         Box::new(())
     }
 
+    /// How many cells text takes on the screen that shows a pane's rows.
+    fn clusters(&self) -> zeno_rows::Clusters {
+        zeno_rows::one_cell_each
+    }
+
+    /// Copies files and folders of any machines into a directory for the state `asker`, for as long
+    /// as that takes. `done` is called once, on a thread that must not be kept. Dropping what is
+    /// returned ends the copy.
+    fn copy_files(
+        &self,
+        _asker: StateId,
+        _files: Vec<FileRef>,
+        _directory: FileRef,
+        done: CopyDone,
+    ) -> Box<dyn Any + Send> {
+        let failure = Some(IoFailure::new("fs_unavailable"));
+        done(FilesCopied { files: Vec::new(), failure });
+        Box::new(())
+    }
+
     /// Opens a list of files for the state `asker`, on the machine of `file`, and returns at once.
     /// `wake` is called when the list has something newer to show, on a thread that must not be
     /// kept, and never from inside a call of the list. The list ends with the state, or once

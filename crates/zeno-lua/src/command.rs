@@ -144,7 +144,7 @@ pub enum ParamType {
     Time,
     Pane,
     Enum,
-    /// A [`FileRef`], which names its machine. Only a pane type takes one.
+    /// A [`FileRef`], which names its machine. A pane type and an action take one.
     File,
 }
 
@@ -225,6 +225,12 @@ impl Param {
             return Err(format!("{what} must be a table with a `type`"));
         };
         let mut known = vec!["name", "type", "values", "required", "default", "help"];
+        let types = match place {
+            ParamPlace::ActionArg => {
+                "string, int, number, bool, duration, time, pane, enum or file"
+            }
+            ParamPlace::CommandFlag | ParamPlace::CommandArg => PARAM_TYPES,
+        };
         match place {
             ParamPlace::ActionArg => {}
             ParamPlace::CommandFlag => known.push("repeatable"),
@@ -233,10 +239,13 @@ impl Param {
         refuse_unknown(spec, &known, &what)?;
         let kind = match spec.get("type") {
             Some(Json::String(word)) => ParamType::parse(word)
-                .filter(|kind| *kind != ParamType::File)
-                .ok_or_else(|| format!("{what} has type `{word}`, which is not {PARAM_TYPES}"))?,
-            _ => return Err(format!("{what} needs a `type`: {PARAM_TYPES}")),
+                .filter(|kind| *kind != ParamType::File || place == ParamPlace::ActionArg)
+                .ok_or_else(|| format!("{what} has type `{word}`, which is not {types}"))?,
+            _ => return Err(format!("{what} needs a `type`: {types}")),
         };
+        if kind == ParamType::File && spec.contains_key("default") {
+            return Err(format!("{what}: a file has no `default`, since it names its machine"));
+        }
         let values = match spec.get("values") {
             Some(Json::Array(values)) => values
                 .iter()
@@ -1033,6 +1042,23 @@ mod tests {
         {
             assert!(file.fits(&wrong).is_err(), "{wrong}");
         }
+    }
+
+    #[test]
+    fn an_action_takes_a_file_and_a_command_does_not() {
+        let show = |file| {
+            let spec = json!({ "title": "Show", "args": { "file": file } });
+            ActionSpec::parse(&plugin(), "show", &spec)
+        };
+        let log = json!({ "daemon": "d1", "machine": "mac", "path": "/log" });
+        let given = json!({ "file": log }).as_object().unwrap().clone();
+        let action = show(json!({ "type": "file" })).unwrap();
+        assert_eq!(action.read_args(&given, &FakeClock::new()), Ok(given));
+        assert!(
+            show(json!({ "type": "file", "default": "/log" })).unwrap_err().contains("default")
+        );
+        let spec = json!({ "summary": "Show", "flags": { "file": { "type": "file" } } });
+        assert!(CommandSpec::parse(&plugin(), "show", &spec).unwrap_err().contains("`file`"));
     }
 
     fn wake() -> CommandSpec {

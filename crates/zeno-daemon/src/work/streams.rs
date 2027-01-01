@@ -9,8 +9,10 @@
 //! write or a call into anything else.
 
 use std::collections::{BTreeMap, VecDeque};
+use std::io::Read;
 use std::net::Shutdown;
 use std::ops::Bound::{Excluded, Included};
+use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
@@ -128,6 +130,22 @@ struct Held {
     leaving: bool,
 }
 
+/// A socket whose reads wait in `poll`. On macOS a `recv` that begins just as either end shuts the
+/// socket down can sleep for good (`docs/observations/macos-27.2.1.md`, section 8).
+struct Woken(UnixStream);
+
+impl Read for Woken {
+    fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+        let mut readable =
+            libc::pollfd { fd: self.0.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+        // SAFETY: one pollfd, valid for the call; -1 waits for as long as it takes.
+        if unsafe { libc::poll(&raw mut readable, 1, -1) } == -1 {
+            return Err(std::io::Error::last_os_error());
+        }
+        self.0.read(into)
+    }
+}
+
 /// How much of what opens a stream was given to the socket.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Sent {
@@ -239,11 +257,8 @@ impl Connection {
 
     /// Reads until the connection ends, and says why it did. `serve` is given each stream the
     /// other end opens, on this thread, and must not wait.
-    pub(crate) fn read(
-        &self,
-        mut socket: UnixStream,
-        serve: &dyn Fn(Stream, WorkRequest),
-    ) -> String {
+    pub(crate) fn read(&self, socket: UnixStream, serve: &dyn Fn(Stream, WorkRequest)) -> String {
+        let mut socket = Woken(socket);
         let why = loop {
             match connection::receive::<WorkFrame>(&mut socket) {
                 Ok(Some(WorkFrame { stream, frame: Some(frame) })) => {
@@ -609,8 +624,10 @@ fn following(last: Option<&mut WorkListAsk>, mut ask: WorkListAsk) -> Option<Wor
     };
     if ask.number == 0 {
         last.reload |= ask.reload;
+        last.on_clock |= ask.on_clock;
     } else {
         ask.reload |= last.reload;
+        ask.on_clock |= last.on_clock;
         *last = ask;
     }
     None
@@ -1027,8 +1044,8 @@ pub(super) mod tests {
         heard(&taken).expect("the answer of the stream it took");
     }
 
-    #[test]
-    fn leaving_waits_for_what_the_other_end_asked() {
+    /// Leaves a connection while the other end waits for an answer, which it then gets.
+    fn leave_while_asked() -> (End, End) {
         let (near, far) = ends(LONG_BYTES);
         let (asked, taken) = open(&near, &far);
         asked.end();
@@ -1039,7 +1056,23 @@ pub(super) mod tests {
         taken.finish();
         heard(&asked).expect("the answer, though the other end was leaving");
         left.join().unwrap();
+        (near, far)
+    }
+
+    #[test]
+    fn leaving_waits_for_what_the_other_end_asked() {
+        let (near, _far) = leave_while_asked();
         near.ended.recv_timeout(SOON).expect("the connection to end");
+    }
+
+    /// The end comes just as each reader starts to wait again after a message.
+    #[test]
+    fn both_ends_hear_every_time_that_a_connection_ended() {
+        for _ in 0..500 {
+            let (near, far) = leave_while_asked();
+            far.ended.recv_timeout(SOON).expect("the end that left to stop reading");
+            near.ended.recv_timeout(SOON).expect("the other end to hear of it");
+        }
     }
 
     #[test]
@@ -1119,7 +1152,10 @@ pub(super) mod tests {
     /// Code that types a filter asks faster than a slow link carries.
     #[test]
     fn of_the_asks_that_wait_only_the_last_is_kept_at_both_ends() {
-        let ask = |number| WorkListAsk { number, reload: number == 0, ..WorkListAsk::default() };
+        let ask = |number| {
+            let is_look = number == 0;
+            WorkListAsk { number, reload: is_look, on_clock: is_look, ..WorkListAsk::default() }
+        };
         let asks = [1, 2, 0, 3, 4].map(ask);
         let (near, mut far) = UnixStream::pair().unwrap();
         let near = end(near, terms(true, LONG_BYTES));
@@ -1137,7 +1173,7 @@ pub(super) mod tests {
         else {
             panic!("something else was sent");
         };
-        assert_eq!((sent.number, sent.reload), (4, true));
+        assert_eq!((sent.number, sent.reload, sent.on_clock), (4, true, true));
 
         for frame in asks.map(Frame::ListAsk).into_iter().chain([Frame::End(WorkEnd {})]) {
             connection::send(&mut far, &WorkFrame { stream: 1, frame: Some(frame) }).unwrap();
@@ -1149,7 +1185,7 @@ pub(super) mod tests {
         let Next::Heard(Heard::ListAsk(heard)) = list.next(Some(soon()), &Cancel::default()) else {
             panic!("no ask was heard");
         };
-        assert_eq!((heard.number, heard.reload), (4, true));
+        assert_eq!((heard.number, heard.reload, heard.on_clock), (4, true, true));
         assert!(matches!(list.next(Some(soon()), &Cancel::default()), Next::Heard(Heard::End)));
     }
 

@@ -851,10 +851,20 @@ impl Control {
         self.ask(session(session_request::Request::ReportPresence(report)))
     }
 
+    /// Ends a copy that this daemon runs, whoever asked for it.
+    pub fn cancel_copy(&self, id: String) -> Pending {
+        self.ask(session(session_request::Request::CancelCopy(proto::CancelCopy { id })))
+    }
+
     /// Says which of the daemon's panes the app's windows show.
     pub fn panes_on_screen(&self, panes: Vec<String>) -> Pending {
         let shown = proto::PanesOnScreen { panes };
         self.ask(session(session_request::Request::PanesOnScreen(shown)))
+    }
+
+    /// Asks which machine a new pane of this type opens on when nobody named one.
+    pub fn type_opens_on(&self, asked: proto::TypeOpensOn) -> Pending {
+        self.ask(session(session_request::Request::TypeOpensOn(asked)))
     }
 
     /// Asks the daemon that keeps the windows' workspace to change it. The answer carries the

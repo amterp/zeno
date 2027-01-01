@@ -75,7 +75,7 @@ public final class ConfigWatcher {
     let directory = URL(fileURLWithPath: path).deletingLastPathComponent()
     let plugins = directory.appendingPathComponent("plugins")
     paths.formUnion([path, directory.path, plugins.path])
-    paths.formUnion(Self.luaFiles(in: directory))
+    paths.formUnion(Self.files(in: directory, endingIn: [".lua"]))
     paths.formUnion(Self.paneTypes(of: directory))
 
     var themeDirs = [directory.appendingPathComponent("themes")]
@@ -119,13 +119,13 @@ public final class ConfigWatcher {
   /// The `panes/` of a plugin and the types in it.
   private static func paneTypes(of plugin: URL) -> Set<String> {
     let panes = plugin.appendingPathComponent("panes")
-    return luaFiles(in: panes).union([panes.path])
+    return files(in: panes, endingIn: [".lua", ".toml"]).union([panes.path])
   }
 
-  private static func luaFiles(in directory: URL) -> Set<String> {
+  private static func files(in directory: URL, endingIn endings: [String]) -> Set<String> {
     let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
     return Set(
-      names.filter { $0.hasSuffix(".lua") && !$0.hasPrefix(".") }
+      names.filter { name in !name.hasPrefix(".") && endings.contains { name.hasSuffix($0) } }
         .map { directory.appendingPathComponent($0).path })
   }
 

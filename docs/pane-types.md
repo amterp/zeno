@@ -222,8 +222,12 @@ After each handler, and each time Zeno itself moves a list or edits an input:
 
 This is how a browser drives its viewer, and how a list of groups can fill a list of pull requests that
 fills a third. Moving the cursor runs `draw` once. `changed` does not run for what `open` set, since
-`open` sets up everything itself. A source that loads or changes starts at step 2. A type on a shell or
+`open` sets up everything itself. It does run for what a list sets after `open`, such as its first
+selected item. A source that loads or changes starts at step 2. A type on a shell or
 on `web` has only step 1, and no `draw`.
+
+**A type on rows whose `draw` or `row` keeps failing stops**, since its pane has nothing else to show. The
+two count as one. The pane keeps its last rows until the code starts again.
 
 **All of this is kept or undone together.** If any of it raises, the fields, the focus, the entries of
 `scratch` and the contents of lists go back to what they were, and none of its events, calls, documents
@@ -280,7 +284,7 @@ rest queue. In a plugin's `init.lua` they work as they do today.
 | On `view` | |
 |---|---|
 | `view:emit(name, value)` | Sends one of the type's events. |
-| `view:open_pane{ type, args, split }` | Opens a pane beside this one. The id is made here, so it is returned at once. `zeno.pane(id)` says `opening` until the pane is there, and is nil if it could not be made. |
+| `view:open_pane{ type, args, split }` | Opens a pane beside this one, such as one of type `".viewer"`. The id is made here, so it is returned at once. `zeno.pane(id)` says `opening` until the pane is there, and is nil if it could not be made. |
 | `view:act("files.down")` | Runs a list's command, as a key would. |
 | `view:close()` | Closes the pane. |
 | `view.focus` | The id of the list or input that has the keys. It can be set, and is saved. When that piece is no longer drawn, the first list gets the keys. |
@@ -288,6 +292,11 @@ rest queue. In a plugin's `init.lua` they work as they do today.
 
 Setting any other field on `view` is an error. In the spike the type's own functions shared a table
 with these, so `self:open("viewer")` called the type's own `open` and reset the pane with no error.
+
+**A plugin names a type of its own with a dot in front**: `type = ".viewer"` in the plugin `files` is
+`files.viewer`. A file then works unchanged in a plugin of another name and in a person's `panes/`. This
+holds in Lua only, where Zeno knows whose code asks. A saved pane, the command line and the API have the
+whole name.
 
 **A pane that drives another keeps its id in a field of type `pane`.** An id survives a restart and a
 reopen, so the browser still drives its viewer afterwards. `zeno.pane(id)` is nil once it has closed. It
@@ -312,7 +321,8 @@ once the pane has closed. A pane's `zeno.emit` reaches `init.lua` and the plugin
 and optionally a `link` and a `file`. Zeno therefore knows what is under the pointer. A style names a
 theme color or gives a hex value.
 
-Pieces stack from top to bottom, and an entry that is `nil` or `false` is skipped. Nothing goes side by
+Pieces stack from top to bottom, and an entry that is `nil` or `false` is skipped. In a row such an
+entry is an empty part instead, so that those after it keep their columns. Nothing goes side by
 side inside a pane, since splits do that.
 
 | Piece | What it does |
@@ -334,9 +344,11 @@ the background, and the list shows "Loading" until then:
 | `zeno.fs.open_lines(file, { follow = true })` | A file's lines, read as they are needed. `follow` adds lines as the file grows. | the line's number |
 | `zeno.list{ key, text, max_items }` | What the type gives it, with `:set(items)` and `:append(items)`. Past `max_items` the oldest go. | the field that `key` names, or a number in order of arrival |
 
-`zeno.spawn(argv, { into = list })` puts a program's output lines straight into a list. Going through
-Lua, today's `on_lines` drops lines when there are many. Search in files and highlighting get sources
-of the same shape when a plugin needs them.
+`zeno.spawn(argv, { into = list })` puts a program's output lines straight into a `zeno.list`, each as
+`{ text = line }`. Going through Lua, `on_lines` drops lines when there are many. With `into` the program
+waits instead. The list may have no `key`, since a program may print a line twice, and a program whose
+list is full is stopped, which `max_items` avoids. Search in files and highlighting get sources of the
+same shape when a plugin needs them.
 
 **A list is bound to fields by name.** Zeno sets the field when the list moves, and moves the list when a
 handler sets the field.
@@ -349,6 +361,10 @@ handler sets the field.
 | `follow` | A `bool`. While it is true the list stays at its end. Moving up makes it false, and going to the bottom makes it true. |
 
 - **While its source loads, a list leaves `selected` alone**, so a restart keeps the selection.
+- **A key that runs a function waits for a list that is moving.** A move to an item near the screen is done
+  at once. For one further away, or after the filter changed, the source has to answer first, and until
+  then `selected` names the item that the person has left. So the function runs once the answer is there,
+  and the keys after it wait in turn. Down and then Return never act on two rows.
 - **If the item is not there once it has loaded**, because it was deleted or the filter hides it, the
   list selects the item that took its place, and sets the field.
 - `height` is a number of rows. Lists without one share what is left. `wrap = true` wraps long rows,
@@ -360,8 +376,10 @@ handler sets the field.
   end, or with `cut = "start"`, for paths, its beginning, and shows `…` there.
 - **No two items of a list have one key.** `:set` and `:append` refuse them, since a field could not say
   which of the two is selected.
-- `source:get(key)` returns an item, and `source:items(from, count)` some of those the filter leaves, so
-  a type needs no copy of its own.
+- `source:get(key)` returns an item, so a type needs no copy of its own. It never waits. On a list of
+  files it looks among the items that the pane holds now, and gives nil for one that is not there.
+- `source:items(from, count)` returns some of the items the filter leaves. On a list of files it may have
+  to ask another machine, so it waits, and is allowed where other calls that wait are (4.3).
 
 ### 5.2 How it reaches the screen
 
@@ -383,7 +401,12 @@ terminal output, and the app receives the same bytes as from any terminal.
 - It puts the terminal's cursor in the input that has the keys, which is where macOS places an input
   method's window.
 
-⌘F searches the rows on screen, as it does today, and a list's rows that are not on screen.
+⌘F searches the rows on screen, as it does today, and a list's items that are not on screen. In a
+pane with a list it searches the list that has the keys, or else the first one, among the items that
+the list's filter leaves. The find bar counts the items that hold the text, which can be more than
+once in one of them. Return, ⌘G and the down button move the list to the next match, and the up
+button to the one before, round the ends. The keys stay with the find bar, and a list that follows its
+end stops doing so unless the match is there. The matches on screen are marked in any piece.
 
 This changes `lua-ui-and-cli-surfaces`, which gives plugins no layout language. That ruling kept
 plugins from building native widgets and from running Lua on the app's main thread. Rows in a grid do
@@ -719,7 +742,8 @@ it then calls `view:fail`. An agent that is told `refused` would ask again and p
 **A pane opens on the machine its files are on**, unless the caller names one. That is still the better
 place: it needs no link to work, and it goes on while the Mac sleeps. Zeno sends plugins to every machine
 it attaches, so a Lua type is there already. A type can say `run_on = "workstation"`, as an action can,
-to open on the Mac always. That suits one that needs a program installed only there.
+to open on the Mac unless the caller names another machine. That suits one that needs a program installed
+only there. A pane whose files are on several machines, or that takes none, opens where a shell would.
 
 ## 12. A type in any language
 
@@ -804,7 +828,9 @@ the copy service bring them there from any machine.
   another.
 - **A link to a machine Zeno is not attached to is refused**, and the message names the machine.
 
-**One copy service in the Mac's daemon** does every copy: drops on panes, drops on Finder and `zeno cp`.
+**One copy service in the Mac's daemon** does every copy between machines: drops on panes, drops on Finder,
+`zeno cp` and `zeno.fs.copy`. A `zeno.fs.copy` within one SSH machine is done by that machine's daemon, and
+is shown and canceled in the same way.
 That daemon holds the SSH connections, and `zeno cp` works with no window open. Finder drops on an SSH
 pane and `zeno cp` used SFTP on the connection that the panes share. This changes `remote-file-drops` and
 `ssh-file-copy`.

@@ -120,7 +120,7 @@ fn the_omni_bar_finds_a_hidden_pane_and_offers_only_its_own_actions() {
         })
         .collect();
     assert_eq!(names, ["core.split_right"]);
-    assert_eq!(actions.len(), 1, "a > search listed a pane: {actions:?}");
+    assert!(panes_found(&actions).is_empty(), "a > search listed a pane: {actions:?}");
 
     assert_ok(&answer(request::Payload::FocusPane(FocusPane {
         daemon_id: p2.daemon_id.clone(),

@@ -43,6 +43,7 @@ mod new_tab_directory;
 mod numbering;
 mod one_app;
 mod open_url;
+mod opens_on;
 mod overlays;
 mod overlays_end_to_end;
 mod pane_focus;

@@ -15,7 +15,7 @@ use zeno_lua::host::{
 };
 
 use super::streams::{Cancel, Heard, Listener, Next, Stream};
-use super::{exec, failure};
+use super::{copy, exec, failure};
 use crate::plugins::files;
 use crate::session::Shared;
 
@@ -27,13 +27,14 @@ const WAITING: usize = 64;
 enum Kind {
     File,
     Program,
+    Copy,
 }
 
 impl Kind {
     /// How many run at once for one daemon.
     fn running(self) -> usize {
         match self {
-            Kind::File => 4,
+            Kind::File | Kind::Copy => 4,
             Kind::Program => EXEC_WORKERS,
         }
     }
@@ -42,6 +43,7 @@ impl Kind {
         match self {
             Kind::File => MAX_FILE_BYTES,
             Kind::Program => MAX_EXEC_STDIN_BYTES,
+            Kind::Copy => 0,
         }
     }
 }
@@ -85,6 +87,11 @@ impl Desk {
                 });
             }
             Some(Request::RunProgram(_)) => Kind::Program,
+            Some(Request::CopyFiles(_)) => {
+                // A connection that is to end would wait for all of the copy.
+                stream.outlives_connection();
+                Kind::Copy
+            }
             _ => Kind::File,
         };
         let Some(place) = Place::take(&self.limits, &self.asker, kind) else {
@@ -158,6 +165,9 @@ fn carry_out(shared: &Shared, stream: Stream, request: WorkRequest, place: &Plac
     let (content, answered) = match request.request {
         Some(Request::RunProgram(asked)) => exec::serve(shared, &stream, asked, content)
             .unwrap_or_else(|why| (Vec::new(), failed(why))),
+        Some(Request::CopyFiles(asked)) => {
+            (Vec::new(), copy::serve(shared, &asked, &|| !stream.is_closed()))
+        }
         request => done(request, &content, &|| !stream.is_closed()),
     };
     drop(running);
@@ -203,8 +213,14 @@ fn done(
                 work_answer::Answer::FileStatus(FileStatus { found: found.as_ref().map(to_wire) });
             (nothing(), WorkAnswer { answer: Some(status) })
         }),
-        // The first three were taken out before.
-        Some(Request::RunProgram(_) | Request::SpawnProgram(_) | Request::OpenList(_)) | None => {
+        // The first four were taken out before.
+        Some(
+            Request::RunProgram(_)
+            | Request::SpawnProgram(_)
+            | Request::OpenList(_)
+            | Request::CopyFiles(_),
+        )
+        | None => {
             let error = "This Zeno is too old to do that.".to_string();
             Err(failure::said("io_error", error))
         }

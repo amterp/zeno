@@ -67,6 +67,8 @@ impl PaneType {
 
 pub(crate) const STILL_LOADING: &str = "The plugins are still loading. Try again in a moment.";
 
+const NO_PROGRAMS: &str = "This Zeno reads a type whose code is a program, and cannot run it yet.";
+
 /// Every type this daemon knows.
 #[derive(Debug)]
 pub(crate) struct Types {
@@ -130,10 +132,10 @@ impl Types {
             match read {
                 Ok(read) => types.of_plugins.push(PaneType {
                     identity,
+                    broken: read.program.map(|_| NO_PROGRAMS.to_string()),
                     declaration: read.declaration,
                     code: code.map(|code| code as Arc<dyn Code>),
                     first_command,
-                    broken: None,
                 }),
                 Err(why) => {
                     let last = self.find(&identity.name).filter(|last| last.identity == identity);
@@ -162,6 +164,17 @@ impl Types {
         }
         let refused = self.refused.get(name).map(|unread| unread.why.clone());
         refused.or_else(|| (!self.listed && name.contains('.')).then(|| STILL_LOADING.to_string()))
+    }
+
+    /// The type `name`, or why no pane can be made of it now.
+    pub(crate) fn usable(&self, name: &str) -> Result<&PaneType, String> {
+        if let Some(why) = self.refusal(name) {
+            let why = why.trim_end_matches('.');
+            return Err(format!("the pane type {name} cannot be used: {why}"));
+        }
+        self.find(name).ok_or_else(|| {
+            format!("there is no pane type {name:?}: this daemon has {}", self.names().join(", "))
+        })
     }
 
     fn known(&self) -> impl Iterator<Item = &PaneType> {
@@ -365,7 +378,12 @@ mod tests {
                 source: "local".to_string(),
             },
             read: read
-                .map(|declaration| TypeRead { declaration, runs_code: true, run: None })
+                .map(|declaration| TypeRead {
+                    declaration,
+                    runs_code: true,
+                    run: None,
+                    program: None,
+                })
                 .map_err(str::to_string),
             code: None,
             first_command: None,

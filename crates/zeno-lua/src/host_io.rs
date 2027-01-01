@@ -228,7 +228,7 @@ impl ExecResult {
     /// What went wrong, fit to show. None for a program that ended well or by its `match`.
     pub fn error(&self) -> Option<String> {
         if let Some(failure) = &self.failure {
-            return failure.error.clone();
+            return failure.clone().worded().error;
         }
         if self.ok() || self.matched == Some(true) {
             return None;
@@ -264,7 +264,10 @@ impl IoFailure {
         let Self { reason, error } = self;
         let error = error.filter(|error| !error.is_empty()).unwrap_or_else(|| {
             let words = match reason {
+                "callback_disabled" => "Its callback failed too often and is off.",
                 "cancelled" => "It was cancelled.",
+                "exec_limit" => "Too many programs of this plugin are waiting already.",
+                "exec_unavailable" | "spawn_unavailable" => "Programs cannot be run here.",
                 "far_limit" => "That machine is doing too much for this one already.",
                 "home_unavailable" => "The home directory is not known.",
                 "invalid_match" => "The pattern is not a regular expression.",
@@ -273,6 +276,7 @@ impl IoFailure {
                 "not_found" => "No such file or directory.",
                 "not_regular" => "It is not a regular file.",
                 "permission_denied" => "Permission denied.",
+                "spawn_limit" => "This plugin runs too many programs already.",
                 "too_large" => "The file is too large.",
                 _ => "It failed.",
             };
@@ -326,6 +330,16 @@ pub enum FileAnswer {
     /// None when nothing is there.
     Stat(Option<FileStat>),
 }
+
+/// What a copy came to.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FilesCopied {
+    /// Where each file is now, in the order they were given. Those that arrived, on a failure.
+    pub files: Vec<FileRef>,
+    pub failure: Option<IoFailure>,
+}
+
+pub type CopyDone = Box<dyn FnOnce(FilesCopied) + Send>;
 
 /// What a list of [`Host::open_list`] shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

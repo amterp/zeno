@@ -163,6 +163,22 @@ message WorkRequest {
     RunProgram run_program = 4;
     SpawnProgram spawn_program = 5;
     OpenList open_list = 6;
+    CopyFiles copy_files = 7;
+  }
+
+  // Copies files and folders into a directory, on any machines this daemon reaches, for as long as
+  // that takes. Answered with `files_copied`. Closing the stream ends the copy.
+  message CopyFiles {
+    repeated Place sources = 1;
+    // Each source keeps its name there, or gets a number after it when the name is taken.
+    Place into = 2;
+
+    message Place {
+      // The identity of the machine's daemon, and what the machine is called.
+      string daemon = 1;
+      string machine = 2;
+      string path = 3;
+    }
   }
 
   // Answered with the content as data, then `done`.
@@ -245,6 +261,13 @@ message WorkAnswer {
     ProgramResult program_result = 5;
     ProgramExited program_exited = 6;
     ListShown list_shown = 7;
+    FilesCopied files_copied = 8;
+  }
+
+  message FilesCopied {
+    // Where each source is now, in the sources' order. Those that arrived, on a failure.
+    repeated string paths = 1;
+    optional WorkFailure failure = 2;
   }
 
   message FileStatus {
@@ -330,6 +353,8 @@ message WorkListAsk {
   // As `reload`, and asked at every tick of a clock: it is passed over while there is still work, or
   // when looking takes long.
   bool on_clock = 9;
+  // Text that the items are to hold as well as `filter`. Only beside the screen, and with a filter.
+  string find = 10;
 
   message Key {
     int64 line = 1;
@@ -575,6 +600,9 @@ message SessionRequest {
     CancelCopy cancel_copy = 331;
     // Since 1.32.
     PanesOnScreen panes_on_screen = 350;
+    // Since 1.32. Which machine a new pane of a type opens on when nobody named one. Answered with
+    // OpensOn. A read: it changes nothing and produces no event.
+    TypeOpensOn type_opens_on = 351;
   }
   // Compaction's thresholds until 1.20, which made them the `compaction` plugin's settings
   // (`SetPlugins.settings_json`).
@@ -914,11 +942,27 @@ message PaneRequest {
     Find find = 34;
     // Since 1.32.
     RestartType restart_type = 40;
+    // Since 1.32. Answered with ListFound.
+    FindInList find_in_list = 41;
   }
   // A pane's own compaction thresholds until 1.20, which made them its own settings of the
   // `compaction` plugin (`SetPluginSettings`).
   reserved 17;
   reserved "set_compaction";
+
+  // Looks for a text, in whatever case, in the items of a list, on screen or not: the list that has
+  // the keys, or else the pane's first one. A newer one for the same pane ends it, and with no text
+  // that is all it does.
+  message FindInList {
+    string pane = 1;
+    string text = 2;
+    // Has the list go to the next match, or to the one before, round the ends. Unset, it only
+    // counts.
+    optional bool forward = 3;
+    // The match to go on from, as ListFound.at numbers it. Without it the list goes to the match at
+    // the item it is at, or to the nearest one in that direction.
+    optional uint64 from = 4;
+  }
 
   // Starts what a pane's type runs again, with the fields it saved. What the pane holds stays: a
   // shell keeps its program. REFUSED, saying why, for a pane whose type has nothing to start, and
@@ -1941,6 +1985,27 @@ message ReportPresence {
 // connection replaces it. An app that has sent none is taken to show every pane. Since 1.32.
 message PanesOnScreen {
   repeated string panes = 1;
+}
+
+// Where a new pane of a type opens when nobody names a machine. Refused, with the words a pane would
+// be refused with, while none can be made of the type: this daemon does not have it or is still
+// reading it. Since 1.32.
+message TypeOpensOn {
+  string type = 1;
+  // The type's arguments as a JSON object, as `PaneRequest.Create.args_json`. Empty: none.
+  string args_json = 2;
+}
+
+// The workstation, for a type that asks for it, or the machine that every file among the arguments
+// is on. All of it empty when neither says: the pane then opens where one of no type would. Since
+// 1.32.
+message OpensOn {
+  // The identity of the machine's daemon.
+  string daemon = 1;
+  // The machine's name, for showing.
+  string machine = 2;
+  // It is the daemon that was asked.
+  bool is_this = 3;
 }
 
 // The app showed the human something that asks for them. Information a client may use, which
@@ -2983,6 +3048,10 @@ message Answer {
     CloseBlocked close_blocked = 127;
     // Since 1.32.
     Copied copied = 130;
+    // Since 1.32.
+    OpensOn opens_on = 131;
+    // Since 1.32.
+    ListFound list_found = 132;
   }
 }
 
@@ -3043,6 +3112,15 @@ message PaneMatches {
   // One entry for each row where a match starts, oldest first, numbered as PaneText.
   repeated uint64 rows = 1;
   bool alternate = 2;
+}
+
+message ListFound {
+  // The id of the list that was searched. Unset when the pane shows none.
+  optional string list = 1;
+  // How many of the items that its filter leaves hold the text.
+  uint64 matching = 2;
+  // Which of those the list went to, from 0.
+  optional uint64 at = 3;
 }
 
 message QuickTerminalPane {

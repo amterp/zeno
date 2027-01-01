@@ -1,5 +1,7 @@
 //! One row, before anything is known of how wide its pane is.
 
+use std::fmt;
+
 use zeno_core::file_ref::FileRef;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -83,6 +85,20 @@ impl Color {
     }
 }
 
+/// As [`Color::parse`] reads it.
+impl fmt::Display for Color {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Color::Rgb(red, green, blue) => write!(formatter, "#{red:02x}{green:02x}{blue:02x}"),
+            Color::Theme { named, bright } => {
+                let name = NamedColor::ALL.into_iter().find(|(_, known)| known == named);
+                let bright = if *bright { "bright_" } else { "" };
+                write!(formatter, "{bright}{}", name.map_or("", |(name, _)| name))
+            }
+        }
+    }
+}
+
 impl Row {
     pub fn plain(text: impl Into<String>) -> Row {
         Row { spans: vec![Span::plain(text)], ..Row::default() }
@@ -110,6 +126,9 @@ mod tests {
         assert_eq!(Color::parse("blue"), blue(false));
         assert_eq!(Color::parse("bright_blue"), blue(true));
         assert_eq!(Color::parse("#a42E80"), Some(Color::Rgb(0xa4, 0x2e, 0x80)));
+        for text in ["blue", "bright_blue", "black", "#a42e80", "#00000f"] {
+            assert_eq!(Color::parse(text).unwrap().to_string(), text);
+        }
         for wrong in ["", "Blue", "#a42e8", "#a42e8é", "a42e80", "bright_#a42e80", "+12345"] {
             assert_eq!(Color::parse(wrong), None, "{wrong}");
         }

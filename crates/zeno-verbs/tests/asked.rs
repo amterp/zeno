@@ -2,8 +2,8 @@
 //! long a use lasts there.
 
 use zeno_verbs::asked::{
-    Binding, Bindings, Call, Called, Caller, Change, Effect, KEPT_AFTER_ENDING_MS, OWED_FOR_MS,
-    Standing, Work,
+    Binding, Bindings, Call, Called, Caller, Change, Effect, KEPT_AFTER_ENDING_MS, Next,
+    OWED_FOR_MS, Standing, Work,
 };
 use zeno_verbs::{Ending, GuardWord, Reason, Rules, Step, UseId, Verb};
 
@@ -447,6 +447,31 @@ fn while_an_answer_is_owed_no_try_gets_a_deadline_more_than_a_day_past_the_first
     let (called, _) = bindings.call(a_call("u2"), latest);
     assert!(matches!(&called, Called::Began { use_id, try_number: 1, .. } if *use_id == u("u2")));
     assert_eq!(bindings.get(&u("u1")), None);
+}
+
+/// So that a repeat which sends nothing is not refused for the daemon it would be sent to.
+#[test]
+fn what_a_call_will_do_is_known_before_it_is_made() {
+    let next = |bindings: &Bindings, work: Work, now_ms| {
+        bindings.next(&plugin(), "threshold", &work, now_ms)
+    };
+    let again = Next::Try { use_id: u("u1"), acting: "far".into() };
+    assert_eq!(next(&Bindings::new(Rules::DESIGN), compact("p1"), NOW_MS), Next::Use);
+    let in_flight = next(&sent(), compact("p1"), NOW_MS + 1);
+    assert!(matches!(in_flight, Next::Answer(Called::InFlight { .. })), "{in_flight:?}");
+
+    let done = ended(Ending::done());
+    let over = NOW_MS + 1 + KEPT_AFTER_ENDING_MS;
+    let answered = next(&done, compact("p1"), over - 1);
+    assert!(matches!(answered, Next::Answer(Called::Answered { .. })), "{answered:?}");
+    assert_eq!(next(&done, compact("p1"), over), Next::Use);
+
+    let mut owed = sent();
+    owed.deadlines(DEADLINE_AT_MS);
+    let over = DEADLINE_AT_MS + OWED_FOR_MS;
+    assert_eq!(next(&owed, compact("p1"), over - 1), again);
+    assert_eq!(next(&owed, compact("p2"), over - 1), Next::Answer(Called::Reused));
+    assert_eq!(next(&owed, compact("p1"), over), Next::Use);
 }
 
 #[test]

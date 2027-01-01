@@ -204,5 +204,6 @@ end)
 - **The type is not there.** `zeno plugin status desk` says whether the plugin loaded, and names the
   file and line of a mistake. While a file is broken, open panes keep their shells.
 - **A key does nothing.** Zeno's own shortcuts and those in your `config.toml` go first, so a key that one
-  of them uses never reaches the type. Choose another key.
+  of them uses never reaches the type. `zeno pane describe otter` marks such a key and says what Zeno
+  uses it for, while a Zeno window is open. Choose another key.
 - **To see what a type is doing**, call `zeno.log.info("something")` in it and read `zeno plugin logs desk`.

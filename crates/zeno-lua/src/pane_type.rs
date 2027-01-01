@@ -11,6 +11,8 @@ use mlua::{Function, Lua, MultiValue, Table, Value};
 use zeno_core::diagnostics::LogLevel;
 use zeno_core::input::Chord;
 use zeno_core::pane_type::Content;
+use zeno_core::plugin_action::ActionRunOn;
+use zeno_rows::{Bindings, Bound, check_command};
 
 use crate::command::{Param, ParamType, valid_name};
 use crate::convert::{lua_to_json, map_to_lua};
@@ -19,13 +21,15 @@ use crate::declaration::{Declaration, Event, Method};
 use crate::duration;
 use crate::host::{Json, JsonMap, PluginId};
 use crate::loader::PluginSource;
+use crate::pane_ui::{named, refuse_unknown};
 use crate::plugin::{self, HandlerWorld, Phase, Role, Shared, located};
+use crate::program_type::{self, ProgramFile};
 use crate::runtime::describe;
 
 /// What a type's table may hold.
-pub(crate) const TAKES: [&str; 11] = [
+pub(crate) const TAKES: [&str; 13] = [
     "content", "title", "args", "run", "fields", "open", "changed", "resized", "methods", "events",
-    "keys",
+    "keys", "draw", "run_on",
 ];
 
 /// What Lua may ask of Zeno while a type's file runs. The file runs again for each pane and once
@@ -52,6 +56,8 @@ pub struct TypeRead {
     pub declaration: Declaration,
     pub runs_code: bool,
     pub run: Option<Run>,
+    /// Set for a type whose code is a program.
+    pub program: Option<Arc<ProgramFile>>,
 }
 
 /// The first command of a type's shells, as its `run` gives it.
@@ -81,6 +87,10 @@ pub(crate) struct Functions {
     pub(crate) methods: BTreeMap<String, Function>,
     /// By the chord as the file spells it.
     pub(crate) keys: BTreeMap<String, Function>,
+    /// In a type that holds rows, what each of its keys does, a function of `keys` or a command.
+    pub(crate) bindings: Bindings,
+    /// A type that holds rows has one, and no other does.
+    pub(crate) draw: Option<Function>,
 }
 
 impl Functions {
@@ -91,6 +101,7 @@ impl Functions {
             && self.resized.is_none()
             && self.methods.is_empty()
             && self.keys.is_empty()
+            && self.draw.is_none()
     }
 }
 
@@ -102,16 +113,63 @@ impl TypeTable {
             // has a value once the pane is open.
             runs_code: !self.functions.is_empty() || !self.declaration.fields.is_empty(),
             run: self.run.clone(),
+            program: None,
+        }
+    }
+}
+
+/// The path of a file that defines a type.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum TypeFile<'a> {
+    Lua(&'a str),
+    /// What a program powers.
+    Program(&'a str),
+    /// A file of each kind has the type's name. This is the first.
+    Both(&'a str),
+}
+
+impl<'a> TypeFile<'a> {
+    pub(crate) fn path(self) -> &'a str {
+        match self {
+            TypeFile::Lua(path) | TypeFile::Program(path) | TypeFile::Both(path) => path,
         }
     }
 }
 
 /// The files of `source` that each define a type, by the type's name within the plugin.
-pub(crate) fn files(source: &PluginSource) -> impl Iterator<Item = (&str, &str)> {
-    source.files.keys().filter_map(|path| {
-        let name = path.strip_prefix("panes/")?.strip_suffix(".lua")?;
-        (!name.contains('/')).then_some((name, path.as_str()))
-    })
+pub(crate) fn files(source: &PluginSource) -> BTreeMap<&str, TypeFile<'_>> {
+    let mut files = BTreeMap::new();
+    for path in source.files.keys() {
+        let Some((name, suffix)) = type_path(path) else { continue };
+        let file = if suffix == "lua" { TypeFile::Lua(path) } else { TypeFile::Program(path) };
+        files
+            .entry(name)
+            .and_modify(|first: &mut TypeFile<'_>| {
+                *first = TypeFile::Both(first.path());
+            })
+            .or_insert(file);
+    }
+    files
+}
+
+/// The type's name and the suffix, if a file at `path` in a plugin defines one.
+pub(crate) fn type_path(path: &str) -> Option<(&str, &str)> {
+    let (name, suffix) = path.strip_prefix("panes/")?.rsplit_once('.')?;
+    (!name.contains('/') && ["lua", "toml"].contains(&suffix)).then_some((name, suffix))
+}
+
+impl From<(Declaration, ProgramFile)> for TypeRead {
+    fn from((declaration, program): (Declaration, ProgramFile)) -> TypeRead {
+        TypeRead { declaration, runs_code: true, run: None, program: Some(Arc::new(program)) }
+    }
+}
+
+/// The whole name of a type that `plugin` calls `name`: `.viewer` is its own type `viewer`.
+pub(crate) fn whole_name(plugin: &PluginId, name: &str) -> String {
+    match name.strip_prefix('.') {
+        Some(own) => format!("{plugin}.{own}"),
+        None => name.to_string(),
+    }
 }
 
 /// Reads every pane type of the plugin that `plugin` runs, each in a state of its own, so that one
@@ -127,8 +185,17 @@ pub(crate) fn read_all(plugin: &Shared, id: StateId) -> BTreeMap<String, Result<
         read.map(|table| table.said())
     };
     let mut types = BTreeMap::new();
-    for (name, path) in files(&plugin.source) {
-        let read = read_one(path);
+    for (name, file) in files(&plugin.source) {
+        let path = file.path();
+        let read = match file {
+            TypeFile::Lua(path) => read_one(path),
+            TypeFile::Program(path) => {
+                program_type::read(path, &plugin.source.files[path]).map(TypeRead::from)
+            }
+            TypeFile::Both(_) => Err(format!(
+                "panes/{name}.lua and panes/{name}.toml both define the type `{name}`: remove one"
+            )),
+        };
         if let Err(error) = &read {
             plugin.state().counters.error(plugin.env.clock.now_ms(), path, error, None);
             plugin.env.log(
@@ -220,12 +287,7 @@ fn within_budget<T>(
 /// Runs the file at `path` and takes its table apart. The caller has begun a budget for it.
 fn read(lua: &Lua, source: &PluginSource, path: &str) -> Result<TypeTable, String> {
     let name = path.trim_start_matches("panes/").trim_end_matches(".lua");
-    PluginId::new(name).map_err(|_| {
-        format!(
-            "{path}: a pane type is named by its file, which starts with a lowercase letter and \
-             holds at most 32 lowercase letters, digits and underscores"
-        )
-    })?;
+    check_type_name(path, name)?;
     let text = source.files.get(path).map(String::as_str).unwrap_or_default();
     let given = lua
         .load(text)
@@ -242,19 +304,41 @@ fn read(lua: &Lua, source: &PluginSource, path: &str) -> Result<TypeTable, Strin
     take_apart(&table).map_err(|wrong| format!("{path}: {wrong}"))
 }
 
+pub(crate) fn check_type_name(path: &str, name: &str) -> Result<(), String> {
+    PluginId::new(name).map(drop).map_err(|_| {
+        format!(
+            "{path}: a pane type is named by its file, which starts with a lowercase letter and \
+             holds at most 32 lowercase letters, digits and underscores"
+        )
+    })
+}
+
 fn take_apart(table: &Table) -> Result<TypeTable, String> {
     let mut given = entries(table, "the type")?;
-    if given.contains_key("draw") {
-        return Err("`draw` gives rows, and this version has no pane types that hold rows".into());
-    }
     refuse_unknown(&given, &TAKES, "the type")?;
     let content = content_of(given.remove("content"))?;
+    let run_on = run_on(given.remove("run_on").as_ref())?;
     let mut functions = Functions {
         title: function(given.remove("title"), "`title`")?,
         open: function(given.remove("open"), "`open`")?,
         resized: function(given.remove("resized"), "`resized`")?,
+        draw: function(given.remove("draw"), "`draw`")?,
         ..Functions::default()
     };
+    let holds_rows = content == Content::Rows;
+    if holds_rows && functions.draw.is_none() {
+        return Err("a type that holds rows has a function `draw`, which returns them".into());
+    }
+    if !holds_rows && functions.draw.is_some() {
+        return Err(
+            "`draw` gives rows, and only a type with `content = \"rows\"` holds them".into()
+        );
+    }
+    if holds_rows && given.contains_key("run") {
+        return Err(
+            "`run` is the first command of a shell, and a type that holds rows has none".into()
+        );
+    }
     let run = match given.remove("run") {
         None => None,
         Some(Value::String(line)) => {
@@ -301,8 +385,25 @@ fn take_apart(table: &Table) -> Result<TypeTable, String> {
         }
         events.push(Event { fields: params(Some(spec), &format!("events.{name}"))?, name });
     }
+    let keys = table_entries(given.remove("keys"), "`keys`")?;
+    let names = keys.keys().cloned().collect();
+    if holds_rows {
+        bind(keys, &mut functions)?;
+    } else {
+        functions.keys = key_functions(keys)?;
+    }
+    Ok(TypeTable {
+        declaration: Declaration { content, run_on, args, fields, methods, events, keys: names },
+        functions,
+        run,
+    })
+}
+
+/// The keys of a type whose panes hold no rows.
+fn key_functions(keys: BTreeMap<String, Value>) -> Result<BTreeMap<String, Function>, String> {
     let mut chords = BTreeSet::new();
-    for (key, run) in table_entries(given.remove("keys"), "`keys`")? {
+    let mut functions = BTreeMap::new();
+    for (key, run) in keys {
         let chord = Chord::parse(&key).map_err(|wrong| format!("`keys[\"{key}\"]`: {wrong}"))?;
         if !chords.insert(chord) {
             return Err(format!("`keys[\"{key}\"]` is there under another spelling too"));
@@ -313,14 +414,43 @@ fn take_apart(table: &Table) -> Result<TypeTable, String> {
                  lists: give it a function"
             ));
         }
-        functions.keys.insert(key.clone(), function_of(&run, &format!("`keys[\"{key}\"]`"))?);
+        let function = function_of(&run, &format!("`keys[\"{key}\"]`"))?;
+        functions.insert(key, function);
     }
-    let keys = functions.keys.keys().cloned().collect();
-    Ok(TypeTable {
-        declaration: Declaration { content, args, fields, methods, events, keys },
-        functions,
-        run,
-    })
+    Ok(functions)
+}
+
+/// The keys of a type that holds rows: each runs a function, or stands for a list's command.
+fn bind(keys: BTreeMap<String, Value>, functions: &mut Functions) -> Result<(), String> {
+    let mut bound = Vec::new();
+    for (key, does) in keys {
+        let what = format!("`keys[\"{key}\"]`");
+        let does = match does {
+            Value::Function(function) => {
+                functions.keys.insert(key.clone(), function);
+                Bound::Function
+            }
+            Value::String(command) => {
+                let command = command.to_string_lossy();
+                check_command(&command).map_err(|wrong| format!("{what}: {wrong}"))?;
+                Bound::Command(command)
+            }
+            other => {
+                return Err(format!(
+                    "{what} is a function or a list's command, such as \"down\" or \"files.down\", \
+                     and was given {}",
+                    named(&other)
+                ));
+            }
+        };
+        bound.push((key, does));
+    }
+    let (bindings, refused) = Bindings::read(bound);
+    if let Some(wrong) = refused.first() {
+        return Err(format!("`keys`: {wrong}"));
+    }
+    functions.bindings = bindings;
+    Ok(())
 }
 
 /// The one place that says which contents a type in Lua may have.
@@ -329,12 +459,22 @@ fn content_of(given: Option<Value>) -> Result<Content, String> {
     let Some(Value::String(word)) = given else { return Err(wanted.to_string()) };
     let word = word.to_string_lossy();
     match Content::parse(&word) {
-        Some(Content::Shell) => Ok(Content::Shell),
-        Some(Content::Rows | Content::Web) => Err(format!(
-            "this version has no pane types that hold {word} yet: `content` can be \"shell\""
+        Some(content @ (Content::Shell | Content::Rows)) => Ok(content),
+        Some(Content::Web) => Err(format!(
+            "this version has no pane types that hold {word} yet: `content` can be \"shell\" or \
+             \"rows\""
         )),
         Some(Content::Conversation) | None => Err(format!("{wanted}, and is {word:?}")),
     }
+}
+
+fn run_on(given: Option<&Value>) -> Result<ActionRunOn, String> {
+    let word = match given {
+        None => return Ok(ActionRunOn::Pane),
+        Some(Value::String(word)) => ActionRunOn::parse(&word.to_string_lossy()),
+        Some(_) => None,
+    };
+    word.ok_or_else(|| "`run_on` is \"pane\" or \"workstation\"".into())
 }
 
 fn params(given: Option<Value>, what: &str) -> Result<Vec<Param>, String> {
@@ -353,7 +493,7 @@ fn params(given: Option<Value>, what: &str) -> Result<Vec<Param>, String> {
 }
 
 /// A field, an argument or a part of an event: a type's name, or a table with one.
-fn param(name: &str, spec: &Json, what: &str) -> Result<Param, String> {
+pub(crate) fn param(name: &str, spec: &Json, what: &str) -> Result<Param, String> {
     check_name(name, what)?;
     let short;
     let spec = match spec {
@@ -427,7 +567,7 @@ fn param(name: &str, spec: &Json, what: &str) -> Result<Param, String> {
     Ok(param)
 }
 
-fn check_name(name: &str, what: &str) -> Result<(), String> {
+pub(crate) fn check_name(name: &str, what: &str) -> Result<(), String> {
     if valid_name(name) {
         return Ok(());
     }
@@ -457,19 +597,6 @@ fn table_entries(given: Option<Value>, what: &str) -> Result<BTreeMap<String, Va
     }
 }
 
-fn refuse_unknown(
-    given: &BTreeMap<String, Value>,
-    known: &[&str],
-    what: &str,
-) -> Result<(), String> {
-    match given.keys().find(|key| !known.contains(&key.as_str())) {
-        Some(unknown) => {
-            Err(format!("{what} has `{unknown}`, and it takes only {}", known.join(", ")))
-        }
-        None => Ok(()),
-    }
-}
-
 fn function(given: Option<Value>, what: &str) -> Result<Option<Function>, String> {
     given.map(|given| function_of(&given, what)).transpose()
 }
@@ -478,13 +605,6 @@ fn function_of(given: &Value, what: &str) -> Result<Function, String> {
     match given {
         Value::Function(function) => Ok(function.clone()),
         other => Err(format!("{what} is a function, and was given {}", named(other))),
-    }
-}
-
-fn named(value: &Value) -> String {
-    match value {
-        Value::Nil => "nothing".to_string(),
-        other => format!("a {}", other.type_name()),
     }
 }
 

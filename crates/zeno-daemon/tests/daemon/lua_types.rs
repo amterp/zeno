@@ -5,6 +5,7 @@ use proto::input_event::{self, Input as Event};
 use proto::pane_request::Create;
 use proto::session_request::PushedPlugin;
 use serde_json::Value;
+use zeno_core::input::Key;
 use zeno_harness::Input;
 use zeno_harness::requests::machine_link;
 
@@ -22,7 +23,7 @@ use crate::support::*;
 use crate::workspace::{put, workstation};
 
 /// The user plugin with `types`, each by its file's name in `panes/`.
-fn with_types(types: &[(&str, &str)]) -> Vec<PushedPlugin> {
+pub(crate) fn with_types(types: &[(&str, &str)]) -> Vec<PushedPlugin> {
     let mut plugin = init_lua("");
     let files = types.iter().map(|(name, text)| file(&format!("panes/{name}.lua"), text));
     plugin.files.extend(files);
@@ -35,7 +36,7 @@ fn of_type(pane: &str, r#type: &str) -> Create {
 
 /// Makes a pane once its type is there: a daemon reads the types of what it was just sent after it
 /// has answered.
-fn make_of_type(control: &mut Control, pane: &str, r#type: &str) {
+pub(crate) fn make_of_type(control: &mut Control, pane: &str, r#type: &str) {
     let what = format!("a pane of the type {type}");
     let made =
         || control.ask(create_request(of_type(pane, r#type))).answer.outcome() == Outcome::Done;
@@ -153,6 +154,123 @@ fn the_program_in_a_shell_and_its_type_each_have_a_title() {
         || titles(&mut control) == ("the-program".to_string(), "pressed 0".to_string()),
         || format!("{:?}", titles(&mut daemon.connect())),
     );
+}
+
+/// Presses a key in a pane that holds rows.
+pub(crate) fn press_in_rows(input: &mut Input, pane: &str, key: Key, text: &str) {
+    let key = input_event::Key {
+        action: proto::KeyAction::Press.into(),
+        key: zeno_vt::key_code(key),
+        text: text.to_string(),
+        unshifted_codepoint: text.chars().next().map_or(0, u32::from),
+        ..input_event::Key::default()
+    };
+    input.send(pane, Event::Key(key));
+}
+
+#[test]
+fn a_pane_of_rows_shows_what_its_type_draws() {
+    let text = "local ui = require('zeno.ui')
+        return { content = 'rows',
+          args = { dir = 'file' },
+          fields = {
+            dir = { type = 'file' },
+            selected = { type = 'file', optional = true },
+            opened = { type = 'list', of = 'string', default = {} },
+          },
+          open = function(view, args)
+            view.fields.dir = view.fields.dir or args.dir
+            view.scratch.files = zeno.fs.open_list(view.fields.dir)
+            view.scratch.opened = zeno.list({ key = 'name' })
+          end,
+          title = function(view) return #view.fields.opened .. ' opened' end,
+          draw = function(view) return {
+            ui.line({ { 'VERSION' } }),
+            ui.list({ id = 'files', source = view.scratch.files, selected = 'selected', height = 4,
+              row = function(file) return { { file.name, bold = file.directory } } end }),
+            ui.list({ id = 'opened', source = view.scratch.opened, empty = 'none opened',
+              row = function(item) return { { 'opened ' .. item.name } } end }),
+          } end,
+          keys = {
+            enter = function(view)
+              local file = view.scratch.files:get(view.fields.selected)
+              view.scratch.opened:append({ { name = file.name } })
+              local opened = { file.name }
+              for _, name in ipairs(view.fields.opened) do opened[#opened + 1] = name end
+              view.fields.opened = opened
+            end,
+          } }";
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    let typed = |version: &str| with_types(&[("pick", &text.replace("VERSION", version))]);
+    pushed(&mut control, typed("first"), &Value::Null);
+    let directory = daemon.root().join("picked");
+    std::fs::create_dir_all(directory.join("src")).unwrap();
+    std::fs::write(directory.join("notes.md"), "").unwrap();
+    let dir = serde_json::json!({ "daemon": identity(&daemon), "machine": "", "path": directory });
+    let args_json = serde_json::json!({ "dir": dir }).to_string();
+    let open = || {
+        let asked = Create { args_json: args_json.clone(), ..of_type("rows", "user.pick") };
+        control.ask(create_request(asked)).answer.outcome() == Outcome::Done
+    };
+    until("the pane to be made", open, ());
+    until_text(&mut control, "rows", "first\nsrc\nnotes.md\n");
+
+    // On one connection, so that they arrive in this order.
+    let mut input = Input::connect(daemon.socket_path());
+    press_in_rows(&mut input, "rows", Key::KeyJ, "j");
+    press_in_rows(&mut input, "rows", Key::Enter, "");
+    until_text(&mut control, "rows", "opened notes.md");
+    press_in_rows(&mut input, "rows", Key::Enter, "");
+    until_text(&mut control, "rows", "source:append: two items have the key");
+
+    pushed(&mut control, typed("second"), &Value::Null);
+    until_text(&mut control, "rows", "second\nsrc\nnotes.md\n");
+    press_in_rows(&mut input, "rows", Key::Enter, "");
+    until_text(&mut control, "rows", "opened notes.md");
+    assert_eq!(record(&snapshot(&mut control), "rows").type_title, "2 opened");
+}
+
+#[test]
+fn a_program_s_lines_all_reach_the_list_it_prints_into() {
+    let text = "local ui = require('zeno.ui')
+        return { content = 'rows',
+          fields = {
+            said = { type = 'string', default = '' },
+            follow = { type = 'bool', default = true },
+          },
+          open = function(view)
+            view.scratch.lines = zeno.list({ text = 'text' })
+            assert(zeno.spawn({ 'seq', '1', '200000' }, { into = view.scratch.lines,
+              on_exit = function(exit)
+                view.fields.said = 'ended ' .. tostring(exit.exit_code)
+              end }))
+          end,
+          title = function(view) return view.fields.said end,
+          draw = function(view) return {
+            ui.line({ { view.fields.said } }),
+            ui.list({ id = 'lines', source = view.scratch.lines, follow = 'follow',
+              row = function(line) return { { 'line ' .. line.text } } end }),
+          } end,
+          keys = {
+            x = function(view)
+              local found = view.scratch.lines:items(200000, 2)
+              view.fields.said = 'the last of ' .. #found .. ' is ' .. found[#found].text
+            end,
+          } }";
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    pushed(&mut control, with_types(&[("run", text)]), &Value::Null);
+    let open = || {
+        let asked = of_type("rows", "user.run");
+        control.ask(create_request(asked)).answer.outcome() == Outcome::Done
+    };
+    until("the pane to be made", open, ());
+    until_text(&mut control, "rows", "ended 0");
+    until_text(&mut control, "rows", "line 199999\nline 200000");
+    let mut input = Input::connect(daemon.socket_path());
+    press_in_rows(&mut input, "rows", Key::KeyX, "x");
+    until_text(&mut control, "rows", "the last of 1 is 200000");
 }
 
 /// It is the new code's to do, and not the copy's that makes way.

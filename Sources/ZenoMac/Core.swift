@@ -769,6 +769,21 @@ public enum Core {
     return nil
   }
 
+  /// Looks for a text in the list a pane shows, on screen or not. `ListFinds` is told.
+  static func findInList(_ find: ListFind, in pane: PaneKey, id: UInt64) -> PaneActionFailure? {
+    var request = Zeno_Request()
+    request.findInList.requestID = id
+    request.findInList.daemonID = pane.daemon
+    request.findInList.paneID = pane.pane
+    request.findInList.text = find.text
+    if let step = find.step {
+      request.findInList.forward = step.forward
+      if let from = step.from { request.findInList.from = UInt64(from) }
+    }
+    if case .failure(let failure) = send(request) { return PaneActionFailure(failure.reason) }
+    return nil
+  }
+
   /// Copies a pane's file into a directory on this Mac. `FileFetches` is told.
   static func fetchPaneFile(_ file: PaneFile, id: UInt64, into directory: URL)
     -> PaneActionFailure?
@@ -3742,6 +3757,7 @@ public enum Core {
     case .relayDaemonControl: return "relay_daemon_control"
     case .restartAgent: return "restart_agent"
     case .restartType: return "restart_type"
+    case .findInList: return "find_in_list"
     case .reopenPane: return "reopen_pane"
     case .readClosedPanes: return "read_closed_panes"
     case .searchOmniBar: return "search_omni_bar"
@@ -3982,6 +3998,8 @@ public enum Core {
         ) { $1 })
     case .paneFilesResolved(let resolved):
       FileLinks.apply(resolved)
+    case .listSearched(let searched):
+      ListFinds.apply(searched)
     case .paneFileFetched(let fetched):
       FileFetches.apply(fetched)
     case .copiesChanged(let changed):

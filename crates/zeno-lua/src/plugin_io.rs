@@ -6,11 +6,11 @@ use mlua::{Function, Lua, MultiValue, Table, Value};
 use serde::Deserialize;
 use zeno_core::file_ref::FileRef;
 
-use crate::convert::{json_to_lua, lua_to_json};
+use crate::convert::{held_table, json_to_lua, lua_to_json};
 use crate::crew::Lane;
 use crate::host::{
     DEFAULT_EXEC_CONCURRENCY, DEFAULT_EXEC_OUTPUT_BYTES, DEFAULT_EXEC_TIMEOUT, Exec, ExecId,
-    ExecResult, FileAnswer, FileCall, FileList, IoFailure, MAX_EXEC_OUTPUT_BYTES,
+    ExecResult, FileAnswer, FileCall, FileList, FilesCopied, IoFailure, MAX_EXEC_OUTPUT_BYTES,
     MAX_EXEC_STDIN_BYTES, MAX_EXEC_TIMEOUT, PANE_EXEC_CONCURRENCY, expand_home,
 };
 use crate::instance::Task;
@@ -116,6 +116,7 @@ pub(crate) fn io_error(what: &str, message: impl std::fmt::Display) -> mlua::Err
 pub(crate) fn argv_of(what: &str, argv: Value) -> mlua::Result<Vec<String>> {
     let invalid = || io_error(what, "argv must be a non-empty list of strings");
     let Value::Table(argv) = argv else { return Err(invalid()) };
+    let argv = held_table(&argv);
     let len = argv.raw_len();
     if len == 0 {
         return Err(invalid());
@@ -253,7 +254,7 @@ fn exec_of(
 
 pub(crate) fn env_of(what: &str, env: &Table) -> mlua::Result<BTreeMap<String, String>> {
     let mut result = BTreeMap::new();
-    for entry in env.pairs::<Value, Value>() {
+    for entry in held_table(env).pairs::<Value, Value>() {
         let (key, value) = entry?;
         let (Value::String(key), Value::String(value)) = (key, value) else {
             return Err(io_error(what, "env must be a table of strings"));
@@ -276,7 +277,7 @@ pub(crate) fn failure_table(lua: &Lua, failure: &IoFailure) -> mlua::Result<Tabl
 fn set_failure(table: &Table, failure: &IoFailure) -> mlua::Result<()> {
     table.raw_set("ok", false)?;
     table.raw_set("reason", failure.reason)?;
-    table.raw_set("error", failure.error.as_deref())
+    table.raw_set("error", failure.clone().worded().error)
 }
 
 pub(crate) fn exec_table(lua: &Lua, result: &ExecResult) -> mlua::Result<Table> {
@@ -376,11 +377,53 @@ pub(crate) fn register_fs(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> mlua:
             call_on_file(lua, &this, "zeno.fs.stat", FileCall::Stat { file })
         })?,
     )?;
+    register_copy(lua, &fs, shared)?;
     register_file_names(lua, &fs, shared)?;
     register_lists(lua, &fs, shared)?;
     #[cfg(test)]
     lua.set_named_registry_value("reference.fs", fs.clone())?;
     raw.raw_set("fs", fs)
+}
+
+fn register_copy(lua: &Lua, fs: &Table, shared: &Arc<Shared>) -> mlua::Result<()> {
+    const COPY: &str = "zeno.fs.copy";
+    let this = Arc::clone(shared);
+    fs.raw_set(
+        "copy",
+        located(lua, move |lua, (files, directory): (Value, Value)| {
+            let Some(pane) = this.pane() else {
+                let instead = "only a pane's type copies files; elsewhere, run `zeno cp`";
+                return Err(io_error(COPY, instead));
+            };
+            let asked_by = pane.call_id();
+            let sources = match files {
+                Value::Table(files) => files
+                    .sequence_values::<Value>()
+                    .map(|file| file_or_here(&this, file?))
+                    .collect::<mlua::Result<Vec<_>>>()?,
+                _ => Vec::new(),
+            };
+            if sources.is_empty() {
+                return Err(io_error(COPY, "pass a list with at least one file"));
+            }
+            let directory = file_or_here(&this, directory)?;
+            let wait = this.begin_wait(lua, COPY)?;
+            this.send(move |shared| shared.make_copy(wait, asked_by, sources, directory))?;
+            Ok(true)
+        })?,
+    )
+}
+
+pub(crate) fn copy_answer(lua: &Lua, copied: FilesCopied) -> mlua::Result<MultiValue> {
+    let FilesCopied { files, failure } = copied;
+    let table = lua.create_table()?;
+    table.raw_set("ok", true)?;
+    if let Some(failure) = &failure {
+        set_failure(&table, failure)?;
+    }
+    let files = files.iter().map(|file| file_value(lua, file)).collect::<mlua::Result<Vec<_>>>()?;
+    table.raw_set("files", files)?;
+    Ok(MultiValue::from_iter([Value::Table(table)]))
 }
 
 /// The functions that only name a file.

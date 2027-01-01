@@ -511,9 +511,28 @@ fn machine_of(shared: &Weak<Shared>) -> Machine {
 /// The built-in plugins: each directory in `builtin`, in name order. A directory that cannot be
 /// read is answered for by name.
 fn builtin_sources(builtin: &Path) -> (Vec<PluginSource>, Vec<Unreadable>) {
-    let Ok(entries) = std::fs::read_dir(builtin) else { return (Vec::new(), Vec::new()) };
-    let mut directories: Vec<PathBuf> =
-        entries.flatten().map(|entry| entry.path()).filter(|path| path.is_dir()).collect();
+    let listed = std::fs::read_dir(builtin)
+        .and_then(Iterator::collect::<Result<Vec<_>, _>>)
+        .inspect_err(|error| {
+            if error.kind() != std::io::ErrorKind::NotFound {
+                log::error(
+                    "plugin.builtins_unreadable",
+                    fields! {
+                        "path" => builtin.display(),
+                        "error" => error,
+                        "impact" => "no built-in plugin runs until this daemon is started again",
+                        "check" => "the daemon's data directory, and whether the machine had run \
+                                    out of open files",
+                    },
+                );
+            }
+        });
+    let mut directories: Vec<PathBuf> = listed
+        .unwrap_or_default()
+        .into_iter()
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir())
+        .collect();
     directories.sort();
     let mut sources = Vec::new();
     let mut unreadable = Vec::new();

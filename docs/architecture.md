@@ -293,12 +293,16 @@ machine's second connection, opened when first asked for and closed a minute aft
 (`crates/zeno-ssh/src/traffic.rs`). Where a second login fails or takes over 10 s, the lease is on the panes' connection
 and says so.
 
-**The coordinator runs every copy**, whether a Finder drop, `zeno cp` or a program asked for it
-(`crates/zeno-daemon/src/copies.rs`, Fencil: `ssh-file-copy`). It is the daemon that holds the SSH connections, and a
+**The coordinator runs every copy between machines**, whether a Finder drop, `zeno cp`, a program or a pane's code
+(`zeno.fs.copy`) asked for it (`crates/zeno-daemon/src/copies.rs`, Fencil: `ssh-file-copy`). It is the daemon that holds the SSH connections, and a
 copy between two SSH machines passes through it, since they may not reach each other. `tar` at the source writes to
 `tar` at the target (`crates/zeno-ssh/src/copy.rs`). The target unpacks into a private directory, compares the size and
 number of files with the source's, and then moves the copy into place. The daemon holds back the last 64 KiB until the
 source has ended well, so a copy that was canceled or cut arrives short and the target discards it.
+
+A pane's code can also copy within one SSH machine. That machine's daemon runs such a copy, so the bytes do not cross
+the link twice. The app hears of the copies of every daemon it attends, shows them together, and cancels each at
+the daemon that runs it.
 
 **Linked daemons work on each other's files and run programs for each other** (`crates/zeno-daemon/src/work/`,
 Fencil: `linked-daemon-work`). They use one connection of its own kind between the two daemons, over the machine's second
@@ -345,7 +349,9 @@ contract corpus at this seam is the executable form of this vocabulary and the d
 surface, so the marks on screen and the count in the bar come from one matcher. It reaches what the surface holds:
 the history its bridge was replayed on attaching, and everything since, on whichever screen is showing - so behind a
 full-screen program it reaches that program's screen and none of the history under it. A pane's text read by the CLI
-or an agent comes from the daemon instead, and has a reach of its own (`cli/limits.md`).
+or an agent comes from the daemon instead, and has a reach of its own (`cli/limits.md`). A list in a pane of rows is
+the exception: the surface has only the rows on screen, so the pane's daemon counts the matches among the list's items
+and moves the list (`FindInList`), and the surface only marks what shows.
 
 Agent states are working / blocked / stuck / waiting / idle / done / crashed / **unknown** / unreachable - nine; unknown
 renders as itself, never as success. State is daemon truth, but three of the nine are presented by the window from

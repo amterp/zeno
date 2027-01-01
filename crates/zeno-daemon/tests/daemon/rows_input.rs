@@ -101,6 +101,13 @@ impl Listed {
         until("whether it takes text", || said(&mut self.control) == takes, ());
     }
 
+    /// Which match the list went to, and how many there are.
+    fn find(&mut self, text: &str, forward: bool, from: Option<u64>) -> (Option<u64>, u64) {
+        let found = found_in(&mut self.control, "list", text, Some(forward), from);
+        assert_eq!(found.list.as_deref(), Some("items"));
+        (found.at, found.matching)
+    }
+
     fn open_the_gate(&self) {
         std::fs::write(&self.gate, "").unwrap();
     }
@@ -131,6 +138,68 @@ fn keys_clicks_and_the_wheel_reach_a_list() {
     list.give(Event::Focus(input_event::Focus { focused: false }));
     list.give(Event::Focus(input_event::Focus { focused: true }));
     list.until("focused 1\n");
+}
+
+fn found_in(
+    control: &mut Control,
+    name: &str,
+    text: &str,
+    forward: Option<bool>,
+    from: Option<u64>,
+) -> proto::ListFound {
+    let find = pane_request::FindInList { pane: name.into(), text: text.into(), forward, from };
+    let asked = expect(control, pane(pane_request::Request::FindInList(find)), Outcome::Done);
+    match asked.answer.detail {
+        Some(proto::answer::Detail::ListFound(found)) => found,
+        other => panic!("a search of a list was answered with {other:?}"),
+    }
+}
+
+#[test]
+fn find_goes_from_match_to_match_past_the_screen() {
+    let daemon = daemon_with(&[TYPES]);
+    let mut list = Listed::made(&daemon);
+    let counted = found_in(&mut list.control, "list", "ITEM 77", None, None);
+    assert_eq!((counted.at, counted.matching), (None, 111), "7,700 to 7,799, 770 to 779 and 77");
+    list.until_selected(1);
+
+    assert_eq!(list.find("item 77", true, None), (Some(0), 111));
+    list.until_selected(77);
+    assert_eq!(list.find("item 77", true, None), (Some(0), 111), "it is at one already");
+    assert_eq!(list.find("item 77", true, Some(0)), (Some(1), 111));
+    list.until_selected(770);
+    assert_eq!(list.find("item 77", false, Some(0)), (Some(110), 111), "round the start");
+    list.until_selected(7799);
+    assert_eq!(list.find("item 77", true, Some(110)), (Some(0), 111), "round the end");
+    assert_eq!(list.find("item 5000", false, None), (Some(0), 1), "nothing is above it");
+    list.until_selected(5000);
+    assert_eq!(list.find("nothing", true, None), (None, 0));
+}
+
+#[test]
+fn find_looks_among_the_items_that_the_filter_leaves() {
+    let daemon = daemon_with(&[TYPES]);
+    let mut list = Listed::made(&daemon);
+    list.press(Key::Slash, "/");
+    list.press(Key::Digit9, "9");
+    list.press(Key::Digit9, "9");
+    list.until("item 99\nitem 199\n");
+    assert_eq!(list.find("item 1", true, None), (Some(0), 20));
+    assert_eq!(list.find("item 1", true, Some(0)), (Some(1), 20));
+    list.press(Key::Digit0, "0");
+    list.until("item 990\nitem 1990\n");
+    let (_, matching) = list.find("item 19", true, None);
+    assert_eq!(matching, 1, "the filter still has the keys");
+    list.press(Key::Enter, "");
+    list.until_selected(1990);
+}
+
+#[test]
+fn a_pane_with_no_list_says_so_when_it_is_searched() {
+    let daemon = daemon_with(&[TYPES]);
+    let mut control = daemon.connect();
+    make(&mut control, create("shell", in_new_tab("t1")));
+    assert_eq!(found_in(&mut control, "shell", "x", None, None), proto::ListFound::default());
 }
 
 #[test]
@@ -270,6 +339,7 @@ fn a_type_that_has_too_much_to_do_says_so_and_takes_nothing_until_it_is_done() {
     for _ in 0..1100 {
         list.press(Key::KeyJ, "j");
     }
+    list.until_read();
     list.until("This pane is behind.");
     let refused = list.send("", &["j"], false, Outcome::Refused);
     assert!(refused.contains("is behind"), "{refused}");

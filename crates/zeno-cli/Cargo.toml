@@ -59,6 +59,8 @@ zeno-daemon-client.workspace = true
 zeno-daemon-proto.workspace = true
 zeno-seam.workspace = true
 prost-reflect.workspace = true
+# Holds the examples in `docs/cli/pane-programs.md` to the schema that page prints.
+boon.workspace = true
 
 [lints]
 workspace = true

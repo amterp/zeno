@@ -1,7 +1,8 @@
-# macOS permissions at 27.2.1
+# macOS at 27.2.1
 
 What happens to a pane's permissions when the app its daemon was started from is moved, replaced or
-deleted, and what gives them back.
+deleted, and what gives them back. Section 8 is about something else: a read of a Unix socket that
+does not wake when the socket is shut down.
 
 Measured 2026-12-14 on macOS 27.2.1 / arm64. `tools/tcc-probe/handoff` builds throwaway apps in the
 shape of Zeno's, hands over from one daemon to another, and records which app macOS charges each
@@ -212,3 +213,37 @@ daemon, newly signed and in no app, took 0.45 and 0.49 s the first time and 0.03
 - **A Developer ID, in sections 2 to 4.** The throwaway apps are signed ad hoc.
 - **Other versions.** The functions in sections 1 and 4 are private and can change with any release.
   Run `handoff`, `names`, `granted` and `second/run` in `tools/tcc-probe` again after a macOS upgrade.
+
+## 8. A read can sleep on after a Unix socket is shut down
+
+A thread that calls `recv` on a Unix socket just as either end calls `shutdown(SHUT_RDWR)` can go to
+sleep and never wake. `shutdown` returns 0. Waiting in `poll` before each `recv` avoids it.
+
+Measured 2026-12-31 by `tools/socket-probe/probe`, a C program with nothing of Zeno's in it. Each round
+connects two sockets, puts a reader on each, ends one of them and gives the readers a second to notice.
+The transcript is `corpus/macos-27.2.1/socket-shutdown.txt`:
+
+| the reader waits in | the socket is ended by | readers started | lost at that end | lost at the other end |
+|---|---|---|---|---|
+| `recv` | `shutdown` | just before | 37 of 3,000 | 34 of 3,000 |
+| `recv` | `shutdown` | 5 ms before | 0 of 3,000 | 0 of 3,000 |
+| `recv` | `close` | just before | not asked | 0 of 3,000 |
+| `poll`, then `recv` | `shutdown` | just before | 0 of 3,000 | 0 of 3,000 |
+
+All 71 lost readers were still asleep when that count ended.
+
+**Only a reader that is about to wait is lost.** None that had been waiting for 5 ms was. That fits a
+gap in the kernel between looking at the socket and going to sleep, though its source was not read. So
+a thread that reads one message after another is at risk when the socket is shut down soon after a
+message arrives.
+
+It was found through a test of the connections between daemons that timed out about once in forty runs.
+Those reads now wait in `poll` (`crates/zeno-daemon/src/work/streams.rs`). Other parts of Zeno wake a
+reader with `shutdown` too, and have not been measured.
+
+**macOS 26.4.1 lost readers in another case.** There `shutdown(SHUT_WR)` lost 48 readers in 480,000, and
+shutting down both directions lost none, by a program that was not kept (commit `91b7f9082`). `poll`
+avoided that too.
+
+Not measured here: a `shutdown` of one direction, TCP sockets, and Linux. A pair from `socketpair`
+stands in for one made with `connect`. Run the probe again after a macOS upgrade.

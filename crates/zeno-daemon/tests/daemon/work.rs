@@ -17,10 +17,11 @@ use zeno_daemon_proto::connection::LARGEST_MESSAGE;
 use zeno_daemon_proto::work_frame::Frame;
 use zeno_daemon_proto::{self as proto, ConnectionKind, WorkFrame};
 use zeno_frame::{read_frame_or_end, write_frame};
-use zeno_harness::requests::machine_link;
-use zeno_harness::{Control, Daemon, PATIENCE, Pump, Relay, until, until_some};
+use zeno_harness::requests::{events_until, events_until_from, machine_link, subscribe_request};
+use zeno_harness::{Control, Daemon, HeldCopies, PATIENCE, Pump, Relay, until, until_some};
 
 use crate::api_linked::{LogsOnFailure, identity};
+use crate::copies::{cancel, newest};
 use crate::machine_links::{Ssh, set};
 
 pub(crate) const DOOR: (&str, &str) = ("ZENO_DAEMON_TEST_WORK", "1");
@@ -610,6 +611,138 @@ pub(crate) fn story(door: &mut Door, id: u64) -> (Vec<String>, Json) {
             return (lines, exit.clone());
         }
     }
+}
+
+/// Every file of the near machine, as a copy between machines finds them, is where the far one's
+/// are.
+fn copies_between() -> Machines {
+    let home = std::env::temp_dir();
+    Machines::start_with(&[("ZENO_TEST_FAR_HOME", home.to_str().unwrap())], &[])
+}
+
+fn one_file(machine: &str, path: &Path) -> Json {
+    json!({ "files": [{ "daemon": machine, "path": path }] })
+}
+
+#[test]
+fn files_are_copied_between_any_machines_whichever_daemon_is_asked() {
+    let mut machines = copies_between();
+    let mut far = Door::of(&machines.ssh.far);
+    let (near_machine, far_machine) = (machines.near_machine.clone(), machines.far_machine.clone());
+    let _logs = LogsOnFailure(&[&machines.ssh.near, &machines.ssh.far]);
+    let from = machines.ssh.far.root().join("from.txt");
+    fs::write(&from, long()).unwrap();
+    for (asker, door) in [("near", &mut machines.near), ("far", &mut far)] {
+        for (source, target) in [
+            (&near_machine, &near_machine),
+            (&near_machine, &far_machine),
+            (&far_machine, &near_machine),
+            (&far_machine, &far_machine),
+        ] {
+            let to = machines.ssh.far.root().join(format!("{asker}-{source}-{target}"));
+            fs::create_dir(&to).unwrap();
+            for name in ["from.txt", "from 2.txt"] {
+                let answer = door.ask("copy", target, &to, &one_file(source, &from));
+                let there = json!([{ "daemon": target, "path": to.join(name) }]);
+                assert_eq!(answer["files"], there, "asked of {asker}: {answer}");
+                assert!(answer.get("reason").is_none(), "{answer}");
+                assert_eq!(fs::read_to_string(to.join(name)).unwrap(), long());
+            }
+        }
+    }
+}
+
+#[test]
+fn a_copy_that_fails_says_why_and_what_arrived_before() {
+    let mut machines = copies_between();
+    let (near, far) = (machines.near_machine.clone(), machines.far_machine.clone());
+    // As long as a name can be, so there is no room for a number when it is taken.
+    let longest = "n".repeat(255);
+    let (one, full) = (machines.file("one"), machines.file(&longest));
+    fs::write(&one, "1").unwrap();
+    fs::write(&full, "2").unwrap();
+    for target in [&near, &far] {
+        let to = machines.file(&format!("to-{target}"));
+        fs::create_dir(&to).unwrap();
+        fs::write(to.join(&longest), "taken").unwrap();
+        let place = |path: &Path| json!({ "daemon": far, "path": path });
+        let arrived = json!([{ "daemon": target, "path": to.join("one") }]);
+        for (second, said, files) in [
+            (machines.ssh.far.root().join("missing"), "does not exist", json!([])),
+            (full.clone(), "too long", arrived),
+        ] {
+            let more = json!({ "files": [place(&one), place(&second), place(&one)] });
+            let answer = machines.near.ask("copy", target, &to, &more);
+            assert_eq!(reason(&answer), "io_error");
+            assert!(answer["error"].as_str().unwrap().contains(said), "{said}: {answer}");
+            assert_eq!(answer["files"], files, "{said}");
+        }
+        assert_eq!(fs::read_dir(&to).unwrap().count(), 2, "nothing is left of what failed");
+        assert_eq!(fs::read_to_string(to.join(&longest)).unwrap(), "taken");
+    }
+    let answer = machines.near.ask("copy", &near, &one, &one_file("a daemon since replaced", &one));
+    assert_eq!(reason(&answer), "unreachable");
+}
+
+/// The bytes of a copy within one machine never leave it, and yet a window sees the copy and can
+/// end it. So does whatever else ends the code that waits.
+#[test]
+fn a_copy_within_another_machine_is_that_daemon_s_own_and_ends_from_either_side() {
+    let held = HeldCopies::begin("held-copies");
+    let mut machines = Machines::start_with(&[], &[("PATH", &held.path())]);
+    let far = machines.far_machine.clone();
+    let from = machines.file("from");
+    fs::write(&from, long()).unwrap();
+    let mut window = machines.ssh.far.connect();
+    window.ask(subscribe_request());
+    let mut near_window = machines.ssh.near.connect();
+    near_window.ask(subscribe_request());
+    for (run, end) in ["cancel", "drop", "end_run"].into_iter().enumerate() {
+        let to = machines.file(end);
+        fs::create_dir(&to).unwrap();
+        let more = and(one_file(&far, &from), "run", run);
+        let id = machines.near.send("copy", &far, &to, &more);
+        let events = events_until(&mut window, "the copy to be shown", |events| {
+            newest(events).is_some_and(|copies| !copies.is_empty())
+        });
+        let [copy] = newest(&events).unwrap() else { panic!("{events:?}") };
+        assert_eq!(copy.name, "from");
+        assert_eq!((copy.from_machine.as_str(), copy.to_machine.as_str()), ("", ""));
+        let mut heard = Vec::new();
+        if end == "cancel" {
+            let canceled = window.ask(cancel(&copy.id));
+            assert_eq!(canceled.outcome(), proto::Outcome::Done);
+            heard = canceled.events;
+            let answer = machines.near.answer();
+            assert_eq!((answer["id"].as_u64(), reason(&answer)), (Some(id), "cancelled"));
+        } else {
+            machines.near.say(&json!({ "call": end, "id": id, "run": run }));
+        }
+        events_until_from(&mut window, heard, "the copy to be gone", |events| {
+            newest(events).is_some_and(<[_]>::is_empty)
+        });
+        assert_eq!(fs::read_dir(&to).unwrap().count(), 0, "{end} left something there");
+    }
+    let told = near_window.ask(cancel("no copy")).events;
+    assert_eq!(newest(&told), None, "the near daemon ran no copy");
+    drop(held);
+    let to = machines.file("cancel");
+    let answer = machines.near.ask("copy", &far, &to, &one_file(&far, &from));
+    assert_eq!(answer["files"], json!([{ "daemon": far, "path": to.join("from") }]), "{answer}");
+}
+
+#[test]
+fn a_copy_whose_answer_is_lost_is_unknown_and_never_repeated() {
+    let mut machines = Machines::start();
+    let far = machines.far_machine.clone();
+    let (from, to) = (machines.file("from"), machines.file("to"));
+    fs::write(&from, "once").unwrap();
+    fs::create_dir(&to).unwrap();
+    machines.middle.cut_once(|to_far, frame| !to_far && matches!(frame, Frame::Answer(_)));
+    let answer = machines.ask("copy", &to, &one_file(&far, &from));
+    assert_eq!(reason(&answer), "unknown");
+    assert_eq!(answer["files"], json!([]));
+    assert_eq!(fs::read_dir(&to).unwrap().count(), 1);
 }
 
 #[test]

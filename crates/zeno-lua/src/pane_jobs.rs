@@ -11,12 +11,14 @@ use std::time::Duration;
 
 use mlua::thread::ThreadStatus;
 use mlua::{Function, Lua, MultiValue, Thread, Value};
+use zeno_core::file_ref::FileRef;
+use zeno_rows::Ticket;
 
 use crate::convert::{lua_to_json, map_to_lua};
 use crate::crew::Lane;
 use crate::declaration::check_message;
 use crate::host::{
-    ExecId, ExecResult, FileAnswer, FileCall, IoFailure, Json, Observation, ProcessId,
+    ExecId, ExecResult, FileAnswer, FileCall, FilesCopied, IoFailure, Json, Observation, ProcessId,
 };
 use crate::instance::{Fault, Handler, Instance, Task};
 use crate::operations::Operation;
@@ -84,6 +86,10 @@ pub(crate) struct Waits {
     /// File calls are made one at a time.
     files: VecDeque<FileInLine>,
     file: Option<FileUnderWay>,
+    /// What ends each copy under way when it is dropped, once the copy has begun.
+    copies: BTreeMap<u64, Option<Box<dyn Any + Send>>>,
+    /// Reads of a list's items, each with what stops it when it is dropped.
+    pages: Vec<(u64, Ticket)>,
     /// Calls that were canceled and whose turn has not come yet.
     pub(crate) canceled: BTreeSet<u64>,
 }
@@ -111,6 +117,10 @@ impl Waits {
         self.files.push_back(FileInLine { wait, asked_by, call });
     }
 
+    pub(crate) fn add_page(&mut self, wait: u64, ticket: Ticket) {
+        self.pages.push((wait, ticket));
+    }
+
     fn take_verb(&mut self, operation: &str, submission: u64) -> Option<u64> {
         let at = self
             .verbs
@@ -134,12 +144,16 @@ impl Waits {
     fn forget(&mut self, wait: u64) {
         self.verbs.retain(|verb| verb.wait != wait);
         self.files.retain(|each| each.wait != wait);
+        self.copies.remove(&wait);
+        self.pages.retain(|(of, _)| *of != wait);
         // A write goes on without whoever asked for it, and must land before the next one does.
         self.file.take_if(|under_way| under_way.wait == wait && !under_way.writes);
     }
 
-    fn file_ended(&mut self, wait: u64) {
+    fn answered(&mut self, wait: u64) {
+        self.pages.retain(|(of, _)| *of != wait);
         self.file.take_if(|under_way| under_way.wait == wait);
+        self.copies.remove(&wait);
     }
 }
 
@@ -314,6 +328,39 @@ impl Shared {
             && under_way.wait == wait
         {
             under_way.ticket = Some(ticket);
+        }
+    }
+}
+
+impl Shared {
+    /// Begins a copy that the job with `wait` waits for, unless the call that asked was canceled.
+    pub(crate) fn make_copy(
+        self: &Arc<Shared>,
+        wait: u64,
+        asked_by: Option<u64>,
+        files: Vec<FileRef>,
+        directory: FileRef,
+    ) {
+        let Some(pane) = self.pane() else { return };
+        {
+            let mut waits = pane.waits();
+            if asked_by.is_some_and(|id| waits.canceled.contains(&id)) {
+                return;
+            }
+            waits.copies.insert(wait, None);
+        }
+        // The copy is held by the state it answers, so it may not hold the state.
+        let this = Arc::downgrade(self);
+        let done = Box::new(move |copied: FilesCopied| {
+            let unknown = copied.failure.as_ref().and_then(unknown_failure);
+            let values: GivesValues = Box::new(move |lua| plugin_io::copy_answer(lua, copied));
+            if let Some(this) = this.upgrade() {
+                this.answered(Answered { wait, values, unknown });
+            }
+        });
+        let ticket = self.env.host().copy_files(self.state_id(), files, directory, done);
+        if let Some(under_way) = pane.waits().copies.get_mut(&wait) {
+            *under_way = Some(ticket);
         }
     }
 }
@@ -603,7 +650,7 @@ impl Instance {
     pub(crate) fn job_answered(&mut self, answered: Answered) {
         let Answered { wait, values, unknown } = answered;
         if let Some(pane) = self.shared.pane() {
-            pane.waits().file_ended(wait);
+            pane.waits().answered(wait);
         }
         self.go_on_with(
             |each| matches!(each, Wait::Answer(number) if *number == wait),
@@ -718,7 +765,7 @@ mod tests {
         assert_eq!(waits.next_file_call().map(|(wait, _)| wait), Some(1));
         waits.forget(1);
         assert!(waits.next_file_call().is_none(), "the first write is still under way");
-        waits.file_ended(1);
+        waits.answered(1);
         assert_eq!(waits.next_file_call().map(|(wait, _)| wait), Some(2));
     }
 

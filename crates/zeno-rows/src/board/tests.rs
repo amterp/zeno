@@ -1,9 +1,12 @@
+use std::sync::Mutex;
+
 use serde_json::json;
 use zeno_core::input::Chord;
 
 use super::*;
 use crate::layout::{LaidRow, one_cell_each};
 use crate::memory::{ListOf, MemoryList, Room};
+use crate::source::{Paged, Ticket};
 
 const SIZE: Size = Size { cols: 20, rows: 4 };
 
@@ -68,6 +71,65 @@ fn screen(board: &mut Board, fields: &JsonMap) -> Vec<String> {
     let laid = drawn(board, fields).laid_out(SIZE, one_cell_each);
     let text = |row: &LaidRow| format!("{}{}", if row.selected { ">" } else { "" }, row.text());
     laid.rows.iter().map(text).collect()
+}
+
+/// A list whose machine answers when the test says so.
+#[derive(Debug)]
+struct Slow {
+    list: Arc<MemoryList>,
+    shown: Mutex<Arc<Shown>>,
+}
+
+impl Slow {
+    fn answer(&self) {
+        *self.shown.lock().unwrap() = self.list.shown();
+    }
+}
+
+impl ListSource for Slow {
+    fn ask(&self, asked: Asked) {
+        self.list.ask(asked);
+    }
+
+    fn shown(&self) -> Arc<Shown> {
+        Arc::clone(&self.shown.lock().unwrap())
+    }
+
+    fn reload(&self) {}
+
+    fn page(&self, asked: Asked, done: Paged) -> Ticket {
+        self.list.page(asked, done)
+    }
+}
+
+#[test]
+fn a_move_waits_only_for_an_item_that_is_not_there_yet() {
+    let list = lines(100);
+    let slow = Arc::new(Slow { shown: Mutex::new(list.shown()), list: Arc::clone(&list) });
+    let source: Arc<dyn ListSource> = Arc::clone(&slow) as _;
+    let list = List { source, filter: Some("filter".into()), ..selecting("lines", &list) };
+    let mut fields = JsonMap::new();
+    let mut board = board(vec![Piece::List(list)], &mut fields);
+    slow.answer();
+    board.settle(&mut fields);
+    assert_eq!(fields["selected"], 1);
+
+    press(&mut board, "down", &mut fields);
+    press(&mut board, "down", &mut fields);
+    assert_eq!((&fields["selected"], board.is_moving()), (&json!(3), false));
+
+    press(&mut board, "end", &mut fields);
+    assert_eq!((&fields["selected"], board.is_moving()), (&json!(3), true));
+    slow.answer();
+    board.settle(&mut fields);
+    assert_eq!((&fields["selected"], board.is_moving()), (&json!(100), false));
+
+    fields.insert("filter".into(), "line 42".into());
+    board.settle(&mut fields);
+    assert_eq!((&fields["selected"], board.is_moving()), (&json!(100), true));
+    slow.answer();
+    board.settle(&mut fields);
+    assert_eq!((&fields["selected"], board.is_moving()), (&json!(42), false));
 }
 
 #[test]
@@ -450,4 +512,34 @@ fn pieces_that_could_not_be_told_apart_are_refused() {
     assert_eq!(why, "two pieces have the id `a`");
     assert!(board.set_pieces(vec![list("a.b")]).is_err());
     assert!(board.set_pieces(vec![list("")]).is_err());
+}
+
+#[test]
+fn a_list_goes_to_an_item_without_taking_the_keys() {
+    let reveal = |list: &str, index| RowsInput::Reveal { list: list.into(), index };
+    let mut fields = map(json!({ "follow": true }));
+    let log = List {
+        top: Some("top".into()),
+        follow: Some("follow".into()),
+        ..List::new("log", lines(20) as _)
+    };
+    let pieces = vec![
+        Piece::List(List { height: Some(2), ..selecting("text", &lines(9)) }),
+        Piece::List(List { height: Some(2), ..log }),
+    ];
+    let mut board = board(pieces, &mut fields);
+    assert_eq!((&fields["selected"], &fields["top"]), (&json!(1), &json!(19)));
+    let mut go = |input, fields: &mut JsonMap| {
+        let outcome = board.input(input, &Bindings::default(), fields).unwrap();
+        board.settle(fields);
+        (outcome, board.focus().map(str::to_string))
+    };
+    let done = (Outcome::Done, Some("text".to_string()));
+    assert_eq!(go(reveal("log", 6), &mut fields), done);
+    assert_eq!((&fields["top"], &fields["follow"]), (&json!(7), &json!(false)));
+    assert_eq!(go(reveal("text", 4), &mut fields), done);
+    assert_eq!(fields["selected"], 5);
+    go(reveal("text", 100), &mut fields);
+    assert_eq!(fields["selected"], 9, "the list may have become shorter");
+    assert_eq!(go(reveal("gone", 1), &mut fields).0, Outcome::Ignored);
 }

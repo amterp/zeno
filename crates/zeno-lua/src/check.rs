@@ -6,12 +6,14 @@ use std::sync::Arc;
 
 use mlua::chunk::ChunkMode;
 use zeno_core::input::{Bindings, Chord, TEXT_EDITING};
+use zeno_core::plugin_action::ActionRunOn;
 
 use crate::declaration::Declaration;
 use crate::host::{Clock, FakeClock};
-use crate::loader::PluginSource;
+use crate::loader::{PluginSource, is_lua};
 use crate::pane_type;
 use crate::plugin::Limits;
+use crate::program_type::ProgramFile;
 use crate::runtime::{LoadOutcome, PluginStatus, Registered, Runtime, describe};
 use crate::sandbox;
 use crate::source_check;
@@ -102,7 +104,7 @@ pub fn check(source: &PluginSource) -> Checked {
     let mut warnings = Vec::new();
     match sandbox::new_state(Limits::default().memory_bytes) {
         Ok(lua) => {
-            for (file, text) in &source.files {
+            for (file, text) in source.files.iter().filter(|(file, _)| is_lua(file)) {
                 let compiled = lua
                     .load(text.as_str())
                     .set_name(format!("@{file}"))
@@ -161,10 +163,15 @@ pub fn check(source: &PluginSource) -> Checked {
     };
     let mut types = Vec::new();
     let read = if loaded { runtime.pane_types().unwrap_or_default() } else { Vec::new() };
-    for ((_, file), read) in pane_type::files(source).zip(read) {
+    for (file, read) in pane_type::files(source).into_values().zip(read) {
+        let file = file.path();
         match read.read {
             Ok(said) => {
-                warnings.extend(warnings_of(file, &source.files[file], &said.declaration));
+                let text = said.program.is_none().then(|| source.files[file].as_str());
+                warnings.extend(warnings_of(file, text, &said.declaration));
+                warnings.extend(
+                    said.program.and_then(|program| elsewhere(file, &said.declaration, &program)),
+                );
                 let content = said.declaration.content.as_str();
                 types.push(CheckedType { name: read.name, content, file: file.to_string() });
             }
@@ -182,11 +189,12 @@ pub fn check(source: &PluginSource) -> Checked {
     }
 }
 
-/// What is likely wrong in the file of a type that can be read.
-fn warnings_of(file: &str, text: &str, declaration: &Declaration) -> Vec<String> {
+/// What is likely wrong in the file of a type that can be read. `text` is there when it is Lua.
+fn warnings_of(file: &str, text: Option<&str>, declaration: &Declaration) -> Vec<String> {
     let declared: Vec<_> = declaration.fields.iter().map(|field| field.name.as_str()).collect();
-    let undeclared =
-        source_check::undeclared_fields(text, &declared).into_iter().map(|(line, name)| {
+    let undeclared = source_check::undeclared_fields(text.unwrap_or_default(), &declared)
+        .into_iter()
+        .map(|(line, name)| {
             format!("{file}:{line}: `fields` declares no `{name}`, so using it raises")
         });
     let hidden = declaration.keys.iter().filter_map(|key| {
@@ -199,9 +207,25 @@ fn warnings_of(file: &str, text: &str, declaration: &Declaration) -> Vec<String>
     undeclared.chain(hidden).collect()
 }
 
+/// A program in the plugin's directory is only where that directory is.
+fn elsewhere(file: &str, declaration: &Declaration, program: &ProgramFile) -> Option<String> {
+    let is_beside =
+        program.command[0].starts_with("./") && declaration.run_on != ActionRunOn::Workstation;
+    is_beside.then(|| {
+        format!(
+            "{file}: only a pane on your own Mac finds `{}`, since the plugin's directory is \
+             there: put the program on the `PATH` of the other machines, or set `run_on = \
+             \"workstation\"`",
+            program.command[0]
+        )
+    })
+}
+
 /// What Zeno's default keymap does with `chord`, which it is asked about before a pane's type.
 fn use_of_key(chord: Chord) -> Option<String> {
-    let action = Bindings::default().all().find(|(_, bound)| *bound == Some(chord));
+    let action = Bindings::default()
+        .all()
+        .find(|(action, bound)| *bound == Some(chord) && action.hides_chord_from_panes());
     let action = action.map(|(action, _)| format!("`{}`", action.catalog_id()));
     action.or_else(|| {
         let edits = TEXT_EDITING
@@ -306,12 +330,19 @@ return {
         ["cmd+d"] = run,
         ["cmd+left"] = run,
         ["cmd+ctrl+opt+j"] = function(view) view.fields.rot = nil end,
+        -- Zeno has these, for a message box and a web page alone.
+        ["cmd+enter"] = run,
+        ["cmd+l"] = run,
     },
 }
 "#,
             ),
             ("panes/list.lua", "return { content = 'shell', draw = function() end }"),
             ("panes/typo.lua", "return { content = 'shell', }}"),
+            (
+                "panes/fruit.toml",
+                "contract = '0.1'\ncontent = 'rows'\ncommand = ['./fruit']\nkeys.'cmd+d' = 'eat'",
+            ),
         ])
         .unwrap();
         let checked = check(&source);
@@ -325,6 +356,11 @@ return {
                  uses the key for `core.split_right`",
                 "panes/browser.lua: `keys[\"cmd+left\"]` never runs unless the person rebinds it: \
                  Zeno uses the key for moving to the start of the line",
+                "panes/fruit.toml: `keys[\"cmd+d\"]` never runs unless the person rebinds it: Zeno \
+                 uses the key for `core.split_right`",
+                "panes/fruit.toml: only a pane on your own Mac finds `./fruit`, since the plugin's \
+                 directory is there: put the program on the `PATH` of the other machines, or set \
+                 `run_on = \"workstation\"`",
             ]
         );
         assert_eq!(checked.errors.len(), 2, "{:?}", checked.errors);

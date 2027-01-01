@@ -9,6 +9,11 @@ Each daemon runs the built-in plugins in its data directory, in `plugins/<name>/
   `[plugins.conversation]`, `now` or `when_idle`. Left unset, groups start with the daemon's
   fallback. An explicit policy file takes precedence, and a running plugin can supply its own
   general or named defaults with `zeno.group_defaults` (section 11.8 of `docs/lua-plugins.md`).
+- `files` has a file browser and a file viewer, as the pane types `files.browser` and `files.viewer`.
+  `Open File Browser` in the omni bar, or `zeno action run files.open`, opens one beside the pane, in its
+  directory and on its machine. In it, Return goes into a directory or shows a file beside the browser,
+  `h` goes up and `/` filters. The viewer then follows the selection. To start somewhere else, use
+  `zeno pane new --type files.browser root=~/src`.
 - `helpers` tells a parent when its helper needs attention and closes orphaned helpers at rest.
   A disabled or failed plugin leaves orphaned helpers open.
 - `models` shows each agent's model and effort, such as `opus·XH`, under the context bar in the
@@ -229,6 +234,14 @@ argument name. Each entry is a table with a `type` of `string`, `int`, `number`,
 such as `2m` reaches the handler as milliseconds. A `time` such as `17:15` reaches it as the next
 occurrence of that local clock time, in milliseconds since the Unix epoch.
 
+Since Lua API 0.14 an action also takes a `file`, a table with the file's `daemon`, `machine` and `path`.
+`zeno action run` makes one from a path, written as for a pane's type (`zeno docs pane-types`). From
+anywhere else the caller gives the table. A `file` has no `default`, so an action that a key or the omni
+bar runs too has to do without it.
+
+`spec.pane` says whether the action is about a pane: `"required"`, `"optional"`, or `"none"`, which it is
+when left out. Without one of the first two, `ctx.pane` is never set and `--pane` is refused.
+
 Each argument can have a `help` string, a `default` value and `required = true`. If the caller
 omits an argument, Zeno passes its default as written. With no default, a required argument must
 be supplied and an optional argument is absent from `ctx.args`.
@@ -361,7 +374,9 @@ It reads each pane type in `panes/` too, and lists it with what its panes hold:
         standup.board (shell) in panes/board.lua
 
 It warns about a `view.fields.<name>` that the type does not declare, and about a key that Zeno's
-default keymap takes first. A type that cannot be read is an `error:` line.
+default keymap takes first. For a type whose code is a program (`zeno docs pane-programs`), it warns
+when the program is in the plugin's directory, where only panes on your own Mac find it. It does not
+run the program. A type that cannot be read is an `error:` line.
 
 It exits 0 when the plugin loads and 1 when it does not, with an `error:` line for each problem:
 a syntax error in any file, an error `init.lua` raised, a `plugin.toml` key that is wrong.
@@ -438,6 +453,21 @@ t.case("a key stages, and says so once git has ended", function()
   t.eq(t.view(pane).events, {})
   t.advance("5s")
   t.eq(t.view(pane).events[1].name, "staged")
+end)
+```
+
+In a pane that draws rows, `t.key` presses any key, `t.type_text` types into the input or the filter that has
+the keys, and `t.click` clicks on a row. `t.view(pane).rows` has the text of each row, and `t.rows(pane)` also its
+parts with their colors. The pane is as large as `size` says, and `t.resize` changes that:
+
+```lua
+t.case("a narrow pane leaves out the sizes", function()
+  t.file_fixture("/work/a.txt", "one")
+  local args = { directory = { daemon = "local", path = "/work" } }
+  local pane = t.open_type(".files", { args = args, size = { cols = 40, rows = 6 } })
+  t.eq(t.rows(pane)[2].parts, { { text = "a.txt" }, { text = "3 B", dim = true } })
+  t.resize(pane, { cols = 20, rows = 6 })
+  t.eq(t.view(pane).rows[2], "a.txt")
 end)
 ```
 

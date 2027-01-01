@@ -7,6 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use serde_json::{Value, json};
 use zeno_cli::{args, docs};
 
 /// Topics embedded from outside `docs/cli/`, by name and path from the repo's root.
@@ -176,12 +177,68 @@ fn the_api_schema_printed_is_the_schema_in_the_repo() {
 }
 
 #[test]
-fn only_the_api_topic_has_a_schema() {
+fn the_pane_program_schema_printed_is_the_schema_in_the_repo() {
+    let path = conformance::repo_root().join("proto/zeno_pane.schema.json");
+    let schema = std::fs::read_to_string(&path).expect("the schema is in the repo");
+    let printed = printed(&["docs", "pane-programs", "--schema"]).expect("the schema prints");
+    assert_eq!(printed, schema.trim_end());
+}
+
+/// A schema that refuses the names it does not know, so that a misspelled one in an example
+/// fails. The one Zeno ships allows them, as both sides ignore what they have not heard of.
+fn without_unknown_names(schema: &mut Value) {
+    match schema {
+        Value::Object(parts) => {
+            parts.values_mut().for_each(without_unknown_names);
+            if parts.get("type") == Some(&json!("object")) && parts.contains_key("properties") {
+                parts.entry("additionalProperties").or_insert(json!(false));
+            }
+        }
+        Value::Array(parts) => parts.iter_mut().for_each(without_unknown_names),
+        _ => {}
+    }
+}
+
+#[test]
+fn every_message_on_the_pane_program_page_is_valid() {
+    let mut schema: Value =
+        serde_json::from_str(docs::PANE_PROGRAM_SCHEMA).expect("the schema is JSON");
+    without_unknown_names(&mut schema);
+    let mut compiler = boon::Compiler::new();
+    compiler.add_resource("zeno:///pane.json", schema).expect("the schema has a URL");
+    let mut schemas = boon::Schemas::new();
+    let mut messages = |def: &str| {
+        compiler
+            .compile(&format!("zeno:///pane.json#/$defs/{def}"), &mut schemas)
+            .unwrap_or_else(|wrong| panic!("{def}: {wrong:#}"))
+    };
+    let (to_program, from_program) = (messages("ToProgram"), messages("FromProgram"));
+
+    let page = docs::topic("pane-programs").expect("the page is a topic").text;
+    let mut checked = 0;
+    for line in page.lines().map(str::trim) {
+        let (message, of) = match (line.strip_prefix("Zeno: "), line.strip_prefix("Program: ")) {
+            (Some(message), _) => (message, to_program),
+            (_, Some(message)) => (message, from_program),
+            _ => continue,
+        };
+        let value = serde_json::from_str(message).unwrap_or_else(|wrong| panic!("{line}: {wrong}"));
+        if let Err(wrong) = schemas.validate(&value, of) {
+            panic!("{line}\n{wrong:#}");
+        }
+        checked += 1;
+    }
+    assert!(checked > 30, "only {checked} messages were found on the page");
+}
+
+#[test]
+fn only_two_topics_have_a_schema() {
     for words in
         [&["docs", "--schema"][..], &["docs", "msg", "--schema"], &["docs", "all", "--schema"]]
     {
-        let refused = printed(words).expect_err("only `api` has a schema");
+        let refused = printed(words).expect_err("these topics have no schema");
         assert!(refused.contains("zeno docs api --schema"), "{refused}");
+        assert!(refused.contains("zeno docs pane-programs --schema"), "{refused}");
     }
 }
 

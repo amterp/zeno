@@ -9,7 +9,9 @@ use zeno_core::composition::{DaemonId, FontSizeChange, PaneKey};
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
 use zeno_core::input::{ImageInput, InputEvent, InputSink, NotSent, PaneInputSettings};
-use zeno_core::intent::{ActionCaller, BackendIntent, PluginActionStep, PluginAnswer, Refusal};
+use zeno_core::intent::{
+    ActionCaller, BackendIntent, ListFound, PluginActionStep, PluginAnswer, Refusal,
+};
 use zeno_core::mirror::backend::{PaneId, PluginAction, PluginPaneUse, TabId};
 use zeno_core::mirror::{Health, Mirror};
 use zeno_core::open_url::LoopbackHost;
@@ -19,6 +21,7 @@ use zeno_core::plugin_action::{
     ActionMenu, ActionMenuContext, ActionRun, ActionRunOn, ActionTab, ActionWindow,
     MOST_SELECTION_BYTES,
 };
+use zeno_daemon_client::control::{Control, Pending};
 use zeno_daemon_client::follow::Connection;
 use zeno_daemon_proto::window_answered::Refusal as ProgramRefusal;
 
@@ -1155,6 +1158,18 @@ pub(crate) struct PanePort {
     pub(crate) reachable_from_asker: bool,
 }
 
+/// Has the daemon look for a text in the list that `pane` shows, and waits for it.
+pub(crate) fn find_in_list(
+    daemon: &DaemonId,
+    pane: &PaneId,
+    text: &str,
+    forward: Option<bool>,
+    from: Option<u64>,
+) -> Result<ListFound, String> {
+    let found = channel(daemon)?.find_in_list(pane, text, forward, from);
+    found.map_err(|refusal| refusal.detail().to_string())
+}
+
 /// Finds the port `pane` listens on and, for a pane on an SSH machine, forwards it here for as
 /// long as the pane is open.
 pub(crate) fn forward_pane_port(
@@ -1314,6 +1329,84 @@ fn answered_here(port: u16) -> bool {
     [SocketAddr::from((Ipv4Addr::LOCALHOST, port)), SocketAddr::from((Ipv6Addr::LOCALHOST, port))]
         .iter()
         .any(|address| TcpStream::connect_timeout(address, PATIENCE).is_ok())
+}
+
+/// Asks `daemon` something and waits for its answer.
+fn asked_of(
+    daemon: &DaemonId,
+    ask: impl FnOnce(&Control) -> Pending,
+) -> Result<zeno_daemon_proto::Answer, String> {
+    let connection = {
+        let session = poison::lock(&SESSION, "session");
+        session.backends.get(daemon).map(|backend| backend.follower.connection())
+    };
+    let control = connection.as_ref().and_then(|connection| connection.control());
+    let patience = connection.as_ref().map(|connection| connection.patience()).unwrap_or_default();
+    let control = control.ok_or_else(|| format!("{daemon} is not connected"))?;
+    ask(&control).wait(patience).map_err(|_| format!("{daemon} did not answer"))
+}
+
+/// Whether `daemon` is connected and knows pane types.
+fn knows_types(daemon: &DaemonId) -> bool {
+    let connection = {
+        let session = poison::lock(&SESSION, "session");
+        session.backends.get(daemon).map(|backend| backend.follower.connection())
+    };
+    connection.and_then(|connection| connection.control()).is_some_and(|control| {
+        control.welcome().protocol.unwrap_or_default().minor
+            >= zeno_daemon_proto::version::PANE_TYPES
+    })
+}
+
+/// The machine a new pane of a type opens on when nobody named one and it is made from a pane of
+/// `from`. `None` is wherever a pane of no type would open.
+pub(crate) fn type_opens_on(
+    window: WindowId,
+    from: &DaemonId,
+    asked: &zeno_daemon_proto::TypeOpensOn,
+) -> Result<Option<DaemonId>, String> {
+    // This machine's daemon has a link to every other, which an SSH machine's may not.
+    let here = is_remote(from).then(|| first_local_daemon(window)).flatten();
+    let mut refused = None;
+    for daemon in here.iter().chain([from]).filter(|daemon| knows_types(daemon)) {
+        let answer = asked_of(daemon, |control| control.type_opens_on(asked.clone()))?;
+        if let Some(zeno_daemon_proto::answer::Detail::OpensOn(opens_on)) = answer.detail {
+            return attached_for(&asked.r#type, daemon, &opens_on);
+        }
+        refused.get_or_insert(answer.reason);
+    }
+    refused.map_or(Ok(None), |why| Err(format!("{why}; nothing was made")))
+}
+
+/// The machine `opens_on` names, as this window knows it. `said_by` is the daemon that named it.
+fn attached_for(
+    pane_type: &str,
+    said_by: &DaemonId,
+    opens_on: &zeno_daemon_proto::OpensOn,
+) -> Result<Option<DaemonId>, String> {
+    if opens_on.daemon.is_empty() {
+        return Ok(None);
+    }
+    if opens_on.is_this {
+        return Ok(Some(said_by.clone()));
+    }
+    super::overlays::attached_as(&opens_on.daemon).map(Some).ok_or_else(|| {
+        format!(
+            "a pane of the type {pane_type} opens on {}, which this window is not attached to, so \
+             nothing was made. `--daemon` names another machine for it.",
+            opens_on.machine
+        )
+    })
+}
+
+/// Has an SSH machine's daemon end a copy that it runs.
+pub(crate) fn cancel_copy_on(daemon: &DaemonId, id: String) -> Result<(), String> {
+    let answer = asked_of(daemon, |control| control.cancel_copy(id))?;
+    match answer.outcome() {
+        // A copy that is gone has ended by itself.
+        zeno_daemon_proto::Outcome::Done | zeno_daemon_proto::Outcome::NotThere => Ok(()),
+        _ => Err(answer.reason),
+    }
 }
 
 /// Whether `daemon` runs on an SSH machine.

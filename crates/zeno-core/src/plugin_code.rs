@@ -37,8 +37,8 @@ pub struct Plugin {
 }
 
 /// The plugins every daemon carries in its data directory, from the repository's `plugins/`.
-pub const BUILTIN_PLUGINS: [&str; 7] =
-    ["compaction", "conversation", "helpers", "models", "stalls", "tour", "watch"];
+pub const BUILTIN_PLUGINS: [&str; 8] =
+    ["compaction", "conversation", "files", "helpers", "models", "stalls", "tour", "watch"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
@@ -109,7 +109,7 @@ impl PluginCode {
             }
         }
         let panes = directory.join("panes");
-        let (types, unlisted) = lua_in(&panes);
+        let (types, unlisted) = files_in(&panes, &[".lua", ".toml"]);
         if let Some(error) = unlisted.filter(|error| error.kind() != ErrorKind::NotFound) {
             self.unread.push(format!(
                 "{} could not be read whole, so some or all of your own pane types are not \
@@ -228,13 +228,17 @@ pub fn installed(directories: &[&Path]) -> Installed {
 /// The `.lua` files beside the `init.lua` in `directory`, other than it, which it can `require` by
 /// name.
 pub fn lua_beside_init(directory: &Path) -> Vec<PathBuf> {
-    lua_in(directory).0.into_iter().filter(|path| !path.ends_with("init.lua")).collect()
+    files_in(directory, &[".lua"])
+        .0
+        .into_iter()
+        .filter(|path| !path.ends_with("init.lua"))
+        .collect()
 }
 
-/// The `.lua` files directly in `directory`, in name order. Not those in its folders: it can be
+/// The files directly in `directory` with one of these endings, in name order. Not those in its folders: it can be
 /// Zeno's home, whose folders hold no plugin code. A hidden file is an editor's or a tool's, so
 /// none is. The error is the first that kept some of them out.
-fn lua_in(directory: &Path) -> (Vec<PathBuf>, Option<std::io::Error>) {
+fn files_in(directory: &Path, endings: &[&str]) -> (Vec<PathBuf>, Option<std::io::Error>) {
     let entries = match std::fs::read_dir(directory) {
         Ok(entries) => entries,
         Err(error) => return (Vec::new(), Some(error)),
@@ -244,7 +248,8 @@ fn lua_in(directory: &Path) -> (Vec<PathBuf>, Option<std::io::Error>) {
         match entry.and_then(|entry| Ok((entry.path(), entry.file_type()?))) {
             Ok((path, kind)) => {
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
-                if kind.is_file() && !name.starts_with('.') && name.ends_with(".lua") {
+                let is_wanted = endings.iter().any(|ending| name.ends_with(ending));
+                if kind.is_file() && !name.starts_with('.') && is_wanted {
                     found.push(path);
                 }
             }
@@ -406,6 +411,8 @@ mod tests {
         std::fs::write(directory.join("panes/notes.lua"), "return {}\n").unwrap();
         std::fs::write(directory.join("panes/.notes.lua.swp"), "x").unwrap();
         std::fs::write(directory.join("panes/.old.lua"), "x").unwrap();
+        std::fs::write(directory.join("panes/fruit.toml"), "content = 'rows'\n").unwrap();
+        std::fs::write(directory.join("panes/fruit.py"), "x").unwrap();
         std::fs::write(directory.join("panes/recording.mov"), "x").unwrap();
         std::fs::create_dir_all(directory.join("panes/drafts")).unwrap();
         std::fs::write(directory.join("panes/drafts/later.lua"), "x").unwrap();
@@ -416,14 +423,17 @@ mod tests {
             user.files.clone()
         };
         let alone = sent(read());
-        assert_eq!(alone.keys().collect::<Vec<_>>(), ["init.lua", "panes/notes.lua"]);
+        assert_eq!(
+            alone.keys().collect::<Vec<_>>(),
+            ["init.lua", "panes/fruit.toml", "panes/notes.lua"]
+        );
         assert!(alone["init.lua"].is_empty());
 
         std::fs::write(directory.join("init.lua"), "-- mine\n").unwrap();
         let beside = sent(read());
         assert_eq!(
             beside.keys().collect::<Vec<_>>(),
-            ["helpers.lua", "init.lua", "panes/notes.lua"]
+            ["helpers.lua", "init.lua", "panes/fruit.toml", "panes/notes.lua"]
         );
         assert_eq!(beside["init.lua"], b"-- mine\n");
         std::fs::remove_dir_all(directory).unwrap();

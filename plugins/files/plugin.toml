@@ -1,0 +1,5 @@
+name = "files"
+version = "1.0.0"
+api = "0.14"
+summary = "A file browser and a file viewer, each in a pane of its own."
+impact = "Open File Browser and the pane types files.browser and files.viewer are unavailable."

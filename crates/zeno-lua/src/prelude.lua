@@ -46,7 +46,8 @@ if raw.view then
   end
   waiting(raw, { "forwards", "history", "read_canvas", "read_pane", "screenshot_canvas",
     "screenshot_window", "scroll_canvas" })
-  waiting(raw.fs, { "read", "stat", "write" })
+  waiting(raw.fs, { "copy", "read", "stat", "write" })
+  waiting(raw.list_methods, { "items" })
 end
 
 -- Lua gives each coroutine its own hook, so one made by Lua itself would run uncounted.
@@ -790,6 +791,7 @@ zeno = setmetatable_({
   now_ms = raw.now_ms,
   duration_ms = raw.duration_ms,
   fs = readonly(raw.fs, "zeno.fs"),
+  list = raw.list,
   json = readonly(raw.json, "zeno.json"),
   exec = function(argv, opts)
     local result, waits = raw.exec(argv, opts)

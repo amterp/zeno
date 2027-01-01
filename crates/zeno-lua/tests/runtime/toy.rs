@@ -18,13 +18,15 @@ fn the_toy_plugins_own_tests_pass() {
 
 #[test]
 fn a_plugin_s_own_tests_open_its_pane_types() {
-    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/plugins/shelf");
-    let source = PluginSource::from_path(&directory).unwrap();
-    let checked = check(&source);
-    assert!(checked.ok() && checked.warnings.is_empty(), "{}", checked.render());
-    let report = testing::run(&source);
-    assert!(report.passed(), "\n{}", report.render());
-    assert_eq!(report.passed_cases(), 8, "\n{}", report.render());
+    for (name, cases) in [("shelf", 14), ("diff", 3), ("reviews", 4)] {
+        let plugins = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/plugins");
+        let source = PluginSource::from_path(&plugins.join(name)).unwrap();
+        let checked = check(&source);
+        assert!(checked.ok() && checked.warnings.is_empty(), "{}", checked.render());
+        let report = testing::run(&source);
+        assert!(report.passed(), "{name}:\n{}", report.render());
+        assert_eq!(report.passed_cases(), cases, "{name}:\n{}", report.render());
+    }
 }
 
 #[test]

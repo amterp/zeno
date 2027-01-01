@@ -99,10 +99,17 @@ pub(crate) struct Machines {
 impl Machines {
     /// A window showing both machines, with `limits` at the top of its config.
     pub(crate) fn start(limits: &str) -> Machines {
+        Machines::start_with(limits, &[])
+    }
+
+    /// [`Machines::start`], with more in the far daemon's environment.
+    pub(crate) fn start_with(limits: &str, far_environment: &[(&str, &str)]) -> Machines {
         // No bridge runs here, and a pane waiting for one would raise a problem of its own.
         zeno::testing::set_typeable_deadline(std::time::Duration::ZERO);
         *PROBLEMS.lock().unwrap() = None;
-        let far = Daemon::start_with(built_daemon(), &[("ZENO_DAEMON_TEST_TYPES", "1")]);
+        let mut far_environment = far_environment.to_vec();
+        far_environment.push(("ZENO_DAEMON_TEST_TYPES", "1"));
+        let far = Daemon::start_with(built_daemon(), &far_environment);
         make(&mut far.connect(), create("p1devenv00", in_new_tab("t1devenv00")));
         std::os::unix::fs::symlink(
             concat!(env!("CARGO_MANIFEST_DIR"), "/../zeno-daemon/tests/fixtures/ssh-link"),
@@ -143,6 +150,26 @@ impl Machines {
     pub(crate) fn reload(&self, limits: &str) {
         self.write(limits);
         assert_ok(&answer(request::Payload::ReloadConfig(ReloadConfig::default())));
+    }
+
+    /// Takes the SSH machine out of the config.
+    pub(crate) fn forget_far(&self) {
+        let contents = std::fs::read_to_string(&self.config).unwrap();
+        let far = contents.rfind("\n[[daemon]]").unwrap();
+        std::fs::write(&self.config, &contents[..far]).unwrap();
+        assert_ok(&answer(request::Payload::ReloadConfig(ReloadConfig::default())));
+    }
+
+    /// Puts a pane type in the person's own `panes/`, which each daemon is then sent.
+    pub(crate) fn add_type(&self, name: &str, text: &str) {
+        let panes = self.config.parent().unwrap().join("panes");
+        std::fs::create_dir_all(&panes).unwrap();
+        std::fs::write(panes.join(format!("{name}.lua")), text).unwrap();
+        self.reload("");
+    }
+
+    pub(crate) fn laptop(&self) -> &Daemon {
+        &self.laptop
     }
 
     /// The daemon on the SSH machine.

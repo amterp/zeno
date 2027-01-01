@@ -2850,7 +2850,7 @@ fn known_keys<'a>(
 }
 
 /// The known key `typed` most likely misspells, when one is close enough to be worth naming.
-fn closest<'a>(typed: &str, known: &[&'a str]) -> Option<&'a str> {
+pub fn closest<'a>(typed: &str, known: &[&'a str]) -> Option<&'a str> {
     let typed = typed.to_lowercase();
     let (edits, key) = known
         .iter()

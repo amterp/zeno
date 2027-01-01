@@ -20,8 +20,8 @@ use zeno_core::daemons::Holding;
 use zeno_core::equalize::Evenly;
 use zeno_core::font::{self, FontReport};
 use zeno_core::input::{
-    Action, CompositionOutcome, InputEvent, KeyEvent, Modifiers, Mouse, MouseAction, MouseButton,
-    Wheel, check_sent_keys, composition_outcome,
+    Action, Chord, CompositionOutcome, InputEvent, KeyEvent, Modifiers, Mouse, MouseAction,
+    MouseButton, Wheel, check_sent_keys, composition_outcome,
 };
 use zeno_core::intent::{
     BackendIntent, Branch, Directory, NewPane, NewPaneBody, NewPaneType, Outcome, PanePlacement,
@@ -272,6 +272,11 @@ fn refused_from_the_socket(payload: &request::Payload, from_pane: &str) -> Optio
         return Some(Response::failure(
             "dragging and dropping files, clicking links and canceling a copy are the person's \
              to do, in the window itself",
+        ));
+    }
+    if matches!(payload, request::Payload::FindInList(_)) {
+        return Some(Response::failure(
+            "the window's find bar searches a pane's list. Read its items with `zeno pane items`",
         ));
     }
     if matches!(payload, request::Payload::ActionUsed(_)) {
@@ -671,6 +676,7 @@ fn route(
         request::Payload::OpenPaneLink(open) => open_pane_link(window, open),
         request::Payload::DropFiles(drop) => crate::file_drop::drop_files(window, &drop),
         request::Payload::CancelCopy(asked) => crate::copies::cancel(asked),
+        request::Payload::FindInList(asked) => crate::list_find::find(window, asked),
         request::Payload::ResolvePaneFiles(asked) => crate::pane_file::resolve(window, asked),
         request::Payload::FetchPaneFile(asked) => crate::pane_file::fetch(window, asked),
         request::Payload::SendToPane(send) => send_to_pane(window, &send),
@@ -4222,13 +4228,15 @@ fn bindings_message() -> proto::Bindings {
                 }
             })
             .collect(),
+        text: session::startup::pane_input()
+            .text
+            .keys()
+            .map(|text| binding_message("", Some(Chord::new(text.key, text.modifiers))))
+            .collect(),
     }
 }
 
-pub(crate) fn binding_message(
-    name: &str,
-    chord: Option<zeno_core::input::Chord>,
-) -> proto::Binding {
+pub(crate) fn binding_message(name: &str, chord: Option<Chord>) -> proto::Binding {
     proto::Binding {
         action: name.to_string(),
         key: chord.map(|chord| chord.key.as_str().to_string()).unwrap_or_default(),
@@ -4297,6 +4305,11 @@ fn split_pane(
     if split.hidden && split.take_focus {
         return Response::failure(zeno_core::making::HIDDEN_AND_FOCUSED);
     }
+    let placed_by_type = match placed_by_type(window, split) {
+        Ok(placed) => placed,
+        Err(refusal) => return *refusal,
+    };
+    let split = placed_by_type.as_ref().unwrap_or(split);
     if !split.relative_cwd.is_empty()
         && let Err(refusal) = check_split_directory(window, split, from_pane)
     {
@@ -4353,6 +4366,33 @@ fn split_pane(
         new,
         split.hidden,
     )
+}
+
+/// `split` with the machine that its type opens on, when nobody named one and the type decides it.
+fn placed_by_type(
+    window: WindowId,
+    split: &proto::SplitPane,
+) -> Result<Option<proto::SplitPane>, Box<Response>> {
+    let is_named = !split.daemon_id.is_empty() || !split.new_pane_daemon_id.is_empty();
+    // A helper is made on its parent's machine.
+    if split.r#type.is_empty() || is_named || !split.parent.is_empty() {
+        return Ok(None);
+    }
+    let from = if split.new_tab {
+        tab_target(window, &split.daemon_id, &split.pane_id)?
+    } else {
+        target(window, &split.daemon_id, &split.pane_id)?
+    };
+    let asked = zeno_daemon_proto::TypeOpensOn {
+        r#type: split.r#type.clone(),
+        args_json: split.args_json.clone(),
+    };
+    let opens_on = session::type_opens_on(window, &from.daemon, &asked)
+        .map_err(|why| Box::new(Response::failure(why)))?;
+    // Naming the machine it would open on anyway would lose the directory of the pane it is from.
+    Ok(opens_on
+        .filter(|daemon| *daemon != from.daemon)
+        .map(|daemon| proto::SplitPane { new_pane_daemon_id: daemon.to_string(), ..split.clone() }))
 }
 
 fn check_split_directory(

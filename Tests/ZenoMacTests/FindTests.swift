@@ -209,6 +209,95 @@ struct FindTests {
     #expect(surface.navigations == [true, false])
   }
 
+  /// A bar over a pane of rows, and what it asked of the pane's list, each with its answer.
+  @MainActor
+  private final class Lists {
+    let surface = RecordingSurface()
+    let bar = FindBar()
+    let pane: PaneChrome
+    var asked: [ListFind] = []
+    var answers: [ListFinds.Answer] = []
+
+    init() {
+      pane = chrome(surface)
+      pane.key = PaneKey(daemon: "local", pane: "p1w3r07bsd")
+      pane.isRows = true
+      bar.findInList = { [weak self] find, _, answer in
+        self?.asked.append(find)
+        self?.answers.append(answer)
+      }
+      bar.show(over: pane)
+    }
+
+    func type(_ needle: String) {
+      bar.state.needle = needle
+      bar.typed(needle)
+    }
+
+    func answer(_ matching: Int, at: Int? = nil) {
+      answers.last?(.success(ListFound(matching: matching, at: at)))
+    }
+  }
+
+  @MainActor
+  @Test("a list is counted and stepped through by its daemon, and the terminal marks what shows")
+  func aListIsSearchedByItsDaemon() {
+    let list = Lists()
+    list.type("error")
+    #expect(list.surface.searches == ["error"])
+    #expect(list.asked == [ListFind(text: "error")])
+    list.surface.onSearch?(.total(2))
+    #expect(list.bar.state.counter == "", "the terminal has only the rows on screen")
+    list.answer(1200)
+    #expect(list.bar.state.counter == "-/1200")
+
+    list.bar.step(forward: true)
+    #expect(list.asked.last == ListFind(text: "error", step: .init(forward: true)))
+    list.answer(1200, at: 1199)
+    list.bar.stepArrow(up: false)
+    list.bar.step(forward: true)
+    #expect(list.asked.last?.step == .init(forward: true, from: 0), "a press before the answer")
+    list.bar.stepArrow(up: true)
+    #expect(list.asked.last?.step == .init(forward: false, from: 1))
+    #expect(list.bar.state.counter == "1/1200")
+    #expect(list.surface.navigations.isEmpty)
+
+    list.bar.close()
+    #expect(list.asked.last == ListFind(text: ""), "a long search ends with the bar")
+  }
+
+  @MainActor
+  @Test("an answer about the needle before is not drawn")
+  func aLateAnswerAboutAListIsDropped() {
+    let list = Lists()
+    list.type("error")
+    list.type("er")
+    list.answers[0](.success(ListFound(matching: 5)))
+    #expect(list.bar.state.counter == "")
+
+    // Return does not wait for the needle to be long enough.
+    list.bar.step(forward: true)
+    #expect(list.asked.last == ListFind(text: "er", step: .init(forward: true)))
+    list.answer(9, at: 3)
+    #expect(list.bar.state.counter == "4/9")
+  }
+
+  @MainActor
+  @Test("a pane of rows with no list is searched as a terminal is")
+  func rowsWithNoListAreSearchedAsATerminal() {
+    let list = Lists()
+    list.type("error")
+    list.surface.onSearch?(.total(2))
+    list.bar.step(forward: true)
+    #expect(list.surface.navigations.isEmpty)
+    list.answers.last?(.success(nil))
+    #expect(list.bar.state.counter == "-/2")
+    #expect(list.surface.navigations == [true], "the step was not lost")
+    list.bar.stepArrow(up: true)
+    #expect(list.surface.navigations == [true, true])
+    #expect(list.asked.count == 2)
+  }
+
   @MainActor
   @Test("terminal arrow buttons step older on up and newer on down, with accessible labels")
   func terminalArrowsAndControlLabels() async throws {

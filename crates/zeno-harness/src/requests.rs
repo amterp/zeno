@@ -1,5 +1,7 @@
 //! Requests spelled so a test reads as what it asks for, and the waits that go with them.
 
+use std::cell::RefCell;
+
 use proto::request::Service;
 use proto::{pane_request, placement, session_request, tab_request};
 
@@ -459,9 +461,16 @@ pub fn screen_text(control: &mut Control, name: &str) -> String {
 
 /// Every row of a pane's text, once it contains `needle`.
 pub fn until_text(control: &mut Control, name: &str, needle: &str) -> String {
-    until_some(&format!("pane {name} to show {needle:?}"), || {
-        Some(read_text(control, name, 0, 0).text).filter(|text| text.contains(needle))
-    })
+    let shown = RefCell::new(String::new());
+    let is_there = || {
+        let text = read_text(control, name, 0, 0).text;
+        let is_there = text.contains(needle);
+        shown.replace(text);
+        is_there
+    };
+    let what = format!("pane {name} to show {needle:?}");
+    until(&what, is_there, || format!("it shows:\n{}", shown.borrow().trim_end()));
+    shown.into_inner()
 }
 
 /// Events from a subscribed connection until `enough` says the ones gathered suffice.

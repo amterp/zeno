@@ -2,7 +2,7 @@
 //! `test.on_screen` shows everything its list was told.
 
 use proto::Outcome;
-use proto::pane_request::Create;
+use proto::pane_request::{self, Create};
 use proto::request::Service;
 use proto::session_request::Request;
 
@@ -15,13 +15,17 @@ fn shows(panes: &[&str]) -> Service {
     session(Request::PanesOnScreen(proto::PanesOnScreen { panes }))
 }
 
+fn make_list(control: &mut Control) {
+    let typed =
+        Create { r#type: Some("test.on_screen".to_string()), ..create("list", in_new_tab("t1")) };
+    make(control, typed);
+}
+
 #[test]
 fn a_list_hears_whether_some_app_shows_its_pane() {
     let daemon = daemon_with(&[TYPES]);
     let mut control = daemon.connect();
-    let typed =
-        Create { r#type: Some("test.on_screen".to_string()), ..create("list", in_new_tab("t1")) };
-    make(&mut control, typed);
+    make_list(&mut control);
     let mut told = |told: &str| until_text(&mut control, "list", &format!("told [{told}]"));
     told("false");
 
@@ -40,6 +44,28 @@ fn a_list_hears_whether_some_app_shows_its_pane() {
     told("false, true, false, true, false, true");
     drop(second);
     told("false, true, false, true, false, true, false");
+}
+
+#[test]
+fn a_list_that_its_pane_draws_no_more_is_off_screen() {
+    let daemon = daemon_with(&[TYPES]);
+    let mut control = daemon.connect();
+    make_list(&mut control);
+    until_text(&mut control, "list", "told [false]");
+    let mut app = app(&daemon, true);
+    until_text(&mut control, "list", "told [false, true]");
+
+    let key = || {
+        let keys = vec!["enter".to_string()];
+        let send = pane_request::Send { pane: "list".into(), keys, ..Default::default() };
+        pane(pane_request::Request::Send(send))
+    };
+    expect(&mut control, key(), Outcome::Done);
+    until_text(&mut control, "list", "told [false, true, false]");
+    expect(&mut control, key(), Outcome::Done);
+    until_text(&mut control, "list", "told [false, true, false, true]");
+    assert_eq!(app.ask(shows(&[])).outcome(), Outcome::Done);
+    until_text(&mut control, "list", "told [false, true, false, true, false]");
 }
 
 #[test]

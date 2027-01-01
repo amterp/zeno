@@ -8,7 +8,8 @@ use serde_json::Value as Json;
 use zeno_core::diagnostics::poison;
 
 use crate::JsonMap;
-use crate::source::{Asked, From, Item, Key, ListSource, Page, Paged, Shown, State, Ticket};
+use crate::row::{Row, Span};
+use crate::source::{Asked, Item, Key, ListSource, Made, Page, Paged, Shown, State, Ticket};
 
 /// How a type describes the items it will give.
 #[derive(Debug, Clone, Default)]
@@ -89,6 +90,8 @@ pub struct Kept(Arc<Items>);
 #[derive(Debug)]
 struct Held {
     items: Arc<Items>,
+    /// The oldest items go when there are more.
+    max_items: Option<usize>,
     asked: Asked,
     /// None when the items or what is asked changed since it was made.
     shown: Option<Arc<Shown>>,
@@ -113,8 +116,9 @@ struct Items {
 impl MemoryList {
     /// An empty list whose items go in `room`, with those of the pane's other lists.
     pub fn new(of: ListOf, room: Room) -> MemoryList {
-        let asked = Asked { filter: String::new(), from: From::Index(0), count: 0 };
-        let held = Held { items: Arc::default(), asked, shown: None, found: None };
+        let asked = Asked::default();
+        let max_items = of.max_items;
+        let held = Held { items: Arc::default(), max_items, asked, shown: None, found: None };
         MemoryList { of, room, held: Mutex::new(held) }
     }
 
@@ -124,35 +128,98 @@ impl MemoryList {
 
     /// Replaces every item. An error leaves the list as it was.
     pub fn set(&self, values: Vec<JsonMap>) -> Result<(), String> {
+        self.replace(self.of.given(0, values)?)
+    }
+
+    /// The same for items that have their rows. The list was made with a `key`.
+    pub fn set_made(&self, made: Vec<Made>) -> Result<(), String> {
+        self.replace(made.into_iter().map(|made| Item::Made(Arc::new(made))).collect())
+    }
+
+    fn replace(&self, new: Vec<Item>) -> Result<(), String> {
         let mut held = self.held();
         let generation = held.items.generation + u64::from(self.of.key.is_none());
         let mut items = Items { given: true, generation, ..Items::default() };
-        self.add(&mut items, held.items.size_bytes, values)?;
+        self.add(&mut items, held.items.size_bytes, new, held.max_items)?;
         held.change(Arc::new(items));
         Ok(())
     }
 
+    /// Some of its items, as [`ListSource::page`] gives them.
+    pub fn read(&self, asked: &Asked) -> Page {
+        self.held().page(&self.of, asked)
+    }
+
+    /// Whether its items are numbered as they arrive, for want of a part that is their key.
+    pub fn numbers_items(&self) -> bool {
+        self.of.key.is_none()
+    }
+
     /// Adds items at the end. An error leaves the list as it was.
     pub fn append(&self, values: Vec<JsonMap>) -> Result<(), String> {
-        let mut held = self.held();
+        let held = self.held();
+        let new = self.of.given(held.items.arrived, values)?;
+        self.extend(held, new)
+    }
+
+    /// The same for items that have their rows. The list was made with a `key`.
+    pub fn append_made(&self, made: Vec<Made>) -> Result<(), String> {
+        let new = made.into_iter().map(|made| Item::Made(Arc::new(made))).collect();
+        self.extend(self.held(), new)
+    }
+
+    fn extend(&self, mut held: MutexGuard<'_, Held>, new: Vec<Item>) -> Result<(), String> {
+        let max_items = held.max_items;
         let items = Arc::make_mut(&mut held.items);
         let was_bytes = items.size_bytes;
-        self.add(items, was_bytes, values)?;
+        self.add(items, was_bytes, new, max_items)?;
         items.given = true;
         held.shown = None;
         held.found = None;
         Ok(())
     }
 
-    /// Adds `values` to `items`, which take the place of `was_bytes` of them. An error changes
+    /// Adds `new` to `items`, which take the place of `was_bytes` of them. An error changes
     /// nothing.
-    fn add(&self, items: &mut Items, was_bytes: usize, values: Vec<JsonMap>) -> Result<(), String> {
-        let keyed = self.of.keyed(&items.keys, values)?;
-        let (over, size_bytes) = items.after(&self.of, &keyed);
+    fn add(
+        &self,
+        items: &mut Items,
+        was_bytes: usize,
+        new: Vec<Item>,
+        max_items: Option<usize>,
+    ) -> Result<(), String> {
+        // Numbers cannot repeat.
+        let names_keys = self.of.key.is_some();
+        if names_keys {
+            items.check_keys(&new)?;
+        }
+        let (over, size_bytes) = items.after(max_items, &new);
         self.room.change(was_bytes, size_bytes)?;
-        items.append(keyed, over);
+        items.append(new, over, names_keys);
         items.size_bytes = size_bytes;
         Ok(())
+    }
+
+    /// The item with this key, whether or not a filter hides it.
+    pub fn get(&self, key: &Key) -> Option<Item> {
+        let items = Arc::clone(&self.held().items);
+        items.list.iter().find(|item| item.key() == *key).cloned()
+    }
+
+    /// Changes how many items the list keeps.
+    pub fn keep_at_most(&self, max_items: Option<usize>) {
+        let mut held = self.held();
+        held.max_items = max_items;
+        let was_bytes = held.items.size_bytes;
+        let (over, size_bytes) = held.items.after(max_items, &[]);
+        if over > 0 {
+            let items = Arc::make_mut(&mut held.items);
+            items.append(Vec::new(), over, false);
+            items.size_bytes = size_bytes;
+            self.room.put_back(was_bytes, size_bytes);
+            held.shown = None;
+            held.found = None;
+        }
     }
 
     pub fn kept(&self) -> Kept {
@@ -182,28 +249,22 @@ impl ListOf {
         })
     }
 
-    /// Each value with its key, if the values name them. Refuses items that could not be told from
-    /// each other or from those with `keys`.
-    fn keyed(
-        &self,
-        keys: &HashSet<Key>,
-        values: Vec<JsonMap>,
-    ) -> Result<Vec<(Option<Key>, JsonMap)>, String> {
-        let mut seen = HashSet::new();
-        let keyed = values.into_iter().map(|value| {
-            let key = self.key_of(&value)?;
-            match &key {
-                Some(key) if keys.contains(key) || !seen.insert(key.clone()) => {
-                    Err(format!("two items have the key {}", key.to_json()))
-                }
-                _ => Ok((key, value)),
-            }
+    /// The items that `values` are, numbered after the last that `arrived` unless they name their
+    /// keys.
+    fn given(&self, arrived: i64, values: Vec<JsonMap>) -> Result<Vec<Item>, String> {
+        let items = values.into_iter().zip(arrived + 1..).map(|(value, number)| {
+            let key = self.key_of(&value)?.unwrap_or(Key::Number(number));
+            Ok(Item::Given { key, value: Arc::new(value) })
         });
-        keyed.collect()
+        items.collect()
     }
 
     fn holds(&self, item: &Item, lowercase: &str) -> bool {
-        let Item::Given { value, .. } = item else { return false };
+        let value = match item {
+            Item::Given { value, .. } => value,
+            Item::Made(made) => return made.text().to_lowercase().contains(lowercase),
+            Item::Entry { .. } | Item::Line { .. } => return false,
+        };
         let text = self.text.as_ref().or(self.key.as_ref()).and_then(|name| value.get(name));
         match text {
             Some(Json::String(text)) => text.to_lowercase().contains(lowercase),
@@ -221,30 +282,44 @@ impl ListOf {
 
 impl Items {
     /// How many of the oldest go when `new` ones come, and how much memory the rest take.
-    fn after(&self, of: &ListOf, new: &[(Option<Key>, JsonMap)]) -> (usize, usize) {
+    fn after(&self, max_items: Option<usize>, new: &[Item]) -> (usize, usize) {
         let count = self.list.len() + new.len();
-        let over = of.max_items.map_or(0, |most| count.saturating_sub(most));
-        let gone = self.list.iter().take(over).map(|item| match item {
-            Item::Given { value, .. } => item_bytes(value),
-            _ => 0,
-        });
+        let over = max_items.map_or(0, |most| count.saturating_sub(most));
+        let gone = self.list.iter().take(over).map(item_bytes);
         let new = new.iter().skip(over.saturating_sub(self.list.len()));
-        let new = new.map(|(_, value)| item_bytes(value));
+        let new = new.map(item_bytes);
         (over, self.size_bytes - gone.sum::<usize>() + new.sum::<usize>())
     }
 
+    /// Refuses items that could not be told from each other or from those there are.
+    fn check_keys(&self, new: &[Item]) -> Result<(), String> {
+        let mut seen = HashSet::new();
+        let mut keys = new.iter().map(Item::key);
+        match keys.find(|key| self.keys.contains(key) || !seen.insert(key.clone())) {
+            Some(twice) => Err(format!("two items have the key {}", twice.to_json())),
+            None => Ok(()),
+        }
+    }
+
+    /// Which of the items at `positions` hold a text.
+    fn holding(
+        &self,
+        of: &ListOf,
+        text: &str,
+        positions: impl Iterator<Item = usize>,
+    ) -> Vec<usize> {
+        let lowercase = text.to_lowercase();
+        positions.filter(|position| of.holds(&self.list[*position], &lowercase)).collect()
+    }
+
     /// Adds items at the end, and drops as many as `over` says from the front.
-    fn append(&mut self, new: Vec<(Option<Key>, JsonMap)>, over: usize) {
-        for (key, value) in new {
+    fn append(&mut self, new: Vec<Item>, over: usize, names_keys: bool) {
+        for item in new {
             self.arrived += 1;
-            let key = match key {
-                Some(key) => {
-                    self.keys.insert(key.clone());
-                    key
-                }
-                None => Key::Number(self.arrived),
-            };
-            self.list.push_back(Item::Given { key, value: Arc::new(value) });
+            if names_keys {
+                self.keys.insert(item.key());
+            }
+            self.list.push_back(item);
         }
         for item in self.list.drain(..over) {
             self.keys.remove(&item.key());
@@ -253,8 +328,19 @@ impl Items {
 }
 
 /// About how much memory an item takes.
-fn item_bytes(value: &JsonMap) -> usize {
-    size_of::<Item>() + fields_bytes(value)
+fn item_bytes(item: &Item) -> usize {
+    let holds = match item {
+        Item::Given { value, .. } => fields_bytes(value),
+        Item::Made(made) => {
+            let Made { key, row: Row { spans, right, .. }, text, value } = &**made;
+            let spans = spans.iter().chain(right).map(|span| size_of::<Span>() + span.text.len());
+            let value = value.as_deref().map_or(0, fields_bytes);
+            let text = text.as_ref().map_or(0, String::len);
+            size_of::<Made>() + key.text().len() + spans.sum::<usize>() + text + value
+        }
+        Item::Entry { .. } | Item::Line { .. } => 0,
+    };
+    size_of::<Item>() + holds
 }
 
 fn fields_bytes(fields: &JsonMap) -> usize {
@@ -283,14 +369,16 @@ impl Held {
         if asked.filter.is_empty() {
             return page(&self.items, None, asked);
         }
+        let items = &self.items;
         if self.found.as_ref().is_none_or(|(filter, _)| *filter != asked.filter) {
-            let wanted = asked.filter.to_lowercase();
-            let items = self.items.list.iter().enumerate();
-            let found = items.filter(|(_, item)| of.holds(item, &wanted)).map(|(at, _)| at);
-            self.found = Some((asked.filter.clone(), found.collect()));
+            let every = 0..items.list.len();
+            self.found = Some((asked.filter.clone(), items.holding(of, &asked.filter, every)));
         }
-        let found = self.found.as_ref().map(|(_, found)| found.as_slice());
-        page(&self.items, found, asked)
+        let found = self.found.as_ref().map(|(_, found)| found.as_slice()).unwrap_or_default();
+        if asked.find.is_empty() {
+            return page(items, Some(found), asked);
+        }
+        page(items, Some(&items.holding(of, &asked.find, found.iter().copied())), asked)
     }
 }
 
@@ -329,8 +417,7 @@ impl ListSource for MemoryList {
     fn reload(&self) {}
 
     fn page(&self, asked: Asked, done: Paged) -> Ticket {
-        let page = self.held().page(&self.of, &asked);
-        done(Ok(page));
+        done(Ok(self.read(&asked)));
         Box::new(())
     }
 }
@@ -340,7 +427,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::source::At;
+    use crate::source::{At, From};
 
     fn values(values: Json) -> Vec<JsonMap> {
         serde_json::from_value(values).unwrap()
@@ -351,7 +438,7 @@ mod tests {
     }
 
     fn keys(list: &MemoryList, filter: &str, from: From, count: usize) -> Vec<Json> {
-        list.ask(Asked { filter: filter.into(), from, count });
+        list.ask(Asked { filter: filter.into(), from, count, ..Asked::default() });
         list.shown().page.items.iter().map(|item| item.key().to_json()).collect()
     }
 
@@ -424,6 +511,28 @@ mod tests {
         assert_eq!(page.at, Some(At { index: 2, exact: false }), "between lines 3 and 5");
         keys(&list, "", From::Around(Key::Number(9)), 3);
         assert_eq!(list.shown().page.at, None);
+    }
+
+    #[test]
+    fn a_text_is_found_among_the_items_that_the_filter_leaves() {
+        let list = numbered(None);
+        let texts = ["red pear", "red fig", "pear", "RED PEAR"].map(|text| json!({ "text": text }));
+        list.set(values(json!(texts))).unwrap();
+        keys(&list, "red", From::Index(0), 10);
+        let shown = list.shown();
+        let (done, page) = std::sync::mpsc::channel();
+        let asked = Asked {
+            filter: "red".into(),
+            find: "Pear".into(),
+            from: From::Around(Key::Number(2)),
+            count: 10,
+        };
+        drop(list.page(asked, Box::new(move |page| done.send(page).unwrap())));
+        let page = page.recv().unwrap().unwrap();
+        let found: Vec<Json> = page.items.iter().map(|item| item.key().to_json()).collect();
+        assert_eq!((found, page.matching), (vec![json!(1), json!(4)], 2));
+        assert_eq!(page.at, Some(At { index: 1, exact: false }), "between the two");
+        assert_eq!(list.shown(), shown, "the screen shows what it did");
     }
 
     #[test]

@@ -20,6 +20,7 @@ members = [
     "crates/zeno-latency",
     "crates/zeno-lua",
     "crates/zeno-msg",
+    "crates/zeno-pane-program",
     "crates/zeno-perf",
     "crates/zeno-proto",
     "crates/zeno-rows",
@@ -53,6 +54,7 @@ zeno-frame = { path = "crates/zeno-frame" }
 zeno-harness = { path = "crates/zeno-harness" }
 zeno-lua = { path = "crates/zeno-lua" }
 zeno-msg = { path = "crates/zeno-msg" }
+zeno-pane-program = { path = "crates/zeno-pane-program" }
 zeno-proto = { path = "crates/zeno-proto" }
 zeno-rows = { path = "crates/zeno-rows" }
 zeno-seam = { path = "crates/zeno-seam" }
@@ -72,6 +74,8 @@ mlua = { version = "0.12", features = ["lua54", "vendored", "send"] }
 prost = "0.14"
 # Schema-driven projection of the daemon API's messages (`zeno events --json` and the API corpus).
 prost-reflect = { version = "0.16", default-features = false }
+# Validates messages against `proto/zeno_pane.schema.json`, in tests only.
+boon = "0.6"
 # Messages are Markdown, and the core parses them so that what a message looks like is decided
 # where the suite can see it rather than in each platform's shell (MIP-9, section 7). Without
 # its defaults, which add an HTML renderer and a command-line binary's argument parser.

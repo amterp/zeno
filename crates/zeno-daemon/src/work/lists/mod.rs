@@ -5,6 +5,7 @@
 //! machine, and never a second one before the first was taken, so a slow link carries the newest
 //! page and not those that were passed over.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
 use std::fs::Metadata;
 use std::path::PathBuf;
@@ -93,15 +94,7 @@ impl Lists {
         let Some(share) = self.share(asker) else {
             return serve::answer(stream, &serve::failed(IoFailure::new("far_limit")));
         };
-        let bell = Bell::ringing_for(&stream);
-        let mut keeper = Keeper::new(path, list, stream, share);
-        while keeper.hear() {
-            let has_more = keeper.work();
-            keeper.tell();
-            if !has_more {
-                bell.wait(None);
-            }
-        }
+        Keeper::new(path, list, stream, share).keep();
     }
 }
 
@@ -168,6 +161,8 @@ struct Keeper<'a> {
     screen: Option<WorkListAsk>,
     filter: Option<Filter>,
     is_filtered: bool,
+    /// What was looked for last beside the screen, since a search asks for page after page of it.
+    beside: Vec<Beside>,
     /// Asked for beside the screen, oldest first.
     reads: VecDeque<WorkListAsk>,
     /// What the screen shows may be another page than the one sent last.
@@ -177,6 +172,12 @@ struct Keeper<'a> {
     sent: Option<(ListShown, Vec<u8>)>,
     sent_at: Instant,
     sent_bytes: u64,
+}
+
+/// A text that was looked for beside the screen.
+struct Beside {
+    text: String,
+    filter: Filter,
 }
 
 impl<'a> Keeper<'a> {
@@ -201,12 +202,25 @@ impl<'a> Keeper<'a> {
             screen: None,
             filter: None,
             is_filtered: false,
+            beside: Vec::new(),
             reads: VecDeque::new(),
             is_changed: false,
             is_screens_turn: false,
             sent: None,
             sent_at: clock::machine_now(),
             sent_bytes: 0,
+        }
+    }
+
+    /// Reads and answers until nobody wants the list any more.
+    fn keep(mut self) {
+        let bell = Bell::ringing_for(&self.stream);
+        while self.hear() {
+            let has_more = self.work();
+            self.tell();
+            if !has_more {
+                bell.wait(None);
+            }
         }
     }
 
@@ -235,19 +249,22 @@ impl<'a> Keeper<'a> {
             return self.reads.push_back(ask);
         }
         if self.screen.as_ref().is_none_or(|screen| screen.filter != ask.filter) {
-            self.filter_again();
+            self.filter = None;
+            self.is_filtered = false;
             // The filter may be what failed.
             self.is_to_look |= self.failed.is_some();
             // That can only have made it less.
-            let _ = self.hold(0);
+            let _ = self.hold();
         }
         self.screen = Some(ask);
         self.is_changed = true;
     }
 
+    /// Forgets what the items were found to hold, since they are others now.
     fn filter_again(&mut self) {
         self.filter = None;
         self.is_filtered = false;
+        self.beside.clear();
     }
 
     /// Reads and filters for one step, and says whether there is more to do.
@@ -260,8 +277,9 @@ impl<'a> Keeper<'a> {
 
     fn fail(&mut self, why: IoFailure) {
         if let Source::Lines(lines) = &mut self.source {
-            if self.is_loaded {
-                self.mark = lines.mark();
+            let mark = lines.mark();
+            if !mark.is_empty() {
+                self.mark = mark;
             }
             *lines = Lines::new(self.path.clone());
         } else {
@@ -291,7 +309,7 @@ impl<'a> Keeper<'a> {
                 self.is_loaded = lines.load()?;
             }
             self.is_changed = true;
-            self.hold(0)?;
+            self.hold()?;
             if !self.is_loaded {
                 return Ok(true);
             }
@@ -306,7 +324,7 @@ impl<'a> Keeper<'a> {
         };
         self.is_filtered = self.source.filter(filter)?;
         self.is_changed = true;
-        self.hold(0)?;
+        self.hold()?;
         Ok(!self.is_filtered)
     }
 
@@ -320,7 +338,7 @@ impl<'a> Keeper<'a> {
                     self.filter_again();
                 }
                 self.is_loaded = true;
-                self.hold(0)?;
+                self.hold()?;
             }
             Source::Lines(lines) => match lines.look()? {
                 Now::Same => return Ok(false),
@@ -338,14 +356,22 @@ impl<'a> Keeper<'a> {
         Ok(true)
     }
 
-    /// Says how much is remembered now, with `beside_bytes` for a page beside the screen.
-    fn hold(&mut self, beside_bytes: usize) -> Result<(), IoFailure> {
+    /// Says how much is remembered now. What was looked for beside the screen goes first when that
+    /// is too much.
+    fn hold(&mut self) -> Result<(), IoFailure> {
         let index_bytes = match &self.source {
             Source::Directory(directory) => directory.index_bytes(),
             Source::Lines(lines) => lines.index_bytes(),
         };
         let filter_bytes = self.filter.as_ref().map_or(0, |filter| filter.matches.size_bytes());
-        self.share.hold(index_bytes + filter_bytes + beside_bytes)
+        let screen_bytes = index_bytes + filter_bytes;
+        let beside = self.beside.iter().map(|beside| beside.filter.matches.size_bytes());
+        let beside_bytes: usize = beside.sum();
+        if beside_bytes > 0 && self.share.hold(screen_bytes + beside_bytes).is_ok() {
+            return Ok(());
+        }
+        self.beside.clear();
+        self.share.hold(screen_bytes)
     }
 
     /// Sends what there is to say, once the other end has taken all that was said before.
@@ -405,10 +431,7 @@ impl<'a> Keeper<'a> {
     fn shown(&mut self, ask: &WorkListAsk, is_ready: bool) -> (ListShown, Vec<u8>) {
         let mut failed = self.failed.clone();
         if failed.is_none() {
-            let page =
-                self.filter_beside(ask).and_then(|own| self.page(ask, own.as_ref(), is_ready));
-            let _ = self.hold(0);
-            match page {
+            match self.look_beside(ask).and_then(|()| self.page(ask, is_ready)) {
                 Ok((shown, items)) => return (shown, WorkList { items }.encode_to_vec()),
                 Err(why) if ask.beside_screen => failed = Some(why.worded()),
                 Err(why) => {
@@ -429,33 +452,61 @@ impl<'a> Keeper<'a> {
         (shown, Vec::new())
     }
 
-    /// What holds the filter of an ask beside the screen. None when it has none, or the screen's.
-    fn filter_beside(&mut self, ask: &WorkListAsk) -> Result<Option<Matches>, IoFailure> {
-        let is_screens = self.screen.as_ref().is_some_and(|screen| screen.filter == ask.filter);
-        if !ask.beside_screen || ask.filter.is_empty() || (is_screens && self.is_filtered) {
-            return Ok(None);
+    /// Looks for the texts of an ask beside the screen, except for what the screen looks for too.
+    fn look_beside(&mut self, ask: &WorkListAsk) -> Result<(), IoFailure> {
+        if !ask.beside_screen {
+            return Ok(());
         }
-        let mut filter = Filter::new(&ask.filter)?;
-        loop {
-            let is_all = self.source.filter(&mut filter)?;
-            self.hold(filter.matches.size_bytes())?;
-            if is_all || self.stream.is_closed() {
-                return Ok(Some(filter.matches));
+        let screens = self.screens_text().unwrap_or_default().to_string();
+        let texts = [&ask.filter, &ask.find].into_iter();
+        let texts: Vec<_> = texts.filter(|text| !text.is_empty() && **text != screens).collect();
+        self.beside.retain(|beside| texts.contains(&&beside.text));
+        for text in texts {
+            let at = self.beside.iter().position(|beside| beside.text == *text);
+            let mut beside = match at {
+                Some(at) => self.beside.swap_remove(at),
+                None => Beside { text: text.clone(), filter: Filter::new(text)? },
+            };
+            let mut is_all = false;
+            while !is_all && !self.stream.is_closed() {
+                is_all = self.source.filter(&mut beside.filter)?;
+                self.beside.push(beside);
+                self.hold()?;
+                beside = self.beside.pop().ok_or_else(too_many)?;
             }
+            self.beside.push(beside);
         }
+        Ok(())
     }
 
-    /// The page that was asked for, with what holds its filter where that is not the screen's.
-    fn page(
-        &self,
-        ask: &WorkListAsk,
-        own: Option<&Matches>,
-        is_ready: bool,
-    ) -> Result<(ListShown, Vec<Item>), IoFailure> {
-        // Until the screen's filter was looked for, nothing is known to hold it.
-        let not_looked = Matches::default();
-        let screens = self.filter.as_ref().map_or(&not_looked, |filter| &filter.matches);
-        let matches = (!ask.filter.is_empty()).then(|| own.unwrap_or(screens));
+    /// The filter of the screen, once it was looked for in every item.
+    fn screens_text(&self) -> Option<&str> {
+        let screen = self.screen.as_ref().filter(|_| self.is_filtered)?;
+        Some(&screen.filter)
+    }
+
+    /// What holds everything that an ask looks for. None when it asks for every item.
+    fn matches(&self, ask: &WorkListAsk) -> Option<Cow<'_, Matches>> {
+        if ask.filter.is_empty() {
+            return None;
+        }
+        let screens = self.filter.as_ref().map(|filter| &filter.matches);
+        if !ask.beside_screen {
+            // Until the filter was looked for, nothing is known to hold it.
+            return Some(screens.map_or_else(Cow::default, Cow::Borrowed));
+        }
+        let is_asked = |text: &str| text == ask.filter || text == ask.find;
+        let screens = screens.filter(|_| self.screens_text().is_some_and(is_asked));
+        let beside = self.beside.iter().map(|beside| &beside.filter.matches);
+        let mut all = screens.into_iter().chain(beside).map(Cow::Borrowed);
+        let first = all.next().unwrap_or_default();
+        Some(all.fold(first, |both, next| Cow::Owned(both.and(&next))))
+    }
+
+    /// The page that was asked for.
+    fn page(&self, ask: &WorkListAsk, is_ready: bool) -> Result<(ListShown, Vec<Item>), IoFailure> {
+        let matches = self.matches(ask);
+        let matches = matches.as_deref();
         let total = self.source.total();
         let matching = matches.map_or(total, Matches::count);
         let count = usize::try_from(ask.count).unwrap_or(Asked::MOST).min(Asked::MOST);
@@ -562,12 +613,18 @@ impl Drop for Scratch {
 #[cfg(test)]
 mod tests {
     use std::fs::{self, OpenOptions};
+    use std::io::Write as _;
     use std::thread;
 
     use zeno_daemon_proto::WorkFailure;
 
     use super::*;
     use crate::work::streams::tests::{End, ends, open, soon};
+
+    fn asking(number: u64, filter: &str, beside_screen: bool) -> WorkListAsk {
+        let filter = filter.to_string();
+        WorkListAsk { number, filter, count: 5, beside_screen, ..WorkListAsk::default() }
+    }
 
     /// A list of a file's lines, as its asker has it.
     struct Listed {
@@ -580,23 +637,46 @@ mod tests {
     impl Listed {
         /// `others_bytes` is what the asker's other lists remember.
         fn open(path: &std::path::Path, others_bytes: usize) -> Listed {
+            Listed::open_with(path, others_bytes, Vec::new())
+        }
+
+        /// `asks` are there before anything is read.
+        fn open_with(
+            path: &std::path::Path,
+            others_bytes: usize,
+            asks: Vec<WorkListAsk>,
+        ) -> Listed {
             let (lists, asker) = (Arc::new(Lists::default()), Arc::from("asker"));
             let others = Load { lists: 1, index_bytes: others_bytes };
             lists.askers.lock().unwrap().insert(Arc::clone(&asker), others);
             let ends = ends(PAGE_BYTES);
             let (stream, taken) = open(&ends.0, &ends.1);
             let (keeps, for_whom) = (Arc::clone(&lists), Arc::clone(&asker));
-            let path = path.to_str().unwrap().to_string();
-            let list = OpenList { path, lines: true, ..OpenList::default() };
-            thread::spawn(move || keeps.serve(&for_whom, list, taken));
+            let (path, list) = (path.to_owned(), OpenList { lines: true, ..OpenList::default() });
+            thread::spawn(move || {
+                let share = keeps.share(&for_whom).unwrap();
+                let mut keeper = Keeper::new(path, list, taken, share);
+                for ask in asks {
+                    keeper.take(ask);
+                }
+                keeper.keep();
+            });
             Listed { lists, asker, stream, _ends: ends }
         }
 
         fn ask(&self, number: u64, filter: &str, beside_screen: bool) {
-            let filter = filter.to_string();
-            let ask =
-                WorkListAsk { number, filter, count: 5, beside_screen, ..WorkListAsk::default() };
-            self.stream.ask(ask);
+            self.stream.ask(asking(number, filter, beside_screen));
+        }
+
+        fn find(&self, number: u64, filter: &str, find: &str) {
+            self.stream.ask(WorkListAsk {
+                number,
+                filter: filter.to_string(),
+                find: find.to_string(),
+                count: 5,
+                beside_screen: true,
+                ..WorkListAsk::default()
+            });
         }
 
         /// The next answer, and how many items came with it.
@@ -664,6 +744,32 @@ mod tests {
         assert_eq!(list.index_bytes(), without_bytes);
     }
 
+    #[test]
+    fn a_text_is_found_within_a_filter_whether_or_not_the_screen_has_it() {
+        let scratch = Scratch::new("found");
+        let path = scratch.0.join("log");
+        fs::write(&path, "red pear\nred fig\npear\nRED PEAR").unwrap();
+        let list = Listed::open(&path, 0);
+        list.ask(1, "", false);
+        list.ready(1);
+        list.find(2, "red", "pear");
+        assert_eq!(list.ready(2).matching, 2);
+        list.ask(3, "red", false);
+        list.ready(3);
+        list.find(4, "red", "Pear");
+        assert_eq!(list.ready(4).matching, 2);
+        list.find(5, "red", "red");
+        assert_eq!(list.ready(5).matching, 3);
+
+        let mut log = OpenOptions::new().append(true).open(&path).unwrap();
+        log.write_all(b" pie\nred pear").unwrap();
+        list.find(6, "red", "pear");
+        list.stream.ask(WorkListAsk { reload: true, ..WorkListAsk::default() });
+        list.ready(6);
+        list.find(7, "red", "pear");
+        assert_eq!(list.ready(7).matching, 3, "what was found before grows with the file");
+    }
+
     /// The filter of a page beside the screen counts while the page is made.
     #[test]
     fn a_page_that_would_take_too_much_fails_alone() {
@@ -705,11 +811,10 @@ mod tests {
         let scratch = Scratch::new("turns");
         let path = scratch.0.join("log");
         fs::write(&path, "one\ntwo\n").unwrap();
-        OpenOptions::new().write(true).open(&path).unwrap().set_len(1 << 26).unwrap();
-        let list = Listed::open(&path, 0);
-        list.ask(1, "", false);
         let pages = 2..=5;
-        pages.clone().for_each(|page| list.ask(page, "", true));
+        let mut asks = vec![asking(1, "", false)];
+        asks.extend(pages.clone().map(|page| asking(page, "", true)));
+        let list = Listed::open_with(&path, 0, asks);
         let mut answers = std::iter::repeat_with(|| list.answer().0);
         let screen = answers.by_ref().find(|shown| shown.number == 1 && shown.ready);
         assert!(screen.is_some());
