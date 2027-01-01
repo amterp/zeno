@@ -24,7 +24,7 @@ args.basket = { type = "string", optional = true }
 fields.selected = { type = "string", optional = true }
 fields.filter = { type = "string", default = "" }
 fields.eaten = { type = "list", of = "string", default = [] }
-events.eaten = { fruit = "string" }
+events.ate = { fruit = "string" }
 methods.eat = { args = { fruit = "string" } }
 keys = { enter = "eat", J = "page_down" }
 ```
@@ -80,7 +80,7 @@ def show(handled, **more):
 
 def eat(told, name, **more):
     fields["eaten"] = fields["eaten"] + [name]
-    event = {"name": "eaten", "value": {"fruit": name}}
+    event = {"name": "ate", "value": {"fruit": name}}
     show(told["seq"], fields={"eaten": fields["eaten"]}, events=[event], **more)
 
 for line in sys.stdin:
@@ -228,7 +228,7 @@ was under the pointer, and are left out where there was no list or no item.
 that reads `refused` may call again, so do not say it of a call that may have posted a comment.
 
     Zeno: {"type": "call", "seq": 20, "method": "eat", "args": {"fruit": "fig"}, "caller": "p7m2k4x9ha"}
-    Program: {"type": "update", "handled": 20, "fields": {"eaten": ["fig"]}, "events": [{"name": "eaten", "value": {"fruit": "fig"}}], "answers": [{"call": 20, "result": {"left": 3}}]}
+    Program: {"type": "update", "handled": 20, "fields": {"eaten": ["fig"]}, "events": [{"name": "ate", "value": {"fruit": "fig"}}], "answers": [{"call": 20, "result": {"left": 3}}]}
     Zeno: {"type": "call", "seq": 21, "method": "eat", "args": {"fruit": "fig"}}
     Zeno: {"type": "cancel", "seq": 22, "call": 21}
     Program: {"type": "update", "handled": 22, "answers": [{"call": 21, "refused": "the fig is eaten"}]}
