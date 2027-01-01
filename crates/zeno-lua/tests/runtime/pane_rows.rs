@@ -677,6 +677,31 @@ fn what_is_typed_after_a_key_that_waits_goes_where_that_key_takes_it() {
 }
 
 #[test]
+fn a_return_that_waits_is_dropped_with_its_input() {
+    let text = SLOW_BELOW_AN_INPUT
+        .replace("enter = function", "e = function")
+        .replace("view.focus = 'say' end)\n", "view.fields.text = 'no input' end)\n")
+        .replace(
+            "draw = function(view) return {",
+            "draw = function(view)
+               if view.fields.text == 'no input' then
+                 return { ui.list({ id = 'files', source = files, selected = 'file',
+                   row = function(file) return { { file.path } } end }) }
+               end
+               return {",
+        );
+    let mut typed = Typed::new(&text);
+    typed.press("j");
+    typed.press("tab");
+    assert_eq!(typed.shown().focus.as_deref(), Some("say"));
+    let ended = typed.sends(vec![key("enter")]);
+    typed.bench.advance(Duration::from_secs(1));
+    assert_eq!(*ended.lock().unwrap(), Some(Ended::Dropped));
+    typed.bench.advance(Duration::from_secs(4));
+    assert_eq!((&typed.fields()["file"], &typed.fields()["said"]), (&json!("b"), &json!("")));
+}
+
+#[test]
 fn each_key_that_waits_has_its_own_two_seconds() {
     let another = "keys = {
       r = function(view)

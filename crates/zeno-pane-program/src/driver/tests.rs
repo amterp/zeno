@@ -1194,6 +1194,38 @@ fn the_sender_of_a_key_that_waited_hears_what_became_of_it() {
 }
 
 #[test]
+fn a_key_that_never_leaves_for_the_program_is_not_done() {
+    let enter = || vec![RowsInput::Key(Chord::parse("enter").unwrap().pressed())];
+    let mut run = at_the_first_of_many();
+    run.presses("end");
+    let waited = run.sends(enter());
+    let ask = run.hears().pop().unwrap();
+    run.says(page(&ask, 982));
+    let at_once = run.sends(enter());
+    run.driver.end("the program stopped");
+    let ends = (*waited.lock().unwrap(), *at_once.lock().unwrap());
+    assert_eq!(ends, (Some(Ended::Unread), Some(Ended::Unread)));
+}
+
+#[test]
+fn an_escape_that_waits_is_dropped_with_its_input() {
+    let mut run = at_the_first_of_many();
+    let drawn = |pieces| json!({ "type": "update", "handled": 1, "pieces": pieces });
+    let fruit = list(json!({ "asks": true }));
+    run.says(drawn(json!([fruit, add()])));
+    let ask = run.hears().pop().unwrap();
+    run.loads(&ask);
+    run.presses("end");
+    run.presses("tab");
+    let ended = run.sends(vec![RowsInput::Key(Chord::parse("esc").unwrap().pressed())]);
+    let ask = run.hears().into_iter().find(|told| told["type"] == "ask").unwrap();
+    run.says(drawn(json!([fruit])));
+    assert_eq!(*ended.lock().unwrap(), Some(Ended::Dropped));
+    let heard = run.loads(&ask);
+    assert!(heard.iter().all(|told| told["type"] != "input_canceled"), "{heard:?}");
+}
+
+#[test]
 fn keys_that_wait_for_a_list_never_fill_the_pane_s_queue() {
     let mut run = at_the_first_of_many();
     run.presses("end");
