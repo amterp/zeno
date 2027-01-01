@@ -205,9 +205,12 @@ struct SyntheticInputTests {
         let (window, left, right) = pads()
         var drag = Zeno_InputDrag()
         (drag.from, drag.to, drag.steps) = (at(10, 10), at(300, 100), 5)
+        let writesToTheMac = NSPasteboard(name: .drag).changeCount
         _ = try SyntheticInput.give(.drag(drag), to: window)
         #expect(right.heard == ["dropped carried"])
         #expect(left.heard == ["down 1 at 10,190", "moved"])
+        // A sandbox may refuse every pasteboard of the Mac's.
+        #expect(NSPasteboard(name: .drag).changeCount == writesToTheMac)
         #expect(HeadlessWatch.windowsOnScreen().isEmpty)
       }
     }
