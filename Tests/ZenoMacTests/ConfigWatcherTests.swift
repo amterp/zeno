@@ -241,6 +241,25 @@ func aLinkedConfigIsReadAgainOnceItsTargetComesBack(withItsDirectory: Bool) asyn
 }
 
 @MainActor
+@Test(arguments: ["panes", "plugins/mine/panes"])
+func aModuleOfAPaneTypeIsReadAgainWhenItIsSaved(in place: String) async throws {
+  let scratch = try Scratch()
+  defer { scratch.remove() }
+  let library = scratch.directory.appendingPathComponent(
+    "\(place)/lib/deeper", isDirectory: true)
+  try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
+  let module = library.appendingPathComponent("names.lua")
+  try Data("return {}\n".utf8).write(to: module)
+  let calls = Reloads()
+  let watcher = calls.watch(scratch.config)
+  #expect(watcher.start())
+
+  try scratch.writeInPlace("return { 'a' }\n", to: module)
+  await until("a module saved in place to be noticed") { calls.count >= 1 }
+  watcher.stop()
+}
+
+@MainActor
 @Test(arguments: ["panes", "plugins/mine/panes"], ["notes.lua", "notes.toml"])
 func aPaneTypeIsReadAgainWhenItIsAddedAndWhenItIsSaved(in place: String, as name: String)
   async throws

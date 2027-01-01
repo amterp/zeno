@@ -482,6 +482,7 @@ mod tests {
         std::fs::write(directory.join("panes/recording.mov"), "x").unwrap();
         std::fs::create_dir_all(directory.join("panes/drafts")).unwrap();
         std::fs::write(directory.join("panes/drafts/later.lua"), "x").unwrap();
+        std::fs::write(directory.join("panes/drafts/later.toml"), "x").unwrap();
         std::fs::write(directory.join("helpers.lua"), "return {}\n").unwrap();
         let sent = |plugins: Vec<Plugin>| {
             let [user] = plugins.as_slice() else { panic!("{plugins:?}") };
@@ -491,16 +492,19 @@ mod tests {
         let alone = sent(read());
         assert_eq!(
             alone.keys().collect::<Vec<_>>(),
-            ["init.lua", "panes/fruit.toml", "panes/notes.lua"]
+            [
+                "helpers.lua",
+                "init.lua",
+                "panes/drafts/later.lua",
+                "panes/fruit.toml",
+                "panes/notes.lua"
+            ]
         );
         assert!(alone["init.lua"].is_empty());
 
         std::fs::write(directory.join("init.lua"), "-- mine\n").unwrap();
         let beside = sent(read());
-        assert_eq!(
-            beside.keys().collect::<Vec<_>>(),
-            ["helpers.lua", "init.lua", "panes/fruit.toml", "panes/notes.lua"]
-        );
+        assert!(beside.keys().eq(alone.keys()), "{beside:?}");
         assert_eq!(beside["init.lua"], b"-- mine\n");
         std::fs::remove_dir_all(directory).unwrap();
     }

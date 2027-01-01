@@ -532,6 +532,85 @@ mod tests {
         std::fs::remove_dir_all(&home).unwrap();
     }
 
+    /// What `zeno plugin check` and `test` read, and what the app sends to each daemon.
+    fn read_and_sent(home: &Path, plugin: &Path) -> [Vec<String>; 2] {
+        use zeno_core::plugin_code::PluginCode;
+        let read = PluginSource::from_path(plugin).unwrap();
+        let mut sent = PluginCode::read(home, None);
+        assert_eq!(sent.unread, Vec::<String>::new());
+        sent.plugins.retain(|sent| sent.name == read.id().as_str());
+        let [sent] = sent.plugins.as_slice() else { panic!("{:?}", sent.plugins) };
+        [
+            read.files.into_keys().collect(),
+            sent.files.keys().filter(|path| is_loaded(path)).cloned().collect(),
+        ]
+    }
+
+    #[test]
+    fn what_plugin_check_reads_is_what_a_daemon_is_sent() {
+        let home =
+            std::env::temp_dir().join(format!("zeno-lua-loader-sent-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        for path in [
+            "helpers.lua",
+            "tests/a.lua",
+            "tests/deeper/b.lua",
+            "notes/y.lua",
+            "panes/shell.lua",
+            "panes/lib/names.lua",
+            "panes/lib/deeper/words.lua",
+            "panes/lib/names.toml",
+            "panes/fruit.toml",
+            "plugins/shop/plugin.toml",
+            "plugins/shop/init.lua",
+            "plugins/shop/lib/prices.lua",
+            "plugins/shop/panes/lib/names.lua",
+        ] {
+            std::fs::create_dir_all(home.join(path).parent().unwrap()).unwrap();
+            std::fs::write(home.join(path), "").unwrap();
+        }
+        let shop = home.join("plugins/shop");
+        std::fs::write(shop.join("plugin.toml"), "name = \"shop\"\napi = \"0.14\"").unwrap();
+        for (target, link) in [
+            ("../notes/y.lua", home.join("panes/linked.lua")),
+            ("../notes", home.join("panes/notes")),
+            ("lib", shop.join("more")),
+        ] {
+            std::os::unix::fs::symlink(target, link).unwrap();
+        }
+
+        let [read, sent] = read_and_sent(&home, &home);
+        assert_eq!(read, sent, "with no init.lua");
+        for path in ["helpers.lua", "panes/lib/names.lua", "panes/linked.lua", "panes/notes/y.lua"]
+        {
+            assert!(sent.iter().any(|sent| sent == path), "{path} in {sent:?}");
+        }
+        std::fs::write(home.join("init.lua"), "").unwrap();
+        let [read, sent] = read_and_sent(&home, &home);
+        assert_eq!(read, sent, "with an init.lua");
+        let [read, sent] = read_and_sent(&home, &shop);
+        assert_eq!(read, sent, "a plugin in a directory");
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    /// A daemon refuses a plugin for the size of any of its files, not of its Lua alone.
+    #[test]
+    fn a_plugin_too_big_for_a_daemon_is_refused() {
+        let plugin =
+            std::env::temp_dir().join(format!("zeno-lua-loader-big-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&plugin);
+        let plugin = plugin.join("big");
+        std::fs::create_dir_all(&plugin).unwrap();
+        std::fs::write(plugin.join("plugin.toml"), "name = \"big\"\napi = \"0.14\"").unwrap();
+        std::fs::write(plugin.join("init.lua"), "").unwrap();
+        let bytes = usize::try_from(FILE_BYTES).unwrap() + 1;
+        std::fs::write(plugin.join("photo.png"), vec![0; bytes]).unwrap();
+        let read = PluginSource::from_path(&plugin);
+        std::fs::remove_dir_all(plugin.parent().unwrap()).unwrap();
+        let refused = read.unwrap_err().0;
+        assert!(refused.contains("photo.png") && refused.contains("limits"), "{refused}");
+    }
+
     /// A directory of tests named to run that cannot be read is an error, not a run of the rest.
     #[test]
     fn a_test_directory_that_cannot_be_read_is_an_error() {

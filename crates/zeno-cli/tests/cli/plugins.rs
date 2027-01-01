@@ -521,6 +521,51 @@ fn disk_reload_exits_nonzero_with_the_source_line_of_a_failed_plugin() {
     assert!(error.contains("init.lua:1:") && error.contains("disk plugin failure"), "{error}");
 }
 
+/// The files reach the daemon as the app sends them, so a module that is left out shows here.
+#[test]
+fn a_persons_own_pane_type_reaches_the_daemon_with_the_modules_it_requires() {
+    let daemon = zeno_harness::Daemon::start_with_plugins(zeno_harness::built_daemon(), &[]);
+    let config = daemon.zeno_config();
+    let home = config.parent().unwrap();
+    for (path, text) in [
+        (
+            "panes/viewer.lua",
+            "return { content = 'shell', args = {
+               [require('panes.lib.names').file] = 'string', [require('names').line] = 'int',
+             } }",
+        ),
+        ("panes/lib/names.lua", "return { file = 'from_lib' }"),
+        ("names.lua", "return { line = 'from_beside' }"),
+    ] {
+        std::fs::create_dir_all(home.join(path).parent().unwrap()).unwrap();
+        std::fs::write(home.join(path), text).unwrap();
+    }
+    let run = |args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_zeno"))
+            .args(args)
+            .env_clear()
+            .env("HOME", daemon.root().join("home"))
+            .env("ZENO_CONFIG", &config)
+            .env("ZENO_DAEMON_SOCKET", daemon.socket_path())
+            .output()
+            .unwrap();
+        (output.status.success(), format!("{output:?}"))
+    };
+    let (is_ok, said) = run(&["plugin", "check", home.to_str().unwrap()]);
+    assert!(is_ok, "{said}");
+    let (is_ok, said) = run(&["plugin", "reload", "--from-disk"]);
+    assert!(is_ok, "{said}");
+    zeno_harness::until(
+        "a pane of the type to be made",
+        || {
+            let new = ["pane", "new", "--no-window", "--type", "user.viewer"];
+            let (is_ok, _) = run(&[&new[..], &["from_lib=a", "from_beside=1"]].concat());
+            is_ok
+        },
+        (),
+    );
+}
+
 #[test]
 fn disk_reload_refuses_an_unclosed_link_pattern_at_its_source_line() {
     use zeno_daemon_proto::{
