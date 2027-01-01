@@ -2398,6 +2398,7 @@ How Zeno is used is recorded apart from the diagnostic log, as typed events in `
 `local-usage-telemetry`). The log says what one run did and may name a path. A usage record is kept for a year, so
 no event has a field that could hold free text: each is a number, an enum, or a name checked against a short grammar
 when it is built and again when it is read. Names a person gives are left out, except those of plugins and harnesses.
+A pane's type is named only when Zeno ships it, and is `other` when it does not.
 
 Each writer has a file of its own for each UTC month, `<role>-YYYY-MM.jsonl`. Its header carries the
 format version, a random `file_id`, and the writer's role. Readers also accept older headers that

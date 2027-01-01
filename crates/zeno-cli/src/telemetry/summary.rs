@@ -96,6 +96,8 @@ pub(super) struct FeatureUse {
 pub(super) enum FeatureKind {
     /// Something that happened to a pane.
     PaneEvent,
+    /// A type of pane, by the panes made with it.
+    PaneType,
     /// The first word of a `zeno` command.
     CommandGroup,
     /// A plugin's actions and commands together.
@@ -240,12 +242,17 @@ impl<'a> Tally<'a> {
                     *held = (ts_ms, snapshot);
                 }
             }
-            TelemetryEvent::PaneLifecycle { event, pane_id, harness, .. } => {
+            TelemetryEvent::PaneLifecycle { event, pane_id, pane_type, harness, .. } => {
                 if event == PaneEvent::HarnessDetected
                     && let Some(harness) = harness
                 {
                     let seen = self.harnesses.entry(Some(harness.to_string())).or_default();
                     seen.0.insert(pane_id.to_string());
+                }
+                if event == PaneEvent::Created
+                    && let Some(pane_type) = pane_type
+                {
+                    self.feature(FeatureKind::PaneType, pane_type.as_str());
                 }
                 self.feature(FeatureKind::PaneEvent, &word(&event));
             }
@@ -464,6 +471,36 @@ mod tests {
         assert_eq!(summary.unused_actions.len(), Action::ALL.len() - 1);
         assert!(!summary.unused_actions.contains(&"core.split_right".to_string()));
         assert_eq!(summary.features[0].name, "scratchpad");
+    }
+
+    #[test]
+    fn a_type_counts_once_for_each_pane_made_with_it() {
+        let pane = |ts_ms, happened: &str, pane_type: &str| {
+            event(
+                ts_ms,
+                &format!(
+                    r#"{{"kind":"pane_lifecycle","event":"{happened}","pane_id":"{A}","pane_kind":"rows"{pane_type}}}"#
+                ),
+            )
+        };
+        let summary = summed(
+            &[],
+            None,
+            vec![
+                pane(1, "created", r#","pane_type":"files.browser""#),
+                pane(2, "hidden", r#","pane_type":"files.browser""#),
+                pane(3, "created", r#","pane_type":"files.browser""#),
+                pane(4, "created", r#","pane_type":"other""#),
+                pane(5, "created", ""),
+            ],
+        );
+        let types: Vec<_> = summary
+            .features
+            .iter()
+            .filter(|used| used.kind == FeatureKind::PaneType)
+            .map(|used| (used.name.as_str(), used.count))
+            .collect();
+        assert_eq!(types, [("files.browser", 2), ("other", 1)]);
     }
 
     #[test]

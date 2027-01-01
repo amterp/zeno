@@ -155,6 +155,7 @@ fn features(summary: &Summary, top: usize) -> String {
     let rows = summary.features.iter().map(|used| {
         let kind = match used.kind {
             FeatureKind::PaneEvent => "what happened to panes",
+            FeatureKind::PaneType => "panes made, by type",
             FeatureKind::CommandGroup => "zeno commands",
             FeatureKind::Plugin => "plugin",
         };
