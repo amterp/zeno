@@ -5300,14 +5300,19 @@ fn read_canvas(window: WindowId, read: &proto::ReadCanvas, from: &str) -> Respon
         Err(refusal) => return *refusal,
     };
     let pane = target.pane.as_ref().expect("a canvas target always resolves a pane");
-    let read = session::read_canvas(&target.daemon, pane).map(|read| Response {
+    let read = match session::read_canvas(&target.daemon, pane) {
+        // A read asks for no change, which the words for any other refusal speak of.
+        Err(Refusal::Declined(why)) => return Response::failure(why),
+        read => read,
+    };
+    let answer = read.map(|read| Response {
         payload: Some(response::Payload::CanvasRead(proto::CanvasRead {
             revision: read.revision,
             document: Some(original_canvas(read.document)),
             script_errors: read.script_errors.map(convert::script_errors),
         })),
     });
-    placed(read, &target)
+    placed(answer, &target)
 }
 
 fn report_canvas_script_errors(report: proto::ReportCanvasScriptErrors) -> Response {
