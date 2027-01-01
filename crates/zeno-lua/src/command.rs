@@ -378,18 +378,9 @@ impl Param {
     }
 
     fn read_one(&self, given: &Json, clock: &dyn Clock) -> Result<Json, String> {
-        let right = match (self.kind, given) {
-            (ParamType::File, _) => return self.fits_one(given),
-            (_, Json::String(text)) => return self.read(text, clock),
-            (ParamType::Int, Json::Number(number)) => number.is_i64() || number.is_u64(),
-            (ParamType::Number | ParamType::Duration | ParamType::Time, Json::Number(_))
-            | (ParamType::Bool, Json::Bool(_)) => true,
-            _ => false,
-        };
-        if right {
-            Ok(given.clone())
-        } else {
-            Err(format!("`{}` takes a {}, and was given {given}", self.name, self.kind.as_str()))
+        match given {
+            Json::String(text) if self.kind != ParamType::File => self.read(text, clock),
+            given => self.fits_one(given),
         }
     }
 }
@@ -1446,7 +1437,7 @@ mod tests {
         assert_eq!(args(json!({})).unwrap()["minutes"], json!(10));
         assert_eq!(args(json!({ "minutes": "20" })).unwrap()["minutes"], json!(20));
         assert_eq!(args(json!({ "minutes": 30 })).unwrap()["minutes"], json!(30));
-        assert!(args(json!({ "minutes": true })).unwrap_err().contains("takes a int"));
+        assert!(args(json!({ "minutes": true })).unwrap_err().contains("takes a whole number"));
         assert!(args(json!({ "hours": 1 })).unwrap_err().contains("no argument `hours`"));
     }
 

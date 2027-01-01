@@ -128,6 +128,17 @@ say 0.18 in its Hello. Fields that used to be listed in `features.options` and `
 now served to every client, so code that looks for one of those entries before it uses the field
 must stop looking.
 
+### A plugin action refuses a `duration` or `time` that is negative or has a fraction
+
+**What changed:** an argument of the type `duration` or `time` given to a plugin's action as a
+number has to be whole milliseconds, 0 or more. Any number was taken before. A number with nothing
+after the point, such as `1500.0`, still is.
+
+**Who is affected:** scripts, plugins and API clients that run a plugin's action with such a number.
+The action is refused, and the message names the argument.
+
+**What to do:** round the number, or give the time as a person types it, such as `"2s"`.
+
 ### A linked machine from before this release shares nothing until it is upgraded
 
 **What changed:** a machine whose daemon speaks a protocol older than 1.32 is shown as `too_old`.
