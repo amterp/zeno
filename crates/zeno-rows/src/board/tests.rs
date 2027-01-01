@@ -279,6 +279,17 @@ fn a_move_that_waits_for_a_list_ends_when_the_list_fails() {
 }
 
 #[test]
+fn a_board_can_be_told_to_drop_its_moves() {
+    let (files, mut board, mut fields) = loading();
+    press(&mut board, "down", &mut fields);
+    board.drop_moves();
+    assert!(!board.is_moving());
+    files.set(four()).unwrap();
+    board.settle(&mut fields);
+    assert_eq!(fields["selected"], "b");
+}
+
+#[test]
 fn a_list_that_follows_stays_at_its_end_until_it_is_moved_up() {
     let log = lines(6);
     let mut fields = map(json!({ "following": true }));

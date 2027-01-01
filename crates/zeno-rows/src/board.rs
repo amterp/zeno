@@ -42,6 +42,9 @@ struct Place {
     top: usize,
     /// Where a command moved the list, until the source has the item that is there.
     moving: Option<Target>,
+    /// The moves that were made while the source loads. They start from an item, and which one that
+    /// is shows once it has loaded.
+    kept: Vec<Move>,
     /// The field that holds its place, as the list last left it: `selected`, or else `top`.
     seen: Option<Key>,
     /// `top` as the list last left it, when the list has `selected` too.
@@ -51,6 +54,9 @@ struct Place {
     /// The source has still to say where a move or a filter takes the list.
     is_moving: bool,
 }
+
+/// The most moves that wait for one list to load, which is half a minute of a key held down.
+const MOST_KEPT: usize = 1_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Target {
@@ -260,6 +266,15 @@ impl Board {
     /// names an item that the person has left.
     pub fn is_moving(&self) -> bool {
         self.places.values().any(|place| place.is_moving)
+    }
+
+    /// Leaves each list where its field says it is, whatever move it still had to make.
+    pub fn drop_moves(&mut self) {
+        for place in self.places.values_mut() {
+            place.moving = None;
+            place.kept.clear();
+            place.is_moving = false;
+        }
     }
 
     /// Whether a list has a row for its filter: while it is edited and while it hides items. Not
@@ -628,8 +643,15 @@ fn said_in(list: &List) -> Option<String> {
 impl Place {
     /// Moves the list, once its source has the item it moves to.
     fn go(&mut self, list: &List, step: Move, height: usize, fields: &mut JsonMap) {
+        let shown = list.source.shown();
+        if shown.state == State::Loading {
+            if self.kept.len() < MOST_KEPT {
+                self.kept.push(step);
+            }
+            return;
+        }
         let height = self.rows_for_items(list, height);
-        let matching = list.source.shown().page.matching;
+        let matching = shown.page.matching;
         let furthest = list.furthest(matching, height);
         let at = match self.moving {
             Some(Target::Index(index)) => index,
@@ -691,6 +713,7 @@ impl Place {
             *self = Place { source, shows_filter: self.shows_filter, ..Place::default() };
         }
         self.is_moving = false;
+        let whole_height = height;
         let height = self.rows_for_items(list, height);
         let field = list.selected.as_ref().or(list.top.as_ref());
         let key = field.and_then(|field| fields.get(field)).and_then(Key::from_json);
@@ -698,6 +721,7 @@ impl Place {
         if !same {
             // The type set the field, which goes before a move that has not ended.
             self.moving = None;
+            self.kept.clear();
             self.seen.clone_from(&key);
         }
         if list.follow.as_ref().and_then(|name| fields.get(name)) == Some(&Json::Bool(true)) {
@@ -733,9 +757,13 @@ impl Place {
                 let will_answer = match shown.state {
                     State::Ready => true,
                     State::Loading => page.total > 0,
-                    State::NotConnected(_) | State::Failed(_) => false,
+                    State::NotConnected(_) | State::Failed(_) => {
+                        self.kept.clear();
+                        false
+                    }
                 };
-                self.is_moving = will_answer && (self.moving.is_some() || !same_items);
+                self.is_moving = !self.kept.is_empty()
+                    || (will_answer && (self.moving.is_some() || !same_items));
                 return;
             }
             let furthest = list.furthest(page.matching, height);
@@ -778,8 +806,20 @@ impl Place {
                 self.seen_top = page.item(self.top).map(Item::key);
                 keep_key(fields, top, self.seen_top.as_ref());
             }
+            self.make_kept_moves(list, whole_height, fields);
             return;
         }
+    }
+
+    fn make_kept_moves(&mut self, list: &List, height: usize, fields: &mut JsonMap) {
+        let kept = std::mem::take(&mut self.kept);
+        if kept.is_empty() {
+            return;
+        }
+        for step in kept {
+            self.go(list, step, height, fields);
+        }
+        self.settle(list, height, fields);
     }
 
     fn scroll(&mut self, list: &List, index: usize, height: usize, matching: usize) {

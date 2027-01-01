@@ -365,6 +365,12 @@ handler sets the field.
   at once. For one further away, or after the filter changed, the source has to answer first, and until
   then `selected` names the item that the person has left. So the function runs once the answer is there,
   and the keys after it wait in turn. Down and then Return never act on two rows.
+- **A move made while the source loads waits for it too**, and starts from the item that is selected once it
+  has loaded. So Return into a slow directory, Down and Return open the second item. A function's key with no
+  move before it runs at once, so the person can leave a directory that loads slowly. If the load fails, the
+  machine is away, or the type sets `selected`, the move is dropped and the keys behind it go on.
+- **A load that does not end holds nobody up.** Once a key has waited for 2 s, the next key drops the move and
+  the keys that waited for it, and runs at once.
 - **If the item is not there once it has loaded**, because it was deleted or the filter hides it, the
   list selects the item that took its place, and sets the field.
 - `height` is a number of rows. Lists without one share what is left. `wrap = true` wraps long rows,
@@ -979,7 +985,7 @@ canvases and conversations. Panes that are open during the upgrade stay open wit
   one is left. Beside a long file being read on a 2 MB/s link, typing echo rises by at most 10 ms at
   the median.
 - **Following keeps up:** `j` held for 10 s in the browser ends with the viewer on the selected file.
-- **What an author relies on:** the 75 checks of the interface model run against the real thing, with
+- **What an author relies on:** the 80 checks of the interface model run against the real thing, with
   others for a list that loads after a restart and a reload onto changed fields.
 - **One contract:** recorded message exchanges in `corpus/` run against a Lua type and a Go process, and
   must give the same rows, fields and events.

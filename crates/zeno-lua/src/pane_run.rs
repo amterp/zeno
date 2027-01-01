@@ -10,11 +10,12 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 use mlua::{Function, Lua, MultiValue, Table, Value};
 use zeno_core::diagnostics::{LogLevel, poison};
 use zeno_core::names::{Mint, Minter};
-use zeno_rows::{Board, Frame, List, Outcome, Piece, Room, Size};
+use zeno_rows::{Board, Frame, List, Outcome, Piece, Room, RowsInput, Size};
 
 use crate::breaker::Breaker;
 use crate::convert::{json_to_lua, lua_to_json, map_to_lua};
@@ -625,7 +626,12 @@ pub(crate) struct PaneRun {
     pub(crate) jobs: Jobs,
     /// The inputs that wait for a list to have moved, in order.
     kept_inputs: VecDeque<Queued>,
+    /// When the first of them came, on the monotonic clock.
+    waiting_since: Option<Duration>,
 }
+
+/// How long an input waits for a list before the next key ends the wait.
+const INPUT_WAIT: Duration = Duration::from_secs(2);
 
 /// Makes the state of one pane, and runs its type's file in it.
 fn make(shared: &Arc<Shared>) -> Option<Instance> {
@@ -652,6 +658,7 @@ fn make(shared: &Arc<Shared>) -> Option<Instance> {
             made: Arc::default(),
             jobs: Jobs::default(),
             kept_inputs: VecDeque::new(),
+            waiting_since: None,
         };
         Ok::<_, String>(Instance::of_pane(lua, Arc::clone(shared), run))
     };
@@ -874,6 +881,30 @@ impl Instance {
     /// Does what an input asks. One that runs a function waits while a list moves, so that Down and
     /// then Return act on one row, and those after it wait in turn.
     fn pane_input(&mut self, queued: Queued) {
+        if matches!(queued.input(), Some(RowsInput::Key(_))) {
+            self.end_a_long_wait();
+        }
+        self.take_in_turn(queued);
+    }
+
+    /// Drops the move that the inputs have waited for too long, and them with it. Without the move
+    /// they would act on the item that the person has left.
+    fn end_a_long_wait(&mut self) {
+        let now = self.env.clock.monotonic();
+        let Some(run) = &mut self.pane else { return };
+        if run.waiting_since.is_none_or(|since| now.saturating_sub(since) < INPUT_WAIT) {
+            return;
+        }
+        run.waiting_since = None;
+        for queued in std::mem::take(&mut run.kept_inputs) {
+            queued.ignored();
+        }
+        if let Some(board) = &mut run.shared.held().board {
+            board.drop_moves();
+        }
+    }
+
+    fn take_in_turn(&mut self, queued: Queued) {
         match &mut self.pane {
             Some(run) if !run.kept_inputs.is_empty() => run.kept_inputs.push_back(queued),
             _ => self.take_input(queued),
@@ -885,10 +916,13 @@ impl Instance {
         let Some(run) = &mut self.pane else { return };
         for queued in std::mem::take(&mut run.kept_inputs) {
             if self.shared.state().stopped.is_none() {
-                self.pane_input(queued);
+                self.take_in_turn(queued);
             } else {
                 queued.ignored();
             }
+        }
+        if let Some(run) = self.pane.as_mut().filter(|run| run.kept_inputs.is_empty()) {
+            run.waiting_since = None;
         }
     }
 
@@ -913,6 +947,7 @@ impl Instance {
             );
             if runs && board.is_moving() {
                 run.kept_inputs.push_back(queued);
+                run.waiting_since.get_or_insert_with(|| self.env.clock.monotonic());
                 return;
             }
             outcome

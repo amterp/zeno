@@ -108,6 +108,7 @@ const MADE: &[(&str, &[&str])] = &[
         &["the diff on screen is drawn once for a key"],
     ),
     ("a_handler_that_fails_leaves_its_lists_and_rows_as_they_were", &["and a change to a list"]),
+    ("a_key_after_a_move_waits_until_the_list_has_loaded", &["and the move is made once it has"]),
     (
         "a_draw_that_fails_undoes_scratch_and_fields",
         &["a failed draw undoes `scratch` with the fields"],
