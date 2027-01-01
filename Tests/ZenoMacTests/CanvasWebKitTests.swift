@@ -1536,7 +1536,32 @@ struct CanvasWebKitTests {
     let swapped = try #require(canvas.browser.focusTarget as? WKWebView)
     #expect(swapped !== shown)
     #expect(beforeSwap === (pageHasIt ? shown : elsewhere))
+    // Answered after what the page asked of the window before it.
+    _ = try await canvas.read("document.readyState")
     #expect(window.firstResponder === (pageHasIt ? swapped : elsewhere))
+  }
+
+  @Test("a page that focuses a field by itself takes the keyboard from nobody")
+  func aPageTakesTheKeyboardFromNobody() async throws {
+    let window = KeyboardWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.titled],
+      backing: .buffered, defer: true)
+    let canvas = try await LoadedCanvas(
+      html: "<input id='f'>",
+      row: .unrestricted, readyTimeoutMs: 10_000)
+    defer { canvas.close() }
+    let elsewhere = NSTextView(frame: NSRect(x: 0, y: 0, width: 10, height: 10))
+    window.contentView?.addSubview(elsewhere)
+    window.contentView?.addSubview(canvas.browser.view)
+    let page = try #require(canvas.browser.focusTarget as? WKWebView)
+    #expect(window.makeFirstResponder(elsewhere))
+
+    let focused = try await page.callAsyncJavaScript(
+      "window.focus(); f.focus(); return document.activeElement.id", arguments: [:], in: nil,
+      contentWorld: .page)
+    #expect(focused as? String == "f")
+    _ = try await canvas.read("document.readyState")
+    #expect(window.firstResponder === elsewhere)
   }
 
   @Test(
