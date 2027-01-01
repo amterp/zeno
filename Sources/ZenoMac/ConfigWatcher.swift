@@ -116,10 +116,17 @@ public final class ConfigWatcher {
     for source in previous.values { source.cancel() }
   }
 
-  /// The `panes/` of a plugin and the types in it.
+  /// The `panes/` of a plugin with the types in it, and its folders with the modules in them.
   private static func paneTypes(of plugin: URL) -> Set<String> {
     let panes = plugin.appendingPathComponent("panes")
-    return files(in: panes, endingIn: [".lua", ".toml"]).union([panes.path])
+    var paths = files(in: panes, endingIn: [".lua", ".toml"]).union([panes.path])
+    let folders = FileManager.default.enumerator(
+      at: panes, includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles)
+    while let found = folders?.nextObject() as? URL {
+      let isFolder = (try? found.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+      if isFolder || found.pathExtension == "lua" { paths.insert(found.path) }
+    }
+    return paths
   }
 
   private static func files(in directory: URL, endingIn endings: [String]) -> Set<String> {

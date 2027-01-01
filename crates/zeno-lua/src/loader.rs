@@ -9,7 +9,7 @@ use crate::host::PluginId;
 use crate::identity::PluginIdentity;
 use crate::pane_type::type_path;
 
-use zeno_core::plugin_code::lua_beside_init;
+use zeno_core::plugin_code::{Listed, plugin_files, user_files};
 pub use zeno_core::plugin_manifest::{Manifest, check_directory_name};
 pub use zeno_core::plugin_setting::{SettingScope, SettingSpec, SettingType};
 
@@ -165,7 +165,7 @@ impl PluginSource {
             manifest,
             manifest_toml: Some(manifest_toml),
             layer,
-            files: read_lua_files(directory)?,
+            files: read_plugin_files(directory)?,
             replaces: Vec::new(),
             repository: String::new(),
             directory: Some(directory.to_path_buf()),
@@ -251,42 +251,17 @@ impl PluginSource {
     }
 }
 
-/// The `user` plugin made from the `init.lua` at `init`, as the app pushes it: that file and the
-/// `.lua` files beside it, which it can `require` by name, and the `panes/` beside it, which needs
-/// no `init.lua`. Then the `tests/*.lua` beside it, for `zeno plugin test`. Nothing else, since
-/// `init.lua` usually sits in Zeno's home, whose other directories hold no code of the user
-/// plugin's.
+/// The `user` plugin made from the `init.lua` at `init`, as the app pushes it.
 fn read_user_files(
     init: &Path,
     may_lack_init: bool,
 ) -> Result<BTreeMap<String, String>, LoadError> {
     let directory = init.parent().filter(|parent| !parent.as_os_str().is_empty());
     let directory = directory.unwrap_or(Path::new("."));
-    let named = |prefix: &str, path: PathBuf| {
-        (format!("{prefix}{}", path.file_name().unwrap_or_default().to_string_lossy()), path)
-    };
-    let beside = lua_beside_init(directory).into_iter().filter(|path| path != init);
-    let tests = match lua_files_in(&directory.join("tests")) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-        found => found.map_err(|error| unreadable(&directory.join("tests"), &error))?,
-    };
-    let has_types = directory.join("panes").is_dir();
-    let needs_init = !(may_lack_init && has_types) || init.is_file();
-    let paths = needs_init
-        .then(|| ("init.lua".to_string(), init.to_path_buf()))
-        .into_iter()
-        .chain(beside.map(|path| named("", path)))
-        .chain(tests.into_iter().map(|path| named("tests/", path)));
-    let mut files = BTreeMap::new();
-    let mut total = 0;
-    for (name, path) in paths {
-        let text = read_text(&path, files.len(), &mut total)?;
-        files.insert(name, text);
+    if !may_lack_init {
+        std::fs::metadata(init).map_err(|error| unreadable(init, &error))?;
     }
-    if has_types {
-        let root = directory.canonicalize().map_err(|error| unreadable(directory, &error))?;
-        collect(&root, &root.join("panes"), 1, &mut files, &mut total)?;
-    }
+    let mut files = read_listed(user_files(directory, init))?;
     files.entry("init.lua".to_string()).or_default();
     Ok(files)
 }
@@ -303,8 +278,8 @@ pub fn read_test_files(paths: &[PathBuf]) -> Result<Vec<(String, String)>, LoadE
             vec![given.clone()]
         };
         for path in found {
-            let text = read_text(&path, files.len(), &mut total)?;
-            files.push((path.display().to_string(), text));
+            check_size(&path, files.len(), &mut total)?;
+            files.push((path.display().to_string(), read_text(&path)?));
         }
     }
     Ok(files)
@@ -341,72 +316,44 @@ fn directory_name(directory: &Path) -> Result<String, LoadError> {
     Ok(resolved.file_name().unwrap_or_default().to_string_lossy().into_owned())
 }
 
-fn read_lua_files(directory: &Path) -> Result<BTreeMap<String, String>, LoadError> {
-    let root = directory.canonicalize().map_err(|error| {
-        LoadError(format!("{} could not be read: {error}", directory.display()))
-    })?;
-    let mut files = BTreeMap::new();
-    let mut total = 0;
-    collect(&root, &root, 0, &mut files, &mut total)?;
-    Ok(files)
-}
-
-fn collect(
-    root: &Path,
-    directory: &Path,
-    depth: usize,
-    files: &mut BTreeMap<String, String>,
-    total: &mut u64,
-) -> Result<(), LoadError> {
-    let unreadable = |path: &Path, error: std::io::Error| {
-        LoadError(format!("{} could not be read: {error}", path.display()))
-    };
-    if depth > 8 {
-        return Err(LoadError(format!("{} is nested too deep for a plugin", directory.display())));
-    }
-    let mut entries: Vec<_> = std::fs::read_dir(directory)
-        .map_err(|error| unreadable(directory, error))?
-        .collect::<Result<_, _>>()
-        .map_err(|error| unreadable(directory, error))?;
-    entries.sort_by_key(std::fs::DirEntry::file_name);
-    for entry in entries {
-        let path = entry.path();
-        if entry.file_name().to_string_lossy().starts_with('.') {
-            continue;
-        }
-        // Resolved before it is read, so that a link out of the plugin is refused, not followed.
-        let resolved = path.canonicalize().map_err(|error| unreadable(&path, error))?;
-        if !resolved.starts_with(root) {
+/// The files of the plugin in `directory`, as the app pushes them, all of them its own.
+fn read_plugin_files(directory: &Path) -> Result<BTreeMap<String, String>, LoadError> {
+    let root = directory.canonicalize().map_err(|error| unreadable(directory, &error))?;
+    let listed = plugin_files(directory);
+    for (_, path) in &listed.files {
+        let resolved = path.canonicalize().map_err(|error| unreadable(path, &error))?;
+        if !resolved.starts_with(&root) {
             return Err(LoadError(format!(
-                "{} is a link that leaves the plugin's directory, and a plugin holds its own files",
+                "{} is there by a link that leaves the plugin's directory, and a plugin holds its \
+                 own files",
                 path.display()
             )));
         }
-        if resolved.is_dir() {
-            collect(root, &path, depth + 1, files, total)?;
-            continue;
-        }
-        let relative = path
-            .strip_prefix(root)
-            .unwrap_or(&path)
-            .components()
-            .map(|part| part.as_os_str().to_string_lossy())
-            .collect::<Vec<_>>()
-            .join("/");
-        if is_loaded(&relative) {
-            let text = read_text(&path, files.len(), total)?;
-            files.insert(relative, text);
-        }
     }
-    Ok(())
+    read_listed(listed)
 }
 
-/// The text of the file at `path`, the plugin holding `held` files and `total` bytes before
-/// it, or why it cannot be one of the plugin's files.
-fn read_text(path: &Path, held: usize, total: &mut u64) -> Result<String, LoadError> {
-    let unreadable =
-        |error: std::io::Error| LoadError(format!("{} could not be read: {error}", path.display()));
-    let size = std::fs::metadata(path).map_err(unreadable)?.len();
+/// The text of each listed file that the runtime loads. The others count toward the limits, as
+/// they do in a daemon.
+fn read_listed(listed: Listed) -> Result<BTreeMap<String, String>, LoadError> {
+    if let Some((path, error)) = listed.unlisted.first() {
+        return Err(unreadable(path, error));
+    }
+    let mut files = BTreeMap::new();
+    let mut total = 0;
+    for (held, (name, path)) in listed.files.into_iter().enumerate() {
+        check_size(&path, held, &mut total)?;
+        if is_loaded(&name) {
+            files.insert(name, read_text(&path)?);
+        }
+    }
+    Ok(files)
+}
+
+/// Refuses the file at `path` when it takes a plugin that holds `held` files and `total` bytes past
+/// its limits. Adds its size to `total`.
+fn check_size(path: &Path, held: usize, total: &mut u64) -> Result<(), LoadError> {
+    let size = std::fs::metadata(path).map_err(|error| unreadable(path, &error))?.len();
     *total += size;
     if size > FILE_BYTES || *total > ALL_FILES_BYTES || held >= PLUGIN_FILES {
         return Err(LoadError(format!(
@@ -416,7 +363,11 @@ fn read_text(path: &Path, held: usize, total: &mut u64) -> Result<String, LoadEr
             ALL_FILES_BYTES / 1024 / 1024
         )));
     }
-    let bytes = std::fs::read(path).map_err(unreadable)?;
+    Ok(())
+}
+
+fn read_text(path: &Path) -> Result<String, LoadError> {
+    let bytes = std::fs::read(path).map_err(|error| unreadable(path, &error))?;
     String::from_utf8(bytes).map_err(|_| {
         LoadError(format!(
             "{} is not UTF-8 text, and a plugin is loaded from source only",

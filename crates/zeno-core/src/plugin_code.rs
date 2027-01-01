@@ -91,36 +91,36 @@ impl PluginCode {
         code
     }
 
-    /// The `user` plugin: the `init.lua` in `directory` with the `.lua` files beside it, and the
-    /// `panes/` there, which needs no `init.lua`.
+    /// The `user` plugin in `directory`, whose `panes/` need no `init.lua`.
     fn read_user(&mut self, directory: &Path) {
-        let init = directory.join("init.lua");
-        let mut files = BTreeMap::new();
-        match std::fs::read(&init) {
-            Ok(bytes) => {
-                files.insert("init.lua".to_string(), bytes);
-                let beside = lua_beside_init(directory);
-                self.read_files("", &beside, "`init.lua` cannot `require` it", &mut files);
-            }
-            Err(error) if error.kind() == ErrorKind::NotFound => {}
-            Err(error) => {
-                self.unread.push(format!(
-                    "{} could not be read, so no user plugin is pushed: {error}",
-                    init.display()
-                ));
-                return;
-            }
-        }
-        let panes = directory.join("panes");
-        let (types, unlisted) = files_in(&panes, &[".lua", ".toml"]);
-        if let Some(error) = unlisted.filter(|error| error.kind() != ErrorKind::NotFound) {
+        let listed = user_files(directory, &directory.join("init.lua"));
+        for (path, error) in &listed.unlisted {
             self.unread.push(format!(
-                "{} could not be read whole, so some or all of your own pane types are not \
-                 pushed: {error}",
-                panes.display()
+                "{} could not be read whole, so some or all of your own code there is not pushed: \
+                 {error}",
+                path.display()
             ));
         }
-        self.read_files("panes/", &types, "its pane type is not pushed", &mut files);
+        let mut files = BTreeMap::new();
+        for (name, path) in listed.files {
+            match std::fs::read(&path) {
+                Ok(bytes) => {
+                    files.insert(name, bytes);
+                }
+                Err(error) if name == "init.lua" => {
+                    self.unread.push(format!(
+                        "{} could not be read, so no user plugin is pushed: {error}",
+                        path.display()
+                    ));
+                    return;
+                }
+                Err(error) => self.unread.push(format!(
+                    "{} could not be read, so it is not pushed, and code of yours that needs it \
+                     fails: {error}",
+                    path.display()
+                )),
+            }
+        }
         if files.is_empty() {
             return;
         }
@@ -137,34 +137,20 @@ impl PluginCode {
         });
     }
 
-    /// Reads each of `paths` as the file of its name `within` the plugin. One that cannot be read
-    /// is left out, and `impact` says what that costs.
-    fn read_files(
-        &mut self,
-        within: &str,
-        paths: &[PathBuf],
-        impact: &str,
-        files: &mut BTreeMap<String, Vec<u8>>,
-    ) {
-        for path in paths {
-            let name = path.file_name().unwrap_or_default().to_string_lossy();
-            match std::fs::read(path) {
-                Ok(bytes) => {
-                    files.insert(format!("{within}{name}"), bytes);
-                }
-                Err(error) => self
-                    .unread
-                    .push(format!("{} could not be read, so {impact}: {error}", path.display())),
-            }
-        }
-    }
-
     /// Reads the plugin in `directory`, whole, or says why it could not.
     fn read_plugin(&mut self, directory: &Path, source: Source, package: Option<String>) {
         let name = directory.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        let mut files = BTreeMap::new();
-        match read_tree(directory, directory, &programs_of(directory), &mut files) {
-            Ok(()) => {
+        let listed = plugin_files(directory);
+        let read = match listed.unlisted.into_iter().next() {
+            Some((_, error)) => Err(error),
+            None => listed
+                .files
+                .into_iter()
+                .map(|(name, path)| Ok((name, std::fs::read(path)?)))
+                .collect::<std::io::Result<BTreeMap<_, _>>>(),
+        };
+        match read {
+            Ok(files) => {
                 self.plugins.push(Plugin {
                     source,
                     name,
@@ -230,39 +216,131 @@ pub fn installed(directories: &[&Path]) -> Installed {
     installed
 }
 
-/// The `.lua` files beside the `init.lua` in `directory`, other than it, which it can `require` by
-/// name.
-pub fn lua_beside_init(directory: &Path) -> Vec<PathBuf> {
-    files_in(directory, &[".lua"])
-        .0
-        .into_iter()
-        .filter(|path| !path.ends_with("init.lua"))
-        .collect()
+/// The files of a plugin that a daemon is sent, which are also the ones that `zeno plugin check`
+/// and `zeno plugin test` read.
+#[derive(Debug, Default)]
+pub struct Listed {
+    /// Each file's path inside the plugin, with `/` between parts, and where it is.
+    pub files: Vec<(String, PathBuf)>,
+    /// What could not be looked at, so that files may be missing.
+    pub unlisted: Vec<(PathBuf, std::io::Error)>,
 }
 
-/// The files directly in `directory` with one of these endings, in name order. Not those in its folders: it can be
-/// Zeno's home, whose folders hold no plugin code. A hidden file is an editor's or a tool's, so
-/// none is. The error is the first that kept some of them out.
-fn files_in(directory: &Path, endings: &[&str]) -> (Vec<PathBuf>, Option<std::io::Error>) {
-    let entries = match std::fs::read_dir(directory) {
-        Ok(entries) => entries,
-        Err(error) => return (Vec::new(), Some(error)),
-    };
-    let (mut found, mut unlisted) = (Vec::new(), None);
-    for entry in entries {
-        match entry.and_then(|entry| Ok((entry.path(), entry.file_type()?))) {
-            Ok((path, kind)) => {
-                let name = path.file_name().unwrap_or_default().to_string_lossy();
-                let is_wanted = endings.iter().any(|ending| name.ends_with(ending));
-                if kind.is_file() && !name.starts_with('.') && is_wanted {
-                    found.push(path);
+/// The files of the `user` plugin in `directory`: the `init.lua`, which is the file at `init`, the
+/// `panes/` with the modules in its folders, and, when there is either, the `.lua` files beside
+/// them and the `tests/`. Nothing else, since `directory` can be Zeno's home, whose other folders
+/// hold no plugin code.
+pub fn user_files(directory: &Path, init: &Path) -> Listed {
+    let mut listed = Listed::default();
+    if init.try_exists().unwrap_or(true) {
+        listed.files.push(("init.lua".to_string(), init.to_path_buf()));
+    }
+    let ends_in = |name: &str, ending| Path::new(name).extension().is_some_and(|is| is == ending);
+    let is_lua = |name: &str| ends_in(name, "lua");
+    let is_in_panes = |name: &str| is_lua(name) || !name.contains('/') && ends_in(name, "toml");
+    listed.add(&directory.join("panes"), "panes/", true, &is_in_panes);
+    if !listed.files.is_empty() {
+        let init = init.file_name().unwrap_or_default().to_string_lossy();
+        let is_beside = |name: &str| is_lua(name) && name != "init.lua" && *name != *init;
+        listed.add(directory, "", false, &is_beside);
+        listed.add(&directory.join("tests"), "tests/", false, &is_lua);
+    }
+    listed
+}
+
+/// The files of the plugin in `directory`: all of them but the programs that its pane types run,
+/// which run on this machine only.
+pub fn plugin_files(directory: &Path) -> Listed {
+    let mut listed = Listed::default();
+    listed.add(directory, "", true, &|_| true);
+    let programs = programs_of(directory);
+    if !programs.is_empty() {
+        listed.files.retain(|(_, path)| {
+            !std::fs::canonicalize(path).is_ok_and(|path| programs.contains(&path))
+        });
+    }
+    listed
+}
+
+impl Listed {
+    /// Adds the files in `directory`, and those in its folders if `with_folders`, whose path from
+    /// it `is_wanted`. A directory that is not there has none.
+    fn add(
+        &mut self,
+        directory: &Path,
+        prefix: &str,
+        with_folders: bool,
+        is_wanted: &dyn Fn(&str) -> bool,
+    ) {
+        let root = match directory.canonicalize() {
+            Ok(root) => root,
+            Err(error) if error.kind() == ErrorKind::NotFound => return,
+            Err(error) => return self.unlisted.push((directory.to_path_buf(), error)),
+        };
+        let mut found = Vec::new();
+        let folders = if with_folders { Some(vec![root]) } else { None };
+        self.walk(directory, "", folders.as_deref(), is_wanted, &mut found);
+        found.sort();
+        self.files.extend(found.into_iter().map(|(name, path)| (format!("{prefix}{name}"), path)));
+    }
+
+    /// Goes through `directory`, following links. A hidden file is an editor's or a tool's, so none
+    /// is listed. `above` holds the real path of each directory gone through to get here, or is None
+    /// when folders are to be left alone.
+    fn walk(
+        &mut self,
+        directory: &Path,
+        within: &str,
+        above: Option<&[PathBuf]>,
+        is_wanted: &dyn Fn(&str) -> bool,
+        found: &mut Vec<(String, PathBuf)>,
+    ) {
+        let entries = match std::fs::read_dir(directory) {
+            Ok(entries) => entries,
+            Err(error) => return self.unlisted.push((directory.to_path_buf(), error)),
+        };
+        for entry in entries {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(error) => {
+                    self.unlisted.push((directory.to_path_buf(), error));
+                    continue;
+                }
+            };
+            let (path, own_name) = (entry.path(), entry.file_name());
+            let own_name = own_name.to_string_lossy();
+            if own_name.starts_with('.') {
+                continue;
+            }
+            let name = format!("{within}{own_name}");
+            let kind = match std::fs::metadata(&path) {
+                Ok(kind) => kind,
+                Err(error) => {
+                    if above.is_some() || is_wanted(&name) {
+                        self.unlisted.push((path, error));
+                    }
+                    continue;
+                }
+            };
+            if kind.is_file() && is_wanted(&name) {
+                found.push((name, path));
+            } else if kind.is_dir()
+                && let Some(above) = above
+            {
+                match path.canonicalize() {
+                    Ok(real) if above.contains(&real) => {
+                        let error = std::io::Error::other("it is a link to a folder that holds it");
+                        self.unlisted.push((path, error));
+                    }
+                    Ok(real) => {
+                        let above = [above, &[real]].concat();
+                        self.walk(&path, &format!("{name}/"), Some(&above), is_wanted, found);
+                    }
+                    Err(error) => self.unlisted.push((path, error)),
                 }
             }
-            Err(error) => unlisted = unlisted.or(Some(error)),
         }
     }
-    found.sort();
-    (found, unlisted)
 }
 
 /// The programs inside the plugin in `directory` that its pane types run, each by its one real path,
@@ -281,39 +359,6 @@ fn programs_of(directory: &Path) -> BTreeSet<PathBuf> {
         .filter(|path| path.extension().is_some_and(|ending| ending == "toml"))
         .filter_map(program)
         .collect()
-}
-
-/// Every file under `directory` but the `programs`, by its path from `root`. Hidden files and
-/// directories, an editor's swap file among them, are left out too.
-fn read_tree(
-    root: &Path,
-    directory: &Path,
-    programs: &BTreeSet<PathBuf>,
-    files: &mut BTreeMap<String, Vec<u8>>,
-) -> std::io::Result<()> {
-    for entry in std::fs::read_dir(directory)? {
-        let entry = entry?;
-        if entry.file_name().to_string_lossy().starts_with('.') {
-            continue;
-        }
-        let path = entry.path();
-        if entry.file_type()?.is_dir() {
-            read_tree(root, &path, programs, files)?;
-        } else {
-            let is_program = !programs.is_empty()
-                && std::fs::canonicalize(&path).is_ok_and(|path| programs.contains(&path));
-            if is_program {
-                continue;
-            }
-            let relative = path.strip_prefix(root).unwrap_or(&path);
-            let parts: Vec<String> = relative
-                .components()
-                .map(|part| part.as_os_str().to_string_lossy().into_owned())
-                .collect();
-            files.insert(parts.join("/"), std::fs::read(&path)?);
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]

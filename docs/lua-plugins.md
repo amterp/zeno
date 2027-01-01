@@ -2057,9 +2057,9 @@ its exit. A PID with no fixture is already gone.
 directories named, in their place.
 
 Both commands take the user plugin too, as `~/.zeno/init.lua` or the directory holding it, and
-read it as the app pushes it (section 10.2): `init.lua`, the `.lua` files directly beside it, and
-`panes/`. A directory with a `panes/` needs no `init.lua`. Its tests are the `tests/*.lua` beside it,
-and nothing else in Zeno's home is read.
+read it as the app pushes it (section 10.2): `init.lua`, `panes/` with the modules in its folders, the
+`.lua` files directly beside them, and the `tests/*.lua` beside them, which are its tests. A directory with a
+`panes/` needs no `init.lua`. Nothing else in Zeno's home is read.
 
 ```lua
 local t = require("zeno.test")
@@ -2645,7 +2645,7 @@ Each step is a card. Steps 1 to 4 are the runtime and have no card yet. The rest
    built-in plugins in its daemon's data, of the installed packages' and of the local ones, and
    refuses the file for one nobody declares, as it does an unknown key; the daemon checks a
    pane's own value against the plugin it loaded. It pushes the packages' plugins, `init.lua` with
-   the other `.lua` files beside it and those directly in the `panes/` beside it, the `plugins/` beside `config.toml` and the
+   the other `.lua` files, the `panes/` and the `tests/` beside it, the `plugins/` beside `config.toml` and the
    settings when it reads the file, and `ConfigWatcher` watches them. `[lua]` replaces the budgets
    of section 7.2, and a change to it loads every plugin again. A daemon older than `version::PLUGINS` is sent
    nothing, and `zeno window` and `zeno reload` say so. `zeno plugin status` names who
