@@ -161,6 +161,8 @@ pub(crate) struct Shared {
     pub(crate) images: crate::images::Images,
     pub(crate) canvases: Store,
     pub(crate) overlays: Arc<Mutex<crate::overlays::Overlays>>,
+    /// The input connections that clients hold open.
+    pub(crate) inputs: crate::input::Connections,
     /// In-flight agent restarts, drained before a daemon handoff freezes the session.
     pub(crate) restarts: Arc<crate::restart::Restarts>,
     /// Writes panes' scrollback to disk, and reads it back for a pane restored or reopened.
@@ -269,6 +271,7 @@ impl Shared {
             let overlays = Arc::new(Mutex::new(crate::overlays::Overlays::default()));
             Shared {
                 overlays: Arc::clone(&overlays),
+                inputs: crate::input::Connections::default(),
                 images: crate::images::Images::beside(&socket.path),
                 canvases: Store::beside(&socket.path),
                 restarts: Arc::clone(&restarts),

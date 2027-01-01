@@ -9,9 +9,10 @@ use std::collections::HashMap;
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::sync::mpsc::{self, SyncSender};
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, Condvar, Mutex, Weak};
+use std::time::Duration;
 
-use zeno_core::diagnostics::log;
+use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
 use zeno_core::input::{Chord, KeyAction, Modifiers, OptionAsAlt};
 use zeno_daemon_proto::connection;
@@ -25,9 +26,64 @@ use crate::rows_input::{self, Sent};
 use crate::session::{HANDING_OVER, Reply, Shared};
 use crate::writer::{Input, OwnedKey, Wheel};
 
+/// The input connections that clients hold open.
+#[derive(Debug, Default)]
+pub(crate) struct Connections {
+    open: Mutex<Open>,
+    ended: Condvar,
+}
+
+#[derive(Debug, Default)]
+struct Open {
+    next: u64,
+    streams: HashMap<u64, UnixStream>,
+}
+
+/// One of [`Connections`], for as long as it is served.
+struct Served<'a> {
+    connections: &'a Connections,
+    number: u64,
+}
+
+impl Connections {
+    /// Nothing when the process is out of descriptors: the connection is served, and not waited
+    /// for.
+    fn serve(&self, stream: &UnixStream) -> Option<Served<'_>> {
+        let stream = stream.try_clone().ok()?;
+        let mut open = poison::lock(&self.open, "daemon.inputs");
+        let number = open.next;
+        open.next += 1;
+        open.streams.insert(number, stream);
+        Some(Served { connections: self, number })
+    }
+
+    /// Ends this daemon's side of every connection, by which a client knows to take its input
+    /// elsewhere. What it sent until then is still read.
+    pub(crate) fn hang_up(&self) {
+        for stream in poison::lock(&self.open, "daemon.inputs").streams.values() {
+            let _ = stream.shutdown(Shutdown::Write);
+        }
+    }
+
+    /// Waits until every client has hung up and all that it sent is read.
+    pub(crate) fn wait_until_ended(&self, within: Duration) {
+        let open = poison::lock(&self.open, "daemon.inputs");
+        let waited = self.ended.wait_timeout_while(open, within, |open| !open.streams.is_empty());
+        drop(waited);
+    }
+}
+
+impl Drop for Served<'_> {
+    fn drop(&mut self) {
+        poison::lock(&self.connections.open, "daemon.inputs").streams.remove(&self.number);
+        self.connections.ended.notify_all();
+    }
+}
+
 /// Serves a welcomed input connection until it hangs up.
 pub(crate) fn serve(mut stream: UnixStream, shared: &Arc<Shared>, client: &str) {
     log::info("daemon.input.opened", fields! { "client" => client });
+    let _served = shared.inputs.serve(&stream);
     crate::priority::interactive();
     let mut panes = Panes::default();
     let mut receipts = None;
@@ -213,7 +269,8 @@ fn open_receipts(stream: &UnixStream) -> std::io::Result<Arc<SyncSender<proto::I
     std::thread::Builder::new().name("zeno-daemon-input-receipts".into()).spawn(move || {
         for written in receive {
             if connection::send(&mut stream, &written).is_err() {
-                let _ = stream.shutdown(Shutdown::Both);
+                // Not the other side, which would drop what the client has sent already.
+                let _ = stream.shutdown(Shutdown::Write);
                 break;
             }
         }

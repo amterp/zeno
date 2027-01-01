@@ -594,10 +594,14 @@ impl View {
         }
     }
 
-    /// Gives up the input that waits, for the daemon that has taken over. Later ones wait in turn.
-    /// One that somebody waits to hear of is dropped, which tells them that nothing was done.
+    /// Gives up the input that waits, for the daemon that has taken over, and takes no more. One
+    /// that somebody waits to hear of is dropped, which tells them that nothing was done.
     pub(crate) fn take_waiting(&self) -> Vec<proto::InputEvent> {
-        let waiting = self.held().waiting.as_mut().map(std::mem::take).unwrap_or_default();
+        let mut held = self.held();
+        // Else Return would start the code again here.
+        held.fault = None;
+        let waiting = held.waiting.take().unwrap_or_default();
+        drop(held);
         let unheard = waiting.into_iter().filter(|waiting| waiting.over.is_none());
         let event = |Waiting { event, .. }| proto::InputEvent {
             input: Some(event),
@@ -1514,9 +1518,11 @@ mod key_tests {
         }
         assert!(shell.press("cmd+j").is_err());
         assert_eq!(shell.view.take_waiting().len(), rows_input::MOST);
-        shell.press("cmd+k").unwrap();
-        let since = shell.view.take_waiting().into_iter().filter_map(|event| event.input);
-        assert!(since.eq([pressed("cmd+k")]), "pressed after the first were sent");
+        assert_eq!(
+            shell.press("cmd+k"),
+            Err(Dropped::NotRunning),
+            "pressed once they were sent on"
+        );
     }
 
     #[test]

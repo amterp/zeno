@@ -5953,8 +5953,9 @@ message Handoff {
     // Since 1.23. What the workstation's windows hold, sent after the forward table when
     // Session.has_workspace is set.
     WorkspaceSnapshot workspace = 13;
-    // Since 1.32. Sent once the successor serves and has the trailing logs, and again for input that
-    // reaches the predecessor before it exits.
+    // Since 1.32. Sent once the successor serves and has the trailing logs, and the predecessor's
+    // clients have ended their input connections or had their time to. The successor's own input
+    // for the panes' types waits for it.
     TypeKeys type_keys = 14;
   }
 
@@ -5966,7 +5967,7 @@ message Handoff {
   message TypeKeys {
     repeated PaneKeys panes = 1;
     // More of it follows in the next TypeKeys, as it can be more than one message holds. A pane can
-    // be in several of them. Input that comes later is sent only after one that leaves this unset.
+    // be in several of them.
     bool more = 2;
 
     message PaneKeys {

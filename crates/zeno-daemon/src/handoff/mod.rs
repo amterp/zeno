@@ -64,9 +64,16 @@ const LAUNCH: Duration = zeno_daemon_proto::launch::LAUNCH_PATIENCE;
 /// A replay goes in pieces of this, each well inside the largest frame.
 const PIECE: usize = 1 << 20;
 
-/// The waiting input of the panes' types goes in messages of about this, which leaves room in the
-/// largest frame for one event of any size.
+/// The waiting input of the panes' types goes in messages of about this.
 const KEYS_PIECE: usize = 4 << 20;
+
+/// The most that a message of waiting input may be: one event that came in the largest message a
+/// client can send, and what says whose it is.
+const LARGEST_KEYS: u32 = connection::LARGEST_MESSAGE + (1 << 10);
+
+/// How long the clients have to end their input connections once they are told to. One over ssh
+/// hears it half a round trip later.
+const INPUT_ENDS: Duration = Duration::from_millis(500);
 
 /// The descriptor the successor finds its end of the socket pair on.
 const LINK: RawFd = 3;
@@ -126,12 +133,16 @@ impl Faults {
 }
 
 fn send(link: &mut UnixStream, message: handoff::Message) -> Result<(), String> {
-    connection::send(link, &proto::Handoff { message: Some(message) })
+    let most = match message {
+        handoff::Message::TypeKeys(_) => LARGEST_KEYS,
+        _ => connection::LARGEST_MESSAGE,
+    };
+    connection::send_within(link, &proto::Handoff { message: Some(message) }, most)
         .map_err(|error| format!("could not send to the other daemon: {error}"))
 }
 
 fn receive(link: &mut UnixStream, awaited: &str) -> Result<handoff::Message, String> {
-    match connection::receive::<proto::Handoff>(link) {
+    match connection::receive_within::<proto::Handoff>(link, LARGEST_KEYS) {
         Ok(Some(proto::Handoff { message: Some(message) })) => Ok(message),
         Ok(Some(_)) => Err(format!("an empty message came instead of {awaited}")),
         Ok(None) => Err(format!("the other daemon hung up before {awaited}")),
@@ -408,32 +419,25 @@ fn leave_machines(shared: &Shared) {
     shared.machine_links.pause();
 }
 
-/// Hands over the keys that wait here for the panes' types, and then each that still comes. A
-/// retiring daemon can go on for seconds after its last answer, with its clients' input still open.
-fn send_type_keys(mut link: UnixStream, shared: &Arc<Shared>, protocol: proto::Version) {
+/// Hands over the keys that wait here for the panes' types, once the clients have ended their
+/// input. The new daemon does none of its own before, and a retiring daemon can go on for seconds
+/// after its last answer, so a client that kept its connection would be typing into nothing.
+fn send_type_keys(mut link: UnixStream, shared: &Shared, protocol: proto::Version) {
     if protocol.minor < PANE_TYPES {
         return;
     }
-    let keys = shared.lock().take_type_keys();
-    if !sent_in_pieces(&mut link, keys) {
-        return;
+    let any_types = shared.lock().has_views();
+    if any_types {
+        shared.inputs.hang_up();
+        Faults::read().pause("handing-keys", &shared.socket.path);
+        shared.inputs.wait_until_ended(INPUT_ENDS);
     }
-    Faults::read().pause("handing-keys", &shared.socket.path);
-    let shared = Arc::clone(shared);
-    let _ = std::thread::Builder::new().name("handoff-keys".to_string()).spawn(move || {
-        loop {
-            std::thread::sleep(Duration::from_millis(10));
-            let keys = shared.lock().take_type_keys();
-            if !keys.panes.is_empty() && !sent_in_pieces(&mut link, keys) {
-                return;
-            }
-        }
-    });
+    let keys = shared.lock().take_type_keys();
+    send_in_pieces(&mut link, keys);
 }
 
-/// Sends input that waited here for the panes' types. False, having logged what is lost, once the
-/// new daemon takes no more of it.
-fn sent_in_pieces(link: &mut UnixStream, keys: handoff::TypeKeys) -> bool {
+/// Sends input that waited here for the panes' types, or logs what is lost.
+fn send_in_pieces(link: &mut UnixStream, keys: handoff::TypeKeys) {
     let events = |keys: &handoff::TypeKeys| -> usize {
         keys.panes.iter().map(|pane| pane.events.len()).sum()
     };
@@ -447,17 +451,15 @@ fn sent_in_pieces(link: &mut UnixStream, keys: handoff::TypeKeys) -> bool {
                     "events" => left,
                     "error" => error,
                     "impact" => "keys, pastes and drops that were given to panes of plugins' types \
-                                 during the handoff were not done, and neither is what this \
-                                 daemon is still given before it exits",
+                                 during the handoff were not done",
                     "check" => "whether the new daemon still runs; what was typed has to be typed \
                                 again",
                 },
             );
-            return false;
+            return;
         }
         left -= of_piece;
     }
-    true
 }
 
 /// `keys` as messages that hold about `most_bytes` each, or one event that is larger. There is
@@ -1105,9 +1107,7 @@ fn confirm_and_receive_last(
                             between committing and exiting on its own",
             },
         );
-        let mut session = shared.lock();
-        session.follow_type_keys(handoff::TypeKeys::default());
-        session.predecessor_gone();
+        shared.lock().follow_type_keys(handoff::TypeKeys::default());
     } else if protocol.minor >= TRAILING_LOGS && theirs.minor >= TRAILING_LOGS {
         receive_last(link, shared, predecessor);
     }
@@ -1189,15 +1189,9 @@ fn receive_last(mut link: UnixStream, shared: &Arc<Shared>, predecessor: u32) {
             );
         }
         receiving.lock().follow_type_keys(keys);
-        while let Ok(handoff::Message::TypeKeys(late)) = receive(&mut link, "a late key") {
-            receiving.lock().type_keys_pressed(late);
-        }
-        receiving.lock().predecessor_gone();
     });
     if spawned.is_err() {
-        let mut session = shared.lock();
-        session.follow_type_keys(handoff::TypeKeys::default());
-        session.predecessor_gone();
+        shared.lock().follow_type_keys(handoff::TypeKeys::default());
     }
 }
 
