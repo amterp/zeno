@@ -274,8 +274,10 @@ fn programs_of(directory: &Path) -> BTreeSet<PathBuf> {
         let beside = read.get("command")?.as_array()?.first()?.as_str()?.strip_prefix("./")?;
         std::fs::canonicalize(directory.join(beside)).ok()
     };
-    let types = types.flatten().map(|entry| entry.path());
     types
+        .flatten()
+        .filter(|entry| !entry.file_name().to_string_lossy().starts_with('.'))
+        .map(|entry| entry.path())
         .filter(|path| path.extension().is_some_and(|ending| ending == "toml"))
         .filter_map(program)
         .collect()
