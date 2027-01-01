@@ -31,6 +31,9 @@ const QUEUE: usize = 1024;
 /// bounds what piles up behind a stalled daemon, never how large one paste may be.
 const QUEUED_BYTES: usize = 4 << 20;
 
+/// How long each of the last writes may take, to a daemon that has ended its side.
+const LAST_WRITES: Duration = Duration::from_secs(1);
+
 /// Called once when a reader or writer discovers that the daemon closed the input connection.
 pub type OnClosed = Box<dyn Fn() + Send + Sync>;
 pub(crate) type OnWritten = Box<dyn Fn(proto::InputWritten) + Send>;
@@ -59,9 +62,11 @@ impl Drop for PendingSend {
     }
 }
 
-/// An open input connection. Dropping it hangs up at once, dropping whatever is still queued.
+/// An open input connection. Dropping it hangs up at once, dropping whatever is still queued, unless
+/// the daemon ended its side first: then what is queued is sent.
 pub struct Input {
-    events: SyncSender<proto::InputEvent>,
+    /// Nothing in place of an event is the end, which the writer hangs up at.
+    events: SyncSender<Option<proto::InputEvent>>,
     /// Set while events are being dropped, so a stall is reported once rather than per event.
     dropping: AtomicBool,
     /// Cleared by the first thread to observe the connection closing.
@@ -69,6 +74,8 @@ pub struct Input {
     on_closed: Arc<OnClosed>,
     /// The encoded size of what is queued, which the writer lowers as it writes.
     queued: Arc<AtomicUsize>,
+    /// Set when the daemon ended its side, and the writer is left to send what is queued.
+    finishing: Arc<AtomicBool>,
     /// Shut down on drop, so a writer blocked on a daemon that stopped reading ends too.
     socket: UnixStream,
     instance: u64,
@@ -123,14 +130,22 @@ impl Input {
         connect().map_err(|error: std::io::Error| HandshakeError::Unreachable(error.to_string()))
     }
 
-    /// Reads what the daemon says of the input, until it ends its side.
+    /// Reads what the daemon says of the input, until it ends its side. A daemon that has handed
+    /// its panes over does, and reads on until this hangs up too.
     fn hear_written(&self, on_written: OnWritten) -> std::io::Result<()> {
         let answers = Arc::clone(&self.answers);
         let open = Arc::clone(&self.open);
         let on_closed = Arc::clone(&self.on_closed);
+        let finishing = Arc::clone(&self.finishing);
+        let events = self.events.clone();
         let mut stream = self.socket.try_clone()?;
         std::thread::Builder::new().name("zeno-daemon-input-receipts".into()).spawn(move || {
-            while let Ok(Some(written)) = connection::receive::<proto::InputWritten>(&mut stream) {
+            let ended = loop {
+                let written = match connection::receive::<proto::InputWritten>(&mut stream) {
+                    Ok(Some(written)) => written,
+                    Ok(None) => break true,
+                    Err(_) => break false,
+                };
                 if let Some(answer) = written.send_answer {
                     let waiting = poison::lock(&answers, "input answers")
                         .as_mut()
@@ -141,11 +156,18 @@ impl Input {
                 } else {
                     on_written(written);
                 }
-            }
+            };
             poison::lock(&answers, "input answers").take();
-            let _ = stream.shutdown(Shutdown::Both);
-            if open.swap(false, Ordering::Relaxed) {
+            let was_open = open.swap(false, Ordering::Relaxed);
+            if was_open && ended {
+                finishing.store(true, Ordering::Relaxed);
+                let _ = stream.set_write_timeout(Some(LAST_WRITES));
+            } else {
+                let _ = stream.shutdown(Shutdown::Both);
+            }
+            if was_open {
                 on_closed();
+                let _ = events.send(None);
             }
         })?;
         Ok(())
@@ -157,8 +179,10 @@ impl Input {
         let on_closed = Arc::new(on_closed);
         let queued = Arc::new(AtomicUsize::new(0));
         let socket = stream.try_clone()?;
+        let finishing = Arc::new(AtomicBool::new(false));
         let writer = Writer {
             open: Arc::clone(&open),
+            finishing: Arc::clone(&finishing),
             queued: Arc::clone(&queued),
             on_closed: Arc::clone(&on_closed),
         };
@@ -171,6 +195,7 @@ impl Input {
             open,
             on_closed,
             queued,
+            finishing,
             socket,
             instance,
             legacy_receipts: None,
@@ -199,11 +224,14 @@ impl Input {
         if size > limit {
             return Err(NotSent::TooLarge { bytes: size, limit });
         }
+        if !self.is_open() {
+            return Err(NotSent::NotConnected);
+        }
         let before = self.queued.fetch_add(size, Ordering::Relaxed);
         let sent = if before > 0 && before + size > QUEUED_BYTES {
-            Err(TrySendError::Full(event))
+            Err(TrySendError::Full(Some(event)))
         } else {
-            self.events.try_send(event)
+            self.events.try_send(Some(event))
         };
         if sent.is_err() {
             self.queued.fetch_sub(size, Ordering::Relaxed);
@@ -223,7 +251,7 @@ impl Input {
                     log::warn(
                         "daemon.input.dropped",
                         fields! {
-                            "pane" => event.pane,
+                            "pane" => event.map_or_else(String::new, |event| event.pane),
                             "queued" => QUEUE,
                             "queued_bytes" => before,
                             "impact" => "keystrokes and pastes are being lost until the daemon \
@@ -284,25 +312,29 @@ impl Drop for Input {
     fn drop(&mut self) {
         self.open.store(false, Ordering::Relaxed);
         poison::lock(&self.answers, "input answers").take();
-        let _ = self.socket.shutdown(Shutdown::Both);
+        if !self.finishing.load(Ordering::Relaxed) {
+            let _ = self.socket.shutdown(Shutdown::Both);
+        }
     }
 }
 
 struct Writer {
     open: Arc<AtomicBool>,
+    finishing: Arc<AtomicBool>,
     queued: Arc<AtomicUsize>,
     on_closed: Arc<OnClosed>,
 }
 
 impl Writer {
-    fn write(self, mut stream: UnixStream, events: &Receiver<proto::InputEvent>) {
-        for event in events {
+    fn write(self, mut stream: UnixStream, events: &Receiver<Option<proto::InputEvent>>) {
+        while let Ok(Some(event)) = events.recv() {
             let size = event.encoded_len();
             let written = connection::send(&mut stream, &event);
             self.queued.fetch_sub(size, Ordering::Relaxed);
             if let Err(error) = written {
-                // Already closed means the caller hung up, which is no failure to report.
-                if !self.open.swap(false, Ordering::Relaxed) {
+                let was_open = self.open.swap(false, Ordering::Relaxed);
+                // Else the caller hung up, which is no failure to report.
+                if !was_open && !self.finishing.load(Ordering::Relaxed) {
                     return;
                 }
                 log::warn(
@@ -315,10 +347,13 @@ impl Writer {
                                     is not running, its control connection ends too, and says why",
                     },
                 );
-                (self.on_closed)();
+                if was_open {
+                    (self.on_closed)();
+                }
                 return;
             }
         }
+        let _ = stream.shutdown(Shutdown::Write);
     }
 }
 
