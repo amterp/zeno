@@ -859,6 +859,49 @@ fn the_log_has_the_slow_step_of_a_key_and_not_the_key() {
     assert!(!said.contains("cmd+j") && !said.contains("swordfish"), "{said}");
 }
 
+/// Nothing tells a list of another machine's directory that it changed, so it is read again when a
+/// person comes back to its pane.
+#[test]
+fn a_list_from_another_machine_loads_again_when_its_pane_gets_the_keyboard() {
+    let text = "local ui = require('zeno.ui')
+      return { content = 'rows',
+        args = { dir = 'file' },
+        fields = { dir = { type = 'file' } },
+        open = function(view, args)
+          view.fields.dir = view.fields.dir or args.dir
+          view.scratch.files = zeno.fs.open_list(view.fields.dir)
+        end,
+        draw = function(view) return {
+          ui.list({ id = 'files', source = view.scratch.files,
+            row = function(file) return { { file.name } } end }),
+        } end }";
+    let ssh = Ssh::start_between(&[], &[]);
+    let _logs = LogsOnFailure(&[&ssh.near, &ssh.far]);
+    let mut control = ssh.near.connect();
+    set(&mut control, vec![ssh.machine("devenv")], false);
+    machine_link(&mut control, "devenv");
+    pushed(&mut control, with_types(&[("list", text)]), &Value::Null);
+    let directory = ssh.far.root().join("listed");
+    std::fs::create_dir(&directory).unwrap();
+    std::fs::write(directory.join("before"), "").unwrap();
+    let args = serde_json::json!({
+        "dir": { "daemon": identity(&ssh.far), "machine": "devenv", "path": directory },
+    });
+    let open = || {
+        let asked = Create { args_json: args.to_string(), ..of_type("list", "user.list") };
+        control.ask(create_request(asked)).answer.outcome() == Outcome::Done
+    };
+    until("the pane to be made", open, ());
+    until_text(&mut control, "list", "before");
+
+    std::fs::write(directory.join("later"), "").unwrap();
+    let mut input = Input::connect(ssh.near.socket_path());
+    for focused in [false, true] {
+        input.send("list", Event::Focus(input_event::Focus { focused }));
+    }
+    until_text(&mut control, "list", "later");
+}
+
 #[test]
 fn the_log_of_a_plugin_has_why_its_type_stopped() {
     let daemon = daemon();
