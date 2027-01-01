@@ -630,6 +630,7 @@ impl Worker {
             shared
                 .lock()
                 .set_max_typed_panes(most.unwrap_or(super::settings::DEFAULT_MAX_TYPED_PANES));
+            shared.pane_programs.set_limits(limits.clone());
         }
         if let Some(pool) = &self.pool {
             let threads = self.pushed.as_ref().and_then(|push| push.settings.threads());

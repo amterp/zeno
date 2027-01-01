@@ -374,7 +374,8 @@ printf '%s\n' "$open" "$key" | ./fruit-pane
   of Zeno, so leave alone what the next run will use. A program that crashes gets no `close`.
 - **After an upgrade of Zeno the next run may start before the last one has ended**, for up to 2 seconds.
   Otherwise a pane never has two at once.
-- **Keep in fields what must outlast the process.** They may take 64 KiB in all.
+- **Keep in fields what must outlast the process.** They may take 64 KiB in all, which `pane_fields_kib`
+  under `[plugins]` changes.
 - **A line from the program may be 8 MiB long.** A longer one is dropped with an error. Lines from Zeno
   may be longer, when they answer a request for that much, so read them with something that has no limit.
 - **256 requests may wait for an answer.** The next is refused with `too_many`. Zeno does 8 `exec`, 8 file

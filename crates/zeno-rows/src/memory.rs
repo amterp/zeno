@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde_json::Value as Json;
 use zeno_core::diagnostics::poison;
+use zeno_core::file_ref::FileRef;
 
 use crate::JsonMap;
 use crate::row::{Row, Span};
@@ -85,7 +86,10 @@ pub struct MemoryList {
 /// What a list held at some moment, for undoing what a handler did to it. Taking one costs
 /// nothing, and the items are copied only if they change while it is kept.
 #[derive(Debug, Clone)]
-pub struct Kept(Arc<Items>);
+pub struct Kept {
+    items: Arc<Items>,
+    max_items: Option<usize>,
+}
 
 #[derive(Debug)]
 struct Held {
@@ -223,11 +227,13 @@ impl MemoryList {
     }
 
     pub fn kept(&self) -> Kept {
-        Kept(Arc::clone(&self.held().items))
+        let held = self.held();
+        Kept { items: Arc::clone(&held.items), max_items: held.max_items }
     }
 
-    pub fn put_back(&self, Kept(items): Kept) {
+    pub fn put_back(&self, Kept { items, max_items }: Kept) {
         let mut held = self.held();
+        held.max_items = max_items;
         self.room.put_back(held.items.size_bytes, items.size_bytes);
         held.change(items);
     }
@@ -332,11 +338,20 @@ fn item_bytes(item: &Item) -> usize {
     let holds = match item {
         Item::Given { value, .. } => fields_bytes(value),
         Item::Made(made) => {
-            let Made { key, row: Row { spans, right, .. }, text, value } = &**made;
-            let spans = spans.iter().chain(right).map(|span| size_of::<Span>() + span.text.len());
+            let Made { key, row: Row { spans, right, file, link }, text, value } = &**made;
+            let leads_to = |file: &Option<FileRef>, link: &Option<String>| {
+                let file = file.as_ref().map_or(0, |FileRef { daemon, machine, path, .. }| {
+                    daemon.len() + machine.len() + path.len()
+                });
+                file + link.as_ref().map_or(0, String::len)
+            };
+            let spans = spans.iter().chain(right).map(|Span { text, file, link, .. }| {
+                size_of::<Span>() + text.len() + leads_to(file, link)
+            });
+            let row = spans.sum::<usize>() + leads_to(file, link);
             let value = value.as_deref().map_or(0, fields_bytes);
             let text = text.as_ref().map_or(0, String::len);
-            size_of::<Made>() + key.text().len() + spans.sum::<usize>() + text + value
+            size_of::<Made>() + key.text().len() + row + text + value
         }
         Item::Entry { .. } | Item::Line { .. } => 0,
     };
@@ -425,7 +440,6 @@ impl ListSource for MemoryList {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
-    use zeno_core::file_ref::FileRef;
 
     use super::*;
     use crate::source::{At, From};

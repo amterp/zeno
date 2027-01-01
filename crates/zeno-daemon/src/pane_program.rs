@@ -12,12 +12,13 @@ use std::time::Duration;
 
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
+use zeno_lua::Limits as PluginLimits;
 use zeno_lua::host::PluginIdentity;
 use zeno_lua::pane_code::{Answer, Behavior, CallEnd, Told, Update};
 use zeno_lua::program_type::ProgramFile;
 use zeno_lua::runtime::PluginType;
 use zeno_pane_program::{Driver, Limits, Machine, Opening, Program, Wake};
-use zeno_rows::{JsonMap, Room, Size};
+use zeno_rows::{JsonMap, Size};
 
 use crate::clock;
 use crate::pane_view::{Code, Sink as _, ViewHandle};
@@ -43,8 +44,6 @@ const RESTARTS_AFTER: [Duration; 4] = [
 const QUICK: Duration = Duration::from_secs(10);
 /// After so many quick exits in a row the program is not started again until somebody asks.
 const MOST_QUICK_EXITS: usize = 5;
-/// The most that the fields of a pane may take as JSON, as in a type in Lua.
-const FIELDS_MAX_BYTES: usize = 64 * 1024;
 /// How long a daemon that goes waits for all of them to end.
 const ALL_END_WITHIN: Duration = Duration::from_secs(4);
 
@@ -52,6 +51,8 @@ const ALL_END_WITHIN: Duration = Duration::from_secs(4);
 #[derive(Debug)]
 pub(crate) struct PanePrograms {
     shared: Weak<Shared>,
+    /// What the next run of each program may have its pane hold.
+    limits: Mutex<PluginLimits>,
     /// The panes whose program runs, or is between two runs.
     running: Mutex<BTreeSet<String>>,
     ended: Condvar,
@@ -59,7 +60,21 @@ pub(crate) struct PanePrograms {
 
 impl PanePrograms {
     pub(crate) fn new(shared: Weak<Shared>) -> Arc<PanePrograms> {
-        Arc::new(PanePrograms { shared, running: Mutex::default(), ended: Condvar::new() })
+        Arc::new(PanePrograms {
+            shared,
+            limits: Mutex::default(),
+            running: Mutex::default(),
+            ended: Condvar::new(),
+        })
+    }
+
+    pub(crate) fn set_limits(&self, limits: PluginLimits) {
+        *poison::lock(&self.limits, "daemon.pane_programs.limits") = limits;
+    }
+
+    fn limits(&self) -> Limits {
+        let limits = poison::lock(&self.limits, "daemon.pane_programs.limits");
+        Limits { fields_bytes: limits.pane_fields_bytes, lists_bytes: limits.pane_lists_bytes }
     }
 
     /// Waits until every program has ended. Each was told to before.
@@ -333,7 +348,7 @@ impl Keeper {
             drop(told);
             mail.wake();
         }));
-        let limits = Limits { fields_bytes: FIELDS_MAX_BYTES, lists_bytes: Room::DEFAULT_BYTES };
+        let limits = self.code.programs.limits();
         let opening = Opening {
             pane: self.pane.clone(),
             machine,
