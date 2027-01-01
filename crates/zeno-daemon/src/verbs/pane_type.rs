@@ -90,11 +90,18 @@ pub(crate) fn read_at_once(shared: &Shared, asked: &Request) -> Option<Read> {
         return (!is_far).then(|| Err((Reason::NoPane, format!("no pane {pane} is open"))));
     }
     if let Request::Items(asked) = asked {
-        let typed = shared.lock().typed(pane);
-        let list = typed.map(|typed| typed.list(asked.list.as_deref()));
-        if matches!(list, Some(Ok((_, source))) if !source.pages_at_once()) {
-            return None;
-        }
+        let Some(typed) = shared.lock().typed(pane) else {
+            return Some(Err((Reason::NoPane, format!("no pane {pane} is open"))));
+        };
+        // The list that was asked whether it waits is the one that is read, since the pane may be
+        // drawn again meanwhile, with another list.
+        return match typed.list(asked.list.as_deref()) {
+            Ok((_, source)) if !source.pages_at_once() => None,
+            Ok((list, source)) => {
+                Some(Typed::items_of(list, source.as_ref(), asked).map(Detail::PaneItems))
+            }
+            Err(refused) => Some(Err(refused)),
+        };
     }
     Some(read_here(shared, asked))
 }
@@ -239,6 +246,14 @@ impl Typed {
 
     fn items(&self, asked: &api::ListPaneItems) -> Result<api::PaneItems, (Reason, String)> {
         let (list, source) = self.list(asked.list.as_deref())?;
+        Self::items_of(list, source.as_ref(), asked)
+    }
+
+    fn items_of(
+        list: String,
+        source: &dyn ListSource,
+        asked: &api::ListPaneItems,
+    ) -> Result<api::PaneItems, (Reason, String)> {
         let shown = source.shown();
         let first = usize::try_from(asked.from).unwrap_or(usize::MAX).saturating_sub(1);
         let count = match asked.limit {
