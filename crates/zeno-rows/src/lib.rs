@@ -24,7 +24,7 @@ mod row;
 mod source;
 mod text;
 
-pub use bindings::{Bindings, Bound};
+pub use bindings::{Bindings, Bound, with_shift};
 pub use board::{Board, Outcome, RowsInput, Wanted, check_command};
 pub use files::{EntryName, Search, line_text};
 pub use frame::{Cursor, Frame, FrameRow, Height, Listed, Part, Size};

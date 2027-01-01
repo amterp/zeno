@@ -448,6 +448,21 @@ t.case("a key stages, and says so once git has ended", function()
 end)
 ```
 
+In a pane that draws rows, `t.key` presses any key, `t.type_text` types into the input or the filter that has
+the keys, and `t.click` clicks on a row. `t.view(pane).rows` has the text of each row, and `t.rows(pane)` also its
+parts with their colors. The pane is as large as `size` says, and `t.resize` changes that:
+
+```lua
+t.case("a narrow pane leaves out the sizes", function()
+  t.file_fixture("/work/a.txt", "one")
+  local args = { directory = { daemon = "local", path = "/work" } }
+  local pane = t.open_type(".files", { args = args, size = { cols = 40, rows = 6 } })
+  t.eq(t.rows(pane)[2].parts, { { text = "a.txt" }, { text = "3 B", dim = true } })
+  t.resize(pane, { cols = 20, rows = 6 })
+  t.eq(t.view(pane).rows[2], "a.txt")
+end)
+```
+
 `t.reload`, `t.restart` and `t.handoff` start the code again with the fields the pane has saved, as a
 daemon does.
 

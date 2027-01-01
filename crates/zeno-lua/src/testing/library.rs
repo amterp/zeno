@@ -8,6 +8,7 @@ use mlua::{Function, HookTriggers, Lua, Table, Value, Variadic, VmState};
 use zeno_core::diagnostics::poison;
 use zeno_core::file_ref::FileRef;
 use zeno_core::plugin_prompt::{Pick, PluginAsks};
+use zeno_rows::{LaidRow, Placed};
 
 use super::harness::{Answer, EndingFields, Finishing, Harness, ending};
 use super::typed::Called;
@@ -182,6 +183,35 @@ fn called_table(lua: &Lua, called: Called) -> mlua::Result<Value> {
     json_to_lua(lua, &said)
 }
 
+/// A row that a pane shows. A part has its text by name, since `t.eq` compares no table that is
+/// both a list and a set of names.
+fn row_table(lua: &Lua, row: &LaidRow) -> mlua::Result<Table> {
+    let stands_for = |table: &Table, file: &Option<FileRef>, link: &Option<String>| {
+        if let Some(file) = file {
+            let file = serde_json::to_value(file).map_err(mlua::Error::external)?;
+            table.raw_set("file", json_to_lua(lua, &file)?)?;
+        }
+        table.raw_set("link", link.as_deref())
+    };
+    let parts = lua.create_table()?;
+    for Placed { span, .. } in &row.spans {
+        let part = lua.create_table()?;
+        part.raw_set("text", span.text.as_str())?;
+        part.raw_set("fg", span.style.fg.map(|color| color.to_string()))?;
+        part.raw_set("bg", span.style.bg.map(|color| color.to_string()))?;
+        part.raw_set("bold", span.style.bold.then_some(true))?;
+        part.raw_set("dim", span.style.dim.then_some(true))?;
+        stands_for(&part, &span.file, &span.link)?;
+        parts.raw_push(part)?;
+    }
+    let table = lua.create_table()?;
+    table.raw_set("text", row.text().trim_end())?;
+    table.raw_set("selected", row.selected)?;
+    table.raw_set("parts", parts)?;
+    stands_for(&table, &row.file, &row.link)?;
+    Ok(table)
+}
+
 /// What a test does with a pane whose type the plugin defines.
 fn register_types(lua: &Lua, shared: &Shared, t: &Table) -> mlua::Result<()> {
     let this = Arc::clone(shared);
@@ -200,6 +230,37 @@ fn register_types(lua: &Lua, shared: &Shared, t: &Table) -> mlua::Result<()> {
         lua.create_function(move |lua, (pane, chord): (Value, String)| {
             let pane = reference(lua, "t.key", &pane)?;
             with(lua, &this, |harness| harness.type_key(&pane, &chord))
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "type_text",
+        lua.create_function(move |lua, (pane, text): (Value, String)| {
+            let pane = reference(lua, "t.type_text", &pane)?;
+            with(lua, &this, |harness| harness.type_text(&pane, text))
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "click",
+        lua.create_function(move |lua, (pane, at): (Value, Value)| {
+            let pane = reference(lua, "t.click", &pane)?;
+            let at = serde_json::from_value(Json::Object(fields(lua, "t.click", &at)?))
+                .map_err(|error| failed(lua, format!("t.click: {error}")))?;
+            with(lua, &this, |harness| harness.click(&pane, at))
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "rows",
+        lua.create_function(move |lua, pane: Value| {
+            let pane = reference(lua, "t.rows", &pane)?;
+            let rows = with(lua, &this, |harness| harness.rows_of_type("t.rows", &pane))?;
+            let rows = rows.iter().map(|row| row_table(lua, row));
+            lua.create_sequence_from(rows.collect::<mlua::Result<Vec<_>>>()?)
         })?,
     )?;
 

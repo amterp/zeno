@@ -266,8 +266,11 @@ const TEST_FUNCTIONS: &[Item] = items![
     V01 "t.now_ms" "()" "The fake clock's time.";
     V02 "t.cancels" "()" "Read each cancellation since the last assertion.";
     V14 "t.open_type" "(type, { [args], [size], [fields], ... })" "Open a pane of a type the plugin defines, such as `standup.board` or `.board`, with its code running, and return it. `size` is `{ cols, rows }`, 80 by 24 when left out, and `fields` what the pane had saved. The rest is as for `t.pane`.";
-    V14 "t.view" "(pane)" "What a pane of the plugin's type holds and has sent: `fields`, `focus`, `title`, `notice`, which is what the type says to the person until the next key, `failed`, and `events`, a list of `{ name, value }`.";
-    V14 "t.key" "(pane, chord)" "Press a key that the pane's type declares.";
+    V14 "t.view" "(pane)" "What a pane of the plugin's type holds and has sent: `fields`, `focus`, `title`, `notice`, which is what the type says to the person until the next key, `failed`, `events`, a list of `{ name, value }`, and in a pane of rows `rows`, the text of each.";
+    V14 "t.rows" "(pane)" "The rows that a pane of rows shows, down to the last that is not blank. Each has its `text`, whether it is `selected`, its `parts`, such as `{ text = \"M\", fg = \"yellow\" }`, and its `file` and `link`. Every character takes one cell here. What the type says to the person is in `t.view(pane).notice`, and not in a row.";
+    V14 "t.key" "(pane, chord)" "Press a key: any key in a pane of rows, such as `\"down\"` or `\"/\"`, and in any other pane one that its type declares.";
+    V14 "t.type_text" "(pane, text)" "Type text into the input or the filter that has the keys in a pane of rows. Raises when none has.";
+    V14 "t.click" "(pane, { row, [col] })" "Click in a pane of rows, at a row and a column that count from 1.";
     V14 "t.resize" "(pane, { cols, rows })" "Give the pane a new size.";
     V14 "t.call" "(pane, method, [args], [{ caller }])" "Call a method of the pane's type. Returns `{ ended = \"done\", value }`, `{ ended = \"refused\" or \"unknown\", error }`, or `{ waits = true, call }`. `caller` is a pane.";
     V14 "t.call_ended" "(pane, call)" "How a call that waited has ended since, as `t.call` returns it.";
