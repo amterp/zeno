@@ -6,7 +6,11 @@ use std::path::PathBuf;
 
 use proto::session_request::{DisablePlugin, EnablePlugin, Request as S};
 
-use crate::plugins::{health, plugins, push_settings, run_action, said_json, saved_when};
+use crate::lua_types::{make_of_type, with_types};
+use crate::plugins::{
+    health, plugins, push_settings, run_action, said_json, saved_when, state_directory,
+};
+use crate::pushed_plugins::{file, pushed};
 use crate::support::*;
 
 /// Reads a file for the pane named `stick`, and writes down each pane it hears of once it can.
@@ -296,4 +300,42 @@ fn an_action_that_waited_for_a_stuck_plugin_does_not_run_once_a_handoff_has_fail
         saved["global"]["opened:work"] == true
     });
     assert_eq!(saved["global"].get("acted"), None);
+}
+
+/// The handoff that gave up starts each pane's code again while it holds the session, so nothing
+/// that needs the disk may keep that from happening.
+#[test]
+fn a_store_that_cannot_be_written_during_a_handoff_leaves_the_daemon_answering() {
+    let mut daemon = daemon();
+    let mut control = daemon.connect();
+    let text = "local ui = require('zeno.ui')
+        return { content = 'rows', draw = function() return { ui.line({ { 'drawn' } }) } end }";
+    let mut plugins = with_types(&[("plain", text)]);
+    let init = r#"zeno.action("keep", { title = "Keep" }, function()
+        zeno.fs.read("~/slow")
+        zeno.store:set("kept", true)
+      end)"#;
+    plugins[0].files[0] = file("init.lua", init);
+    pushed(&mut control, plugins, &serde_json::Value::Null);
+    make_of_type(&mut control, "typed", "user.plain");
+    let slow = HeldFile::new(&daemon, "slow");
+    let state = state_directory(&daemon);
+    std::fs::create_dir_all(&state).unwrap();
+    let store = HeldFile(state.join("user.user.json.hold"));
+    std::fs::write(&store.0, "").unwrap();
+
+    // Changed once the plugins are being stopped, so that it is the handoff that saves it.
+    daemon.api().send(run_action("user.keep", None, None));
+    slow.until_read();
+    let replacing = daemon.start_replacing(None);
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    slow.release();
+    store.until_read();
+    let answer = daemon.finish_replacing(replacing);
+    assert_eq!(answer.outcome(), proto::Outcome::Refused, "{}", answer.reason);
+    assert!(answer.reason.contains("plugins did not stop"), "{}", answer.reason);
+    make(&mut daemon.connect(), create("after", in_new_tab("t2")));
+
+    store.release();
+    saved_when(&daemon, "user", "the store to be written", |saved| saved["global"]["kept"] == true);
 }
