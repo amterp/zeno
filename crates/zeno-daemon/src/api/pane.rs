@@ -18,6 +18,7 @@ use zeno_core::diagnostics::log;
 use zeno_core::fields;
 use zeno_core::names::{Mint, Minter};
 use zeno_daemon_proto::{self as proto, making};
+use zeno_lua::host::NewPaneType;
 
 use super::hub::Reach;
 use super::{Caller, refused};
@@ -27,6 +28,7 @@ use crate::operations::{self, Begun};
 use crate::persist::Made;
 use crate::session::{self, Handled, Session, Shared, Starting};
 use crate::test_hold;
+use crate::verbs::opens_on;
 
 /// Lets a debug build hold a pane between its command starting and its placement during a test.
 const HOLD_STARTED_PANE: &str = "ZENO_DAEMON_API_HOLD_STARTED_PANE";
@@ -57,6 +59,27 @@ pub(super) fn new(shared: &Shared, caller: &Caller, correlation: String, asked: 
     // means the pane is there.
     let _session = shared.lock();
     shared.api.answer(caller.connection, answer);
+}
+
+/// `request` with the machine that a new pane's type opens on, when nobody named one. A pane with a
+/// place in the workspace is a verb's to make, which finds its machine itself.
+pub(super) fn placed_by_type(
+    shared: &Shared,
+    caller: &Caller,
+    mut request: api::Request,
+) -> api::Request {
+    if caller.reach == Reach::Linked
+        && let Some(api::request::Request::Pane(api::PaneRequest {
+            request: Some(api::pane_request::Request::New(asked)),
+        })) = &mut request.request
+        && !has_placement(asked)
+        && let Ok(typed) = NewPaneType::read(asked.r#type.clone(), &asked.args_json)
+        && let Some(machine) =
+            opens_on::machine_for(shared, Some(&asked.machine), Some(&asked.helper_of), &typed)
+    {
+        asked.machine = machine;
+    }
+    request
 }
 
 fn has_placement(asked: &api::NewPane) -> bool {

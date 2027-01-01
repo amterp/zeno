@@ -26,6 +26,7 @@ pub(crate) mod forward;
 mod group;
 pub(crate) mod group_log;
 pub(crate) mod open_url;
+pub(crate) mod opens_on;
 pub(crate) mod pane_text;
 pub(crate) mod pane_type;
 mod program;
@@ -1095,10 +1096,12 @@ impl Verbs {
         }
         let shared = self.shared.get().and_then(Weak::upgrade);
         let opens = match (&intent, &shared) {
-            (Intent::New { pane: Some(pane), machine, .. }, Some(shared)) => {
+            (Intent::New { pane: Some(pane), machine, helper_of, typed, .. }, Some(shared)) => {
                 let is_other =
                     |name: &String| !name.is_empty() && *name != shared.api.source().daemon;
-                let machine = machine.clone().filter(is_other);
+                let machine =
+                    opens_on::machine_for(shared, machine.as_ref(), helper_of.as_ref(), typed);
+                let machine = machine.filter(is_other);
                 self.latest.opens(pane, (plugin.caller(), operation.to_string()), machine);
                 Some((shared, pane.clone()))
             }
@@ -1178,9 +1181,13 @@ impl Verbs {
         if zeno_verbs::admits(intent.verb(), &guards.expect, &guards.unless).is_err() {
             return refused(Reason::Invalid);
         }
+        let give_up_after_ms = guards.give_up_after_ms.unwrap_or(asked::GIVE_UP_AFTER_MS);
         let Some(shared) = self.shared.get().and_then(Weak::upgrade) else {
             return Calling { called: unavailable(), hearing: None, joined: false };
         };
+        // What the caller asked for, so that a retry is known by it wherever the pane opens now.
+        let work = intent.work();
+        let intent = opens_on::placed(&shared, intent);
         let acting = match carry::acting_daemon(&shared, &intent) {
             Ok(acting) => acting,
             Err(why) => {
@@ -1209,9 +1216,9 @@ impl Verbs {
         let call = Call {
             caller,
             operation: operation.to_string(),
-            work: intent.work(),
+            work,
             acting,
-            give_up_after_ms: guards.give_up_after_ms.unwrap_or(asked::GIVE_UP_AFTER_MS),
+            give_up_after_ms,
             fresh: fresh_use(),
         };
         let batch = call.acting == HERE

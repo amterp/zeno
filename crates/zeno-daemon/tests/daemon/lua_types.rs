@@ -23,7 +23,7 @@ use crate::support::*;
 use crate::workspace::{put, workstation};
 
 /// The user plugin with `types`, each by its file's name in `panes/`.
-fn with_types(types: &[(&str, &str)]) -> Vec<PushedPlugin> {
+pub(crate) fn with_types(types: &[(&str, &str)]) -> Vec<PushedPlugin> {
     let mut plugin = init_lua("");
     let files = types.iter().map(|(name, text)| file(&format!("panes/{name}.lua"), text));
     plugin.files.extend(files);
@@ -36,7 +36,7 @@ fn of_type(pane: &str, r#type: &str) -> Create {
 
 /// Makes a pane once its type is there: a daemon reads the types of what it was just sent after it
 /// has answered.
-fn make_of_type(control: &mut Control, pane: &str, r#type: &str) {
+pub(crate) fn make_of_type(control: &mut Control, pane: &str, r#type: &str) {
     let what = format!("a pane of the type {type}");
     let made =
         || control.ask(create_request(of_type(pane, r#type))).answer.outcome() == Outcome::Done;

@@ -862,6 +862,11 @@ impl Control {
         self.ask(session(session_request::Request::PanesOnScreen(shown)))
     }
 
+    /// Asks which machine a new pane of this type opens on when nobody named one.
+    pub fn type_opens_on(&self, asked: proto::TypeOpensOn) -> Pending {
+        self.ask(session(session_request::Request::TypeOpensOn(asked)))
+    }
+
     /// Asks the daemon that keeps the windows' workspace to change it. The answer carries the
     /// workspace as it then stands, changed or not.
     pub fn workspace(&self, request: proto::WorkspaceRequest) -> Pending {

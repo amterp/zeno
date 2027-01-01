@@ -478,6 +478,35 @@ fn resolve(shared: &Shared, file: &FileRef) -> Result<Machine, IoFailure> {
     Err(failure::unreachable(format!("{named} is not connected.")))
 }
 
+/// A machine by its daemon's identity, with its name for showing.
+pub(crate) struct Place {
+    pub(crate) daemon: String,
+    pub(crate) name: String,
+}
+
+impl Place {
+    pub(crate) fn this(shared: &Shared) -> Place {
+        Place { daemon: shared.api.source().daemon, name: Machine::this(shared).name }
+    }
+}
+
+/// Where a file is. A machine that is not connected is known only by what the file says of it.
+pub(crate) fn place_of(shared: &Shared, file: &FileRef) -> Place {
+    match resolve(shared, file) {
+        Ok(machine) if machine.is_this() => Place::this(shared),
+        Ok(machine) => place_of_link(shared, &machine.link),
+        Err(_) => Place { daemon: file.daemon.clone(), name: file.machine.clone() },
+    }
+}
+
+/// The machine at the other end of a link. The link's name stands for the identity of a daemon too
+/// old to say it.
+pub(crate) fn place_of_link(shared: &Shared, link: &str) -> Place {
+    let source = shared.api.linked.named(link).and_then(|found| found.machine.source);
+    let daemon = source.map_or_else(|| link.to_string(), |source| source.daemon);
+    Place { daemon, name: link.to_string() }
+}
+
 /// A request to another machine.
 struct Asked {
     request: Request,

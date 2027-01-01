@@ -731,7 +731,8 @@ it then calls `view:fail`. An agent that is told `refused` would ask again and p
 **A pane opens on the machine its files are on**, unless the caller names one. That is still the better
 place: it needs no link to work, and it goes on while the Mac sleeps. Zeno sends plugins to every machine
 it attaches, so a Lua type is there already. A type can say `run_on = "workstation"`, as an action can,
-to open on the Mac always. That suits one that needs a program installed only there.
+to open on the Mac unless the caller names another machine. That suits one that needs a program installed
+only there. A pane whose files are on several machines, or that takes none, opens where a shell would.
 
 ## 12. A type in any language
 

@@ -194,6 +194,7 @@ pub(super) fn changes_anything(service: &Service) -> bool {
                     | S::ReadHarnesses(_)
                     | S::PaneQuestionTaken(_)
                     | S::PanesOnScreen(_)
+                    | S::TypeOpensOn(_)
                     | S::ListPlugins(_)
                     | S::ListPluginActions(_)
                     | S::ListPluginCommands(_)

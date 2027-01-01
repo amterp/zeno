@@ -415,6 +415,11 @@ fn name_as_attached(
     }
 }
 
+/// The daemon attached here that said its identity is `identity`.
+pub(crate) fn attached_as(identity: &str) -> Option<DaemonId> {
+    poison::lock(&OVERLAYS, "overlays").identities.get(identity).cloned()
+}
+
 /// The identity of the daemon attached here as `daemon`, once it has said it.
 fn identity_of(overlays: &Overlays, daemon: &str) -> Option<String> {
     overlays

@@ -310,6 +310,7 @@ const PANE_TYPE: &[Item] = items![
     V14 "events" "table" "What the pane sends with `view:emit`, by name, each with the fields of its value.";
     V14 "keys" "table of function(view) or string" "By chord, what runs when it is pressed in the pane. In a pane that holds rows also a list's command, `down` for the list that has the keys or `files.down` for one by its id: `down`, `up`, `top`, `bottom`, `page_down`, `page_up`, `half_page_down` or `half_page_up`.";
     V14 "draw" "function(view)" "Returns a list of the pane's pieces from the top, skipping nil and false. Runs after every other function of the type and when a list has something new. It may read `view` and change only `view.scratch`. Required with `rows`, and refused without.";
+    V14 "run_on" "string" "Where a pane opens when nobody names a machine. `pane`, the default, is the machine that all its `file` arguments are on, or else where a pane of no type would open. `workstation` is the person's own machine.";
 ];
 
 /// `local ui = require("zeno.ui")`.

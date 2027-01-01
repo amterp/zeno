@@ -2,6 +2,7 @@
 
 use serde_json::Value as Json;
 use zeno_core::pane_type::Content;
+use zeno_core::plugin_action::ActionRunOn;
 
 use crate::command::Param;
 
@@ -10,6 +11,9 @@ use crate::command::Param;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Declaration {
     pub content: Content,
+    /// Where a pane of the type opens when nobody names a machine. [`ActionRunOn::Pane`] is where
+    /// the files it is made with are.
+    pub run_on: ActionRunOn,
     /// What a pane of the type is made with.
     pub args: Vec<Param>,
     /// The data the type makes public and Zeno saves. A list is a [`Param::repeatable`] of what it
@@ -56,6 +60,7 @@ impl Declaration {
     pub fn plain(content: Content) -> Declaration {
         Declaration {
             content,
+            run_on: ActionRunOn::Pane,
             args: Vec::new(),
             fields: Vec::new(),
             methods: Vec::new(),

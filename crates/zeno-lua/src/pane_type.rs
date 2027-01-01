@@ -11,6 +11,7 @@ use mlua::{Function, Lua, MultiValue, Table, Value};
 use zeno_core::diagnostics::LogLevel;
 use zeno_core::input::Chord;
 use zeno_core::pane_type::Content;
+use zeno_core::plugin_action::ActionRunOn;
 use zeno_rows::{Bindings, Bound, check_command};
 
 use crate::command::{Param, ParamType, valid_name};
@@ -25,9 +26,9 @@ use crate::plugin::{self, HandlerWorld, Phase, Role, Shared, located};
 use crate::runtime::describe;
 
 /// What a type's table may hold.
-pub(crate) const TAKES: [&str; 12] = [
+pub(crate) const TAKES: [&str; 13] = [
     "content", "title", "args", "run", "fields", "open", "changed", "resized", "methods", "events",
-    "keys", "draw",
+    "keys", "draw", "run_on",
 ];
 
 /// What Lua may ask of Zeno while a type's file runs. The file runs again for each pane and once
@@ -261,6 +262,7 @@ fn take_apart(table: &Table) -> Result<TypeTable, String> {
     let mut given = entries(table, "the type")?;
     refuse_unknown(&given, &TAKES, "the type")?;
     let content = content_of(given.remove("content"))?;
+    let run_on = run_on(given.remove("run_on").as_ref())?;
     let mut functions = Functions {
         title: function(given.remove("title"), "`title`")?,
         open: function(given.remove("open"), "`open`")?,
@@ -336,7 +338,7 @@ fn take_apart(table: &Table) -> Result<TypeTable, String> {
         functions.keys = key_functions(keys)?;
     }
     Ok(TypeTable {
-        declaration: Declaration { content, args, fields, methods, events, keys: names },
+        declaration: Declaration { content, run_on, args, fields, methods, events, keys: names },
         functions,
         run,
     })
@@ -409,6 +411,15 @@ fn content_of(given: Option<Value>) -> Result<Content, String> {
         )),
         Some(Content::Conversation) | None => Err(format!("{wanted}, and is {word:?}")),
     }
+}
+
+fn run_on(given: Option<&Value>) -> Result<ActionRunOn, String> {
+    let word = match given {
+        None => return Ok(ActionRunOn::Pane),
+        Some(Value::String(word)) => ActionRunOn::parse(&word.to_string_lossy()),
+        Some(_) => None,
+    };
+    word.ok_or_else(|| "`run_on` is \"pane\" or \"workstation\"".into())
 }
 
 fn params(given: Option<Value>, what: &str) -> Result<Vec<Param>, String> {

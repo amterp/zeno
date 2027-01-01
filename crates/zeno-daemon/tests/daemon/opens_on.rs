@@ -1,0 +1,110 @@
+//! Which machine a pane opens on when nobody names one (`docs/pane-types.md`, section 11).
+
+use serde_json::{Value, json};
+use zeno_api as api;
+use zeno_harness::new_pane;
+
+use crate::api_linked::{LogsOnFailure, identity, made};
+use crate::lua_types::{make_of_type, with_types};
+use crate::pane_types::Listening;
+use crate::persistence::record;
+use crate::pushed_plugins::pushed;
+use crate::support::*;
+use crate::work::Machines;
+use crate::workspace::put;
+
+const VIEWER: &str = "return { content = 'shell',
+    args = { files = { type = 'list', of = 'file', optional = true } } }";
+const HOME: &str = "return { content = 'shell', run_on = 'workstation',
+    args = { files = { type = 'list', of = 'file', optional = true } } }";
+
+fn holds(daemon: &Daemon, pane: &str) -> bool {
+    snapshot(&mut daemon.connect()).panes.iter().any(|held| held.pane == pane)
+}
+
+#[test]
+fn a_pane_opens_where_its_caller_its_type_or_its_files_say_whichever_daemon_is_asked() {
+    let machines = Machines::start();
+    let daemons = [&machines.ssh.near, &machines.ssh.far];
+    let _logs = LogsOnFailure(&daemons);
+    for daemon in daemons {
+        let mut control = daemon.connect();
+        pushed(&mut control, with_types(&[("viewer", VIEWER), ("home", HOME)]), &Value::Null);
+        make_of_type(&mut control, &identity(daemon), "user.home");
+    }
+    let on = |machine: &str| json!({ "daemon": machine, "path": "/tmp/notes" });
+    let (here, there) = (on(&machines.near_machine), on(&machines.far_machine));
+    let (near, far) = (0, 1);
+    // By which daemon is asked, the near one first: the one that holds the pane.
+    let cases = [
+        ("nothing", "user.viewer", json!([]), None, [near, far]),
+        ("files-there", "user.viewer", json!([there, there]), None, [far, far]),
+        ("files-here", "user.viewer", json!([here]), None, [near, near]),
+        ("files-on-both", "user.viewer", json!([here, there]), None, [near, far]),
+        ("workstation", "user.home", json!([there]), None, [near, near]),
+        ("named-there", "user.home", json!([here]), Some(&machines.far_machine), [far, far]),
+        ("named-here", "user.viewer", json!([there]), Some(&machines.near_machine), [near, near]),
+    ];
+    for (name, r#type, files, machine, holders) in cases {
+        for (asked, holder) in holders.into_iter().enumerate() {
+            let ask = |outcome: api::Outcome| {
+                let asked = daemons[asked].api().ask(new_pane(api::NewPane {
+                    operation: name.into(),
+                    r#type: Some(r#type.into()),
+                    args_json: json!({ "files": files }).to_string(),
+                    machine: machine.cloned().unwrap_or_default(),
+                    ..api::NewPane::default()
+                }));
+                assert_eq!(asked.outcome(), outcome, "{name}: {:?}", asked.answer);
+                made(&asked).pane
+            };
+            let pane = ask(api::Outcome::Done);
+            assert!(holds(daemons[holder], &pane), "{name}, asked of {asked}");
+            assert!(!holds(daemons[1 - holder], &pane), "{name}, asked of {asked}");
+            let again = ask(api::Outcome::AlreadySo);
+            assert_eq!(again, pane, "{name}: asking again makes no other");
+        }
+    }
+    for asked in daemons {
+        let helper = asked.api().ask(new_pane(api::NewPane {
+            operation: "helper".into(),
+            r#type: Some("user.viewer".into()),
+            args_json: json!({ "files": [there] }).to_string(),
+            helper_of: identity(daemons[near]),
+            ..api::NewPane::default()
+        }));
+        assert!(holds(daemons[near], &made(&helper).pane), "a helper is where its parent is");
+    }
+}
+
+#[test]
+fn a_pane_that_a_type_opens_goes_to_the_machine_of_its_file() {
+    let machines = Machines::start();
+    let (near, far) = (&machines.ssh.near, &machines.ssh.far);
+    let _logs = LogsOnFailure(&[near, far]);
+    let with_key = format!(
+        "return {{ content = 'shell', keys = {{ ['cmd+j'] = function(view)
+            view:open_pane{{ type = 'user.viewer',
+                args = {{ files = {{ {{ daemon = '{}', path = '/tmp/notes' }} }} }} }}
+        end }} }}",
+        machines.far_machine
+    );
+    let types = [("viewer", VIEWER), ("opener", with_key.as_str())];
+    let (mut control, mut far_control) = (near.connect(), far.connect());
+    for control in [&mut control, &mut far_control] {
+        pushed(control, with_types(&types), &Value::Null);
+        make_of_type(control, "first", "user.viewer");
+    }
+    let mut pane = Listening::of_type(near, "user.opener", &json!({}));
+    put(&mut control, "window-1", &["t1"]);
+    pane.take("cmd+j");
+
+    let opened = || {
+        let held = snapshot(&mut far_control).panes;
+        held.into_iter().find(|held| held.pane != "first").map(|held| held.pane)
+    };
+    let opened = until_some("the pane to open on the file's machine", opened);
+    let there = snapshot(&mut far.connect());
+    assert_eq!(record(&there, &opened).r#type.as_ref().unwrap().name, "user.viewer");
+    assert!(!holds(near, &opened));
+}

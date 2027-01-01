@@ -1519,6 +1519,9 @@ fn make_pane(
     if split.hidden && split.take_focus {
         return Ok(failure(zeno_core::making::HIDDEN_AND_FOCUSED.to_string()));
     }
+    if let Some(why) = opens_elsewhere(socket, split)? {
+        return Ok(failure(why));
+    }
     let beside = said(&split.pane_id);
     let new = pane_asked(split, side, environment);
     let mut held: Option<daemon_proto::Snapshot> = None;
@@ -1600,6 +1603,45 @@ fn make_pane(
             not_held(socket, beside.as_deref().unwrap_or_default(), "made")
         }
         _ => failure(answer.reason),
+    })
+}
+
+/// Why a pane whose type opens on another machine is not made: with no window, one is made only on
+/// this machine.
+fn opens_elsewhere(
+    socket: &Path,
+    split: &zeno_proto::SplitPane,
+) -> Result<Option<String>, Trouble> {
+    // A helper is made on its parent's machine.
+    if split.r#type.is_empty() || !split.parent.is_empty() {
+        return Ok(None);
+    }
+    let asked = daemon_proto::TypeOpensOn {
+        r#type: split.r#type.clone(),
+        args_json: split.args_json.clone(),
+    };
+    let asked = daemon_proto::session_request::Request::TypeOpensOn(asked);
+    let answer = asked_of_one_since(
+        socket,
+        daemon_proto::request::Service::Session(daemon_proto::SessionRequest {
+            request: Some(asked),
+        }),
+        daemon_proto::version::PANE_TYPES,
+        "make a pane of a type",
+    )?;
+    Ok(match answer.detail {
+        Some(daemon_proto::answer::Detail::OpensOn(on)) => elsewhere(&split.r#type, &on),
+        _ => None,
+    })
+}
+
+fn elsewhere(pane_type: &str, opens_on: &daemon_proto::OpensOn) -> Option<String> {
+    (!opens_on.is_this && !opens_on.daemon.is_empty()).then(|| {
+        format!(
+            "a pane of the type {pane_type} opens on {}, and with no window open a pane is made \
+             only on this machine, so nothing was made. Run this on {0}, or open a Zeno window.",
+            opens_on.machine
+        )
     })
 }
 
@@ -2931,6 +2973,19 @@ impl Watching {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pane_that_opens_on_another_machine_is_refused_by_that_machine_s_name() {
+        let on = |daemon: &str, is_this| daemon_proto::OpensOn {
+            daemon: daemon.into(),
+            machine: "devenv".into(),
+            is_this,
+        };
+        let why = elsewhere("notes.viewer", &on("d2", false)).unwrap();
+        assert!(why.contains("notes.viewer opens on devenv"), "{why}");
+        assert_eq!(elsewhere("notes.viewer", &on("d1", true)), None);
+        assert_eq!(elsewhere("notes.viewer", &on("", false)), None);
+    }
 
     fn pane(state: daemon_proto::AgentState, finished: bool, waiting: bool) -> daemon_proto::Pane {
         let mut pane = daemon_proto::Pane { finished_unseen: finished, ..Default::default() };

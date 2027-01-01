@@ -1,6 +1,7 @@
 //! Pane types a plugin defines in its `panes/` (`docs/pane-types.md`).
 
 use zeno_core::pane_type::Content;
+use zeno_core::plugin_action::ActionRunOn;
 use zeno_lua::command::ParamType;
 use zeno_lua::host::Intent;
 use zeno_lua::loader::{Layer, PluginSource};
@@ -59,6 +60,18 @@ fn a_type_that_only_picks_its_content_runs_no_code() {
     let TypeRead { declaration, runs_code, .. } = read("return { content = 'shell' }").unwrap();
     assert!(!runs_code);
     assert_eq!(declaration, zeno_lua::declaration::Declaration::plain(Content::Shell));
+}
+
+#[test]
+fn a_type_may_say_that_its_panes_open_on_the_workstation() {
+    for (rest, expected) in [
+        ("", ActionRunOn::Pane),
+        ("run_on = 'pane'", ActionRunOn::Pane),
+        ("run_on = 'workstation'", ActionRunOn::Workstation),
+    ] {
+        let read = read(&format!("return {{ content = 'shell', {rest} }}")).unwrap();
+        assert_eq!((read.declaration.run_on, read.runs_code), (expected, false), "{rest}");
+    }
 }
 
 #[test]
@@ -177,6 +190,8 @@ fn a_mistake_in_a_type_is_named() {
         (shell("keys = { ['cmd+jj'] = print }"), "`jj` is not a key"),
         (shell("keys = { ['cmd+shift+j'] = print, ['shift+cmd+j'] = print }"), "another spelling"),
         (shell("keys = { j = 'down' }"), "only a pane that holds rows has lists"),
+        (shell("run_on = 'laptop'"), "`run_on` is \"pane\" or \"workstation\""),
+        (shell("run_on = true"), "`run_on` is \"pane\" or \"workstation\""),
     ] {
         let why = refused(&text);
         assert!(why.starts_with("panes/it.lua") && why.contains(said), "{text}\n  said {why}");

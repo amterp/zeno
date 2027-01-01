@@ -19,6 +19,7 @@ use zeno_core::plugin_action::{
     ActionMenu, ActionMenuContext, ActionRun, ActionRunOn, ActionTab, ActionWindow,
     MOST_SELECTION_BYTES,
 };
+use zeno_daemon_client::control::{Control, Pending};
 use zeno_daemon_client::follow::Connection;
 use zeno_daemon_proto::window_answered::Refusal as ProgramRefusal;
 
@@ -1316,8 +1317,11 @@ fn answered_here(port: u16) -> bool {
         .any(|address| TcpStream::connect_timeout(address, PATIENCE).is_ok())
 }
 
-/// Has an SSH machine's daemon end a copy that it runs.
-pub(crate) fn cancel_copy_on(daemon: &DaemonId, id: String) -> Result<(), String> {
+/// Asks `daemon` something and waits for its answer.
+fn asked_of(
+    daemon: &DaemonId,
+    ask: impl FnOnce(&Control) -> Pending,
+) -> Result<zeno_daemon_proto::Answer, String> {
     let connection = {
         let session = poison::lock(&SESSION, "session");
         session.backends.get(daemon).map(|backend| backend.follower.connection())
@@ -1325,8 +1329,37 @@ pub(crate) fn cancel_copy_on(daemon: &DaemonId, id: String) -> Result<(), String
     let control = connection.as_ref().and_then(|connection| connection.control());
     let patience = connection.as_ref().map(|connection| connection.patience()).unwrap_or_default();
     let control = control.ok_or_else(|| format!("{daemon} is not connected"))?;
-    let answer =
-        control.cancel_copy(id).wait(patience).map_err(|_| format!("{daemon} did not answer"))?;
+    ask(&control).wait(patience).map_err(|_| format!("{daemon} did not answer"))
+}
+
+/// The machine a new pane of a type opens on when nobody named one, as `daemon` knows the type.
+/// `None` is wherever a pane of no type would open.
+pub(crate) fn type_opens_on(
+    daemon: &DaemonId,
+    asked: zeno_daemon_proto::TypeOpensOn,
+) -> Result<Option<DaemonId>, String> {
+    let name = asked.r#type.clone();
+    let answer = asked_of(daemon, |control| control.type_opens_on(asked))?;
+    // A daemon that refuses to say has no such type, or does not know types. It says so again when
+    // it is asked to make the pane.
+    let Some(zeno_daemon_proto::answer::Detail::OpensOn(opens_on)) = answer.detail else {
+        return Ok(None);
+    };
+    if opens_on.is_this || opens_on.daemon.is_empty() {
+        return Ok(None);
+    }
+    super::overlays::attached_as(&opens_on.daemon).map(Some).ok_or_else(|| {
+        format!(
+            "a pane of the type {name} opens on {}, which this window is not attached to, so \
+             nothing was made. `--daemon` names another machine for it.",
+            opens_on.machine
+        )
+    })
+}
+
+/// Has an SSH machine's daemon end a copy that it runs.
+pub(crate) fn cancel_copy_on(daemon: &DaemonId, id: String) -> Result<(), String> {
+    let answer = asked_of(daemon, |control| control.cancel_copy(id))?;
     match answer.outcome() {
         // A copy that is gone has ended by itself.
         zeno_daemon_proto::Outcome::Done | zeno_daemon_proto::Outcome::NotThere => Ok(()),

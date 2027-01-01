@@ -542,6 +542,9 @@ pub(crate) fn serve(
             Some(Service::Session(proto::SessionRequest {
                 request: Some(session_request::Request::CancelCopy(asked)),
             })) => Handled::Reply(shared.copies.cancel(&asked.id)),
+            Some(Service::Session(proto::SessionRequest {
+                request: Some(session_request::Request::TypeOpensOn(asked)),
+            })) => Handled::Reply(crate::verbs::opens_on::answer(shared, asked)),
             // Outside the session's lock, as every post is: messages have their own.
             Some(Service::Session(proto::SessionRequest {
                 request: Some(session_request::Request::PostFromCanvas(asked)),

@@ -642,6 +642,13 @@ with it, and the keys are the shell's again.
 `content` is `"shell"` for a terminal and `"rows"` for rows that the type draws. A type that asks for `web` is
 refused by that name so far.
 
+**A pane opens on the machine its files are on.** When whoever opens it names no machine, that is the one
+machine that all its `file` arguments are on, so its programs work beside them. A pane with no files, or
+with files on several machines, opens where a shell would. `run_on = "workstation"` in the type's table opens its
+panes on the person's own machine instead, for a type that needs a program installed only there. This holds
+for `view:open_pane`, `zeno.pane.new`, the API and `zeno pane new --type`. A helper opens on its parent's
+machine all the same.
+
 #### What a type does in its pane
 
 **Each pane whose type has code or fields has a Lua state of its own**, made when the pane opens and ended when

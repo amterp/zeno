@@ -152,6 +152,18 @@ impl Machines {
         assert_ok(&answer(request::Payload::ReloadConfig(ReloadConfig::default())));
     }
 
+    /// Puts a pane type in the person's own `panes/`, which each daemon is then sent.
+    pub(crate) fn add_type(&self, name: &str, text: &str) {
+        let panes = self.config.parent().unwrap().join("panes");
+        std::fs::create_dir_all(&panes).unwrap();
+        std::fs::write(panes.join(format!("{name}.lua")), text).unwrap();
+        self.reload("");
+    }
+
+    pub(crate) fn laptop(&self) -> &Daemon {
+        &self.laptop
+    }
+
     /// The daemon on the SSH machine.
     pub(crate) fn far(&self) -> &Daemon {
         &self.far

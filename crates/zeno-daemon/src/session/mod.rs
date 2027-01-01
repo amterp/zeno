@@ -1000,6 +1000,7 @@ impl Session {
                 | S::ForwardLease(_)
                 | S::RunCopy(_)
                 | S::CancelCopy(_)
+                | S::TypeOpensOn(_)
                 | S::PullTelemetry(_) => Reply::unsupported(),
                 S::ReadGrids(_) => self.grids(),
                 S::ReadHarnesses(_) => self.harnesses(),

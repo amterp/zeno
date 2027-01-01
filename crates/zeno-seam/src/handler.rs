@@ -4299,6 +4299,11 @@ fn split_pane(
     if split.hidden && split.take_focus {
         return Response::failure(zeno_core::making::HIDDEN_AND_FOCUSED);
     }
+    let placed_by_type = match placed_by_type(window, split) {
+        Ok(placed) => placed,
+        Err(refusal) => return *refusal,
+    };
+    let split = placed_by_type.as_ref().unwrap_or(split);
     if !split.relative_cwd.is_empty()
         && let Err(refusal) = check_split_directory(window, split, from_pane)
     {
@@ -4355,6 +4360,31 @@ fn split_pane(
         new,
         split.hidden,
     )
+}
+
+/// `split` with the machine that its type opens on, when nobody named one and the type decides it.
+fn placed_by_type(
+    window: WindowId,
+    split: &proto::SplitPane,
+) -> Result<Option<proto::SplitPane>, Box<Response>> {
+    let is_named = !split.daemon_id.is_empty() || !split.new_pane_daemon_id.is_empty();
+    // A helper is made on its parent's machine.
+    if split.r#type.is_empty() || is_named || !split.parent.is_empty() {
+        return Ok(None);
+    }
+    let from = if split.new_tab {
+        tab_target(window, &split.daemon_id, &split.pane_id)?
+    } else {
+        target(window, &split.daemon_id, &split.pane_id)?
+    };
+    let asked = zeno_daemon_proto::TypeOpensOn {
+        r#type: split.r#type.clone(),
+        args_json: split.args_json.clone(),
+    };
+    let opens_on = session::type_opens_on(&from.daemon, asked)
+        .map_err(|why| Box::new(Response::failure(why)))?;
+    Ok(opens_on
+        .map(|daemon| proto::SplitPane { new_pane_daemon_id: daemon.to_string(), ..split.clone() }))
 }
 
 fn check_split_directory(

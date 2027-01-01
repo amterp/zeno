@@ -598,6 +598,9 @@ message SessionRequest {
     CancelCopy cancel_copy = 331;
     // Since 1.32.
     PanesOnScreen panes_on_screen = 350;
+    // Since 1.32. Which machine a new pane of a type opens on when nobody named one. Answered with
+    // OpensOn. A read: it changes nothing and produces no event.
+    TypeOpensOn type_opens_on = 351;
   }
   // Compaction's thresholds until 1.20, which made them the `compaction` plugin's settings
   // (`SetPlugins.settings_json`).
@@ -1966,6 +1969,25 @@ message PanesOnScreen {
   repeated string panes = 1;
 }
 
+// Since 1.32.
+message TypeOpensOn {
+  string type = 1;
+  // The type's arguments as a JSON object, as `PaneRequest.Create.args_json`. Empty: none.
+  string args_json = 2;
+}
+
+// The workstation, for a type that asks for it, or the machine that every file among the arguments
+// is on. All of it empty when neither says, or when this daemon has no such type: the pane then
+// opens where one of no type would. Since 1.32.
+message OpensOn {
+  // The identity of the machine's daemon.
+  string daemon = 1;
+  // The machine's name, for showing.
+  string machine = 2;
+  // It is the daemon that was asked.
+  bool is_this = 3;
+}
+
 // The app showed the human something that asks for them. Information a client may use, which
 // the daemon passes on as `Event.shown` and acts on no further. Answered DONE. Since 1.9.
 message Shown {
@@ -3006,6 +3028,8 @@ message Answer {
     CloseBlocked close_blocked = 127;
     // Since 1.32.
     Copied copied = 130;
+    // Since 1.32.
+    OpensOn opens_on = 131;
   }
 }
 

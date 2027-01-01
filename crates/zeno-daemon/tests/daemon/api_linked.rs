@@ -33,7 +33,7 @@ fn send(pane: &str, text: &str) -> api::request::Request {
     }))
 }
 
-fn made(asked: &ApiAsked) -> api::MadePane {
+pub(crate) fn made(asked: &ApiAsked) -> api::MadePane {
     match &asked.answer.detail {
         Some(api::answer::Detail::Made(made)) => made.clone(),
         _ => panic!("the answer names no pane: {:?}", asked.answer),
