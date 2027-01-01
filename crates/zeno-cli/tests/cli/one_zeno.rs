@@ -2,6 +2,7 @@
 //! though the pane it runs in belongs to another.
 
 use std::os::unix::net::UnixListener;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::mpsc::{self, Receiver};
 
@@ -26,45 +27,49 @@ impl Two {
         let types = [("ZENO_DAEMON_TEST_TYPES", "1")];
         let own = Daemon::start(zeno_harness::built_daemon());
         let other = Daemon::start_with(zeno_harness::built_daemon(), &types);
-        let (window, asked) = window_over(&other);
+        let window = other.root().join("app.sock");
+        let asked = window_at(&window, other.socket_path());
+        let window = window.display().to_string();
         Two { own, other, window, asked }
     }
 
     /// Runs `zeno` in a pane of the own Zeno, naming the other's window.
     fn zeno(&self, arguments: &[&str]) -> Output {
-        self.command(&self.own).args(["--socket", &self.window]).args(arguments).output().unwrap()
-    }
-
-    fn command(&self, daemon: &Daemon) -> Command {
-        let home = daemon.root().join("no-window-here");
-        std::fs::create_dir_all(home.join("state")).unwrap();
-        let mut command = Command::new(env!("CARGO_BIN_EXE_zeno"));
-        command
-            .env_clear()
-            .env("HOME", &home)
-            .env("ZENO_HOME", &home)
-            .env("ZENO_DAEMON_SOCKET", daemon.socket_path())
-            .stdin(Stdio::null());
-        command
+        command(&self.own).args(["--socket", &self.window]).args(arguments).output().unwrap()
     }
 
     /// Makes a pane on the other daemon and returns its id.
     fn made(&self, arguments: &[&str]) -> String {
         let new = ["pane", "new", "--no-window", "--json"];
-        let ran = self.command(&self.other).args(new).args(arguments).output().unwrap();
+        let ran = command(&self.other).args(new).args(arguments).output().unwrap();
         let made: Value = serde_json::from_str(&ok(&ran)).unwrap();
         made["pane"].as_str().unwrap_or_else(|| panic!("{made}")).to_string()
     }
 }
 
-fn window_over(daemon: &Daemon) -> (String, Receiver<SplitPane>) {
-    let path = daemon.root().join("app.sock");
-    let listener = UnixListener::bind(&path).expect("the test root is writable");
+/// `zeno` in an environment that names this daemon, and a home of its own.
+fn command(daemon: &Daemon) -> Command {
+    let home = daemon.root().join("no-window-here");
+    std::fs::create_dir_all(home.join("state")).unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_zeno"));
+    command
+        .env_clear()
+        .env("HOME", &home)
+        .env("ZENO_HOME", &home)
+        .env("ZENO_DAEMON_SOCKET", daemon.socket_path())
+        .stdin(Stdio::null());
+    command
+}
+
+/// A window listening at `path` that says it is attached to the daemon at `daemon`. Returns the
+/// panes it is asked to make.
+fn window_at(path: &Path, daemon: &Path) -> Receiver<SplitPane> {
+    let listener = UnixListener::bind(path).expect("the test root is writable");
     let window = Window {
         name: "window-1".to_string(),
         install: zeno_daemon_proto::install::INSTALL.to_string(),
         daemons: vec![Machine {
-            socket: daemon.socket_path().display().to_string(),
+            socket: daemon.display().to_string(),
             daemon_id: "local".to_string(),
             ..Machine::default()
         }],
@@ -88,7 +93,7 @@ fn window_over(daemon: &Daemon) -> (String, Receiver<SplitPane>) {
             let _ = frame::write_frame(&mut stream, &answer.encode_to_vec());
         }
     });
-    (path.display().to_string(), asked)
+    asked
 }
 
 fn errors(output: &Output) -> String {
@@ -109,7 +114,7 @@ fn a_file_for_a_new_pane_is_named_by_the_daemon_of_the_window_that_makes_it() {
     let asked = two.asked.try_recv().unwrap_or_else(|_| panic!("no pane was asked for: {said}"));
     let given: Value = serde_json::from_str(&asked.args_json).unwrap();
     let held = two.made(&["--type", "test.row", "text=a", "root=/srv/repo"]);
-    let held = ok(&two.command(&two.other).args(["pane", "get", &held, "root"]).output().unwrap());
+    let held = ok(&command(&two.other).args(["pane", "get", &held, "root"]).output().unwrap());
     let held: Value = serde_json::from_str(&held).unwrap();
     assert_eq!(given["root"]["path"], "/srv/repo");
     assert_eq!(given["root"]["daemon"], held["daemon"]);
@@ -136,4 +141,89 @@ fn a_pane_is_used_through_the_window_that_holds_it() {
     assert_eq!(files[0]["path"], json!("/a"));
     let gone = two.zeno(&["pane", "get", "nobody"]);
     assert!(errors(&gone).contains("no pane nobody is open"), "{}", errors(&gone));
+}
+
+/// The home whose windows [`command`] finds by itself.
+fn state_of(daemon: &Daemon) -> PathBuf {
+    let state = daemon.root().join("no-window-here/state");
+    std::fs::create_dir_all(&state).unwrap();
+    state
+}
+
+#[test]
+fn a_window_of_another_daemon_is_passed_over_for_the_daemon_named() {
+    let two = Two::new();
+    let asked = window_at(&state_of(&two.own).join("command-1.sock"), two.other.socket_path());
+    let made = ok(&command(&two.own).args(["pane", "new", "--json"]).output().unwrap());
+    let made: Value = serde_json::from_str(&made).unwrap();
+    assert!(asked.try_recv().is_err(), "the window of the other daemon was asked");
+    let pane = made["pane"].as_str().unwrap();
+    assert!(
+        zeno_harness::requests::snapshot(&mut two.own.connect())
+            .panes
+            .iter()
+            .any(|held| held.pane == pane),
+        "{made}"
+    );
+}
+
+#[test]
+fn a_command_that_finds_no_window_says_which_daemon_it_looked_for() {
+    let two = Two::new();
+    let path = state_of(&two.own).join("command-1.sock");
+    let _asked = window_at(&path, two.other.socket_path());
+    let picture = two.own.root().join("window.png");
+    let mut screenshot = command(&two.own);
+    let refused =
+        screenshot.args(["window", "screenshot", "--out"]).arg(&picture).output().unwrap();
+    assert_eq!(refused.status.code(), Some(1), "{}", errors(&refused));
+    let said = errors(&refused);
+    assert!(said.contains(&two.own.socket_path().display().to_string()), "{said}");
+    assert!(said.contains(&path.display().to_string()), "{said}");
+}
+
+#[test]
+fn a_window_named_by_the_environment_of_another_daemon_is_refused() {
+    let two = Two::new();
+    let commands: [&[&str]; 4] = [
+        &["pane", "new"],
+        &["window"],
+        &["plugin", "list"],
+        &["plugin", "show", "compaction", "--daemon", "local"],
+    ];
+    for words in commands {
+        let mut ran = command(&two.own);
+        let ran = ran.env("ZENO_SOCKET", &two.window).args(words).output().unwrap();
+        let said = errors(&ran);
+        assert_eq!(ran.status.code(), Some(1), "{words:?}: {said}");
+        assert!(said.contains(&two.window), "{words:?}: {said}");
+        let daemon = two.own.socket_path().display().to_string();
+        assert!(said.contains(&daemon), "{words:?}: {said}");
+    }
+    assert!(two.asked.try_recv().is_err());
+}
+
+/// The window is on another machine, which knows this daemon by the near end of its ssh forward.
+#[test]
+fn a_window_forwarded_to_the_daemons_machine_is_one_of_its_own() {
+    let two = Two::new();
+    let beside = two.own.socket_path().with_file_name("window-release-1.sock");
+    let asked = window_at(&beside, Path::new("/laptop/forwarded.sock"));
+    let mut new = command(&two.own);
+    let ran = new.env("ZENO_SOCKET", &beside).args(["pane", "new"]).output().unwrap();
+    assert!(asked.try_recv().is_ok(), "{}", errors(&ran));
+}
+
+/// A newer daemon takes the panes over at the same socket, and a relaunched app listens beside the
+/// socket that its panes were told of.
+#[test]
+fn a_pane_finds_its_window_after_a_handoff_and_a_relaunch() {
+    let mut two = Two::new();
+    let state = state_of(&two.own);
+    let quit = state.join("command-1.sock");
+    let asked = window_at(&state.join("command-2.sock"), two.own.socket_path());
+    two.own.replace(None);
+    let mut new = command(&two.own);
+    let ran = new.env("ZENO_SOCKET", &quit).args(["pane", "new"]).output().unwrap();
+    assert!(asked.try_recv().is_ok(), "{}", errors(&ran));
 }

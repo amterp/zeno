@@ -195,12 +195,13 @@ pub fn survey(
     environment: &BTreeMap<String, String>,
     request: &Request,
 ) -> Vec<(String, Result<Response, Trouble>)> {
-    let surveyed = survey_of(candidates(environment), request, environment);
+    let probed = probe_all(candidates(environment), &probe(environment), ALIVE_WITHIN);
+    let surveyed = survey_of(probed, request, environment);
     let mut answers = surveyed.answers;
     answers.extend(surveyed.missed.into_iter().filter_map(|(path, miss)| match miss {
         // Not an entry. A socket nothing is listening on is a window that has gone, and the
         // file outliving it is ordinary - a killed Zeno never unlinks its own.
-        Miss::Gone(_) | Miss::HungUp(_) => None,
+        Miss::Gone(_) | Miss::HungUp(_) | Miss::Elsewhere(_) => None,
         Miss::Silent(_) | Miss::Forbidden(_) => {
             let said = miss.said(&path);
             Some((path, Err(Trouble::Unreachable(said))))
@@ -236,7 +237,8 @@ impl Surveyed {
 /// caller outside every pane asks of every app. A window that does not answer in time is left out
 /// of the answers.
 pub fn survey_around(environment: &BTreeMap<String, String>, request: &Request) -> Surveyed {
-    let mut surveyed = survey_of(around(environment), request, environment);
+    let probed = probe_all(around(environment), &probe(environment), ALIVE_WITHIN);
+    let mut surveyed = survey_of(only_of_the_daemon(probed, environment), request, environment);
     // Gone, or this would not have been asked around. Said first, as `reach` says it.
     if let Some(own) = environment.get(environment::WINDOW_SOCKET).filter(|path| !path.is_empty())
         && let Err(error) = dial(own)
@@ -246,16 +248,15 @@ pub fn survey_around(environment: &BTreeMap<String, String>, request: &Request) 
     surveyed
 }
 
-/// [`survey`], of these windows: asked what they are showing all at once, and then the request,
-/// one at a time, of each that answered.
+/// [`survey`], of these windows, which were asked what they are showing: the request, one at a time,
+/// of each that answered.
 fn survey_of(
-    windows: Vec<String>,
+    (live, missed): (Vec<Live>, Vec<(String, Miss)>),
     request: &Request,
     environment: &BTreeMap<String, String>,
 ) -> Surveyed {
     let request = from_here(request, environment);
     let probe = probe(environment);
-    let (live, missed) = probe_all(windows, &probe, ALIVE_WITHIN);
     let answers = live
         .into_iter()
         .map(|live| {
@@ -436,6 +437,9 @@ enum Miss {
     Silent(Duration),
     /// It took the connection and hung up without answering, as a window that is quitting does.
     HungUp(String),
+    /// It answered, and shows none of the panes of the daemon at this socket, which
+    /// `$ZENO_DAEMON_SOCKET` names.
+    Elsewhere(String),
 }
 
 impl Miss {
@@ -460,6 +464,11 @@ impl Miss {
             Miss::HungUp(detail) => format!(
                 "the window at {path} hung up without answering ({detail}), as a window that is \
                  quitting does."
+            ),
+            Miss::Elsewhere(daemon) => format!(
+                "the window at {path} is not attached to the zeno-daemon at {daemon}, which \
+                 ${} names, so nothing was sent to it.",
+                crate::daemon::SOCKET
             ),
         }
     }
@@ -512,12 +521,21 @@ fn reach(
     let own = environment.get(environment::WINDOW_SOCKET).filter(|path| !path.is_empty());
     let mut missed = Vec::new();
     if let Some(path) = own {
-        match probed(path, probe, within) {
+        match probed(path, probe, within).and_then(|live| of_the_daemon(live, environment)) {
             Ok(live) => return Ok(live),
+            Err(miss @ Miss::Elsewhere(_)) => {
+                return Err(Trouble::Refused(format!(
+                    "{} That is the window ${} names. Name the window you mean with --socket, or \
+                     unset one of the two.",
+                    miss.said(path),
+                    environment::WINDOW_SOCKET
+                )));
+            }
             Err(miss) => missed.push((path.clone(), miss)),
         }
     }
-    let (live, around_missed) = probe_all(around(environment), probe, within);
+    let (live, around_missed) =
+        only_of_the_daemon(probe_all(around(environment), probe, within), environment);
     missed.extend(around_missed);
     if live.is_empty() {
         return Err(nobody(environment, own.map(String::as_str), &missed));
@@ -526,6 +544,133 @@ fn reach(
     let any_will_do = request.payload.as_ref().is_some_and(zeno_proto::any_window_will_do);
     let subject = subject(request);
     choose(live, subject, any_will_do).map_err(|live| several(&live, subject))
+}
+
+/// The window, unless `$ZENO_DAEMON_SOCKET` names a daemon that it is not attached to. A command
+/// told which daemon it is about would otherwise act on another Zeno.
+fn of_the_daemon(live: Live, environment: &BTreeMap<String, String>) -> Result<Live, Miss> {
+    match live.window() {
+        Some(window) if !shows_the_daemon(&live.path, window, environment) => {
+            let daemon = environment.get(crate::daemon::SOCKET).cloned().unwrap_or_default();
+            Err(Miss::Elsewhere(daemon))
+        }
+        _ => Ok(live),
+    }
+}
+
+/// [`of_the_daemon`], of all that were asked.
+fn only_of_the_daemon(
+    (answered, mut missed): (Vec<Live>, Vec<(String, Miss)>),
+    environment: &BTreeMap<String, String>,
+) -> (Vec<Live>, Vec<(String, Miss)>) {
+    let mut live = Vec::new();
+    for one in answered {
+        let path = one.path.clone();
+        match of_the_daemon(one, environment) {
+            Ok(one) => live.push(one),
+            Err(miss) => missed.push((path, miss)),
+        }
+    }
+    (live, missed)
+}
+
+/// Whether the window at `path` may show panes of the daemon `$ZENO_DAEMON_SOCKET` names, which any
+/// may when it names none.
+///
+/// A window on another machine knows this daemon by the near end of its ssh forward. Its own socket
+/// is forwarded to beside the daemon's, which is how it is known here. A window that lists no daemon
+/// is still starting, and counts.
+pub(crate) fn shows_the_daemon(
+    path: &str,
+    window: &zeno_proto::Window,
+    environment: &BTreeMap<String, String>,
+) -> bool {
+    use std::path::Path;
+    let Some(daemon) = environment.get(crate::daemon::SOCKET).filter(|path| !path.is_empty())
+    else {
+        return true;
+    };
+    let real = |path: &str| std::fs::canonicalize(path).unwrap_or_else(|_| path.into());
+    let daemon = real(daemon);
+    let mut attached =
+        window.daemons.iter().filter(|machine| !machine.socket.is_empty()).peekable();
+    let path = Path::new(path);
+    let is_forwarded =
+        path.file_name().is_some_and(|name| name.to_string_lossy().starts_with("window-"))
+            && path.parent().map(|parent| real(&parent.to_string_lossy())).as_deref()
+                == daemon.parent();
+    is_forwarded
+        || attached.peek().is_none()
+        || attached.any(|machine| real(&machine.socket) == daemon)
+}
+
+/// The environment that a pane of the Zeno with a window at `socket` has: what a command names with
+/// `--socket`, for the part of it that asks the daemon. The pane this runs in is left out of it
+/// unless its daemon is that Zeno's too.
+pub(crate) fn environment_of(
+    socket: &str,
+    environment: &BTreeMap<String, String>,
+) -> Result<BTreeMap<String, String>, Trouble> {
+    let answer = ask_within(&crate::read_window(), Some(socket), environment, PATIENCE)?;
+    let Some(response::Payload::Window(window)) = answer.payload else {
+        return Err(Trouble::Unanswered(format!(
+            "the window at {socket} did not say which daemons it is attached to"
+        )));
+    };
+    environment_in(socket, &window, environment)
+}
+
+fn environment_in(
+    socket: &str,
+    window: &zeno_proto::Window,
+    environment: &BTreeMap<String, String>,
+) -> Result<BTreeMap<String, String>, Trouble> {
+    let mut of_it = environment.clone();
+    of_it.insert(environment::WINDOW_SOCKET.to_string(), socket.to_string());
+    let names_a_daemon =
+        environment.get(crate::daemon::SOCKET).is_some_and(|socket| !socket.is_empty());
+    if names_a_daemon && shows_the_daemon(socket, window, environment) {
+        return Ok(of_it);
+    }
+    let here =
+        |machine: &&zeno_proto::Machine| machine.host.is_empty() && !machine.socket.is_empty();
+    let Some(machine) = window.daemons.iter().find(here) else {
+        return Err(Trouble::Refused(format!(
+            "the Zeno at {socket} is attached to no daemon on this machine"
+        )));
+    };
+    of_it.insert(crate::daemon::SOCKET.to_string(), machine.socket.clone());
+    if names_a_daemon {
+        of_it.remove(environment::PANE_NAME);
+    }
+    Ok(of_it)
+}
+
+/// [`environment_of`] the window that a command sent to no particular one reaches, where nothing
+/// says which daemon it is about. Unchanged when no window answers.
+fn environment_reached(environment: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+    if environment.get(crate::daemon::SOCKET).is_some_and(|socket| !socket.is_empty()) {
+        return environment.clone();
+    }
+    let reached = ask_routed(&crate::read_window(), None, environment, PATIENCE);
+    let Ok((socket, Response { payload: Some(response::Payload::Window(window)) })) = reached
+    else {
+        return environment.clone();
+    };
+    environment_in(&socket, &window, environment).unwrap_or_else(|_| environment.clone())
+}
+
+/// The environment of the Zeno that a request goes to: the one at `named`, or the one it reaches.
+pub(crate) fn environment_asked(
+    named: Option<&str>,
+    no_window: bool,
+    environment: &BTreeMap<String, String>,
+) -> Result<BTreeMap<String, String>, Trouble> {
+    match named {
+        Some(socket) => environment_of(socket, environment),
+        None if no_window => Ok(environment.clone()),
+        None => Ok(environment_reached(environment)),
+    }
 }
 
 /// The window to ask among several that answered: the first holding what the request is about,
@@ -684,6 +829,21 @@ fn nobody(
             beside.iter().map(|(path, _)| *path).collect::<Vec<_>>().join(", ")
         ),
     };
+    let elsewhere: Vec<&str> = missed
+        .iter()
+        .filter(|(_, miss)| matches!(miss, Miss::Elsewhere(_)))
+        .map(|(path, _)| path.as_str())
+        .collect();
+    if !elsewhere.is_empty() {
+        let daemon = environment.get(crate::daemon::SOCKET).cloned().unwrap_or_default();
+        let reason = format!(
+            "no Zeno window is attached to the zeno-daemon at {daemon}, which ${} names.{also} \
+             Listening for another daemon: {}. Name a window with --socket to ask it instead.",
+            crate::daemon::SOCKET,
+            elsewhere.join(", ")
+        );
+        return Trouble::NoWindow { reason, silent };
+    }
     let pane = environment.get(environment::PANE_NAME).filter(|pane| !pane.is_empty());
     let socket = environment::WINDOW_SOCKET;
     let reason = match (own, missed.iter().find(|(path, _)| Some(path.as_str()) == own)) {

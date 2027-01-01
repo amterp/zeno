@@ -698,7 +698,9 @@ zeno.action("placed", { title = "Placed", run_on = "workstation" },
         })),
         daemon_proto::Outcome::Done,
     );
-    let app = window_over_ssh(&laptop, &ssh, Some((pane, &command)));
+    let window = window_over_ssh(&laptop, &ssh, Some((pane, &command)));
+    let app = ssh.socket_path().with_file_name("window-release-1.sock");
+    std::os::unix::fs::symlink(window, &app).unwrap();
     let from_ssh = |args: &[&str]| {
         let mut cli = Command::new(env!("CARGO_BIN_EXE_zeno"));
         cli.args(args)

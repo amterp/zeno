@@ -206,6 +206,20 @@ fn run_command<W: Write>(
         return report(&trouble, json, errors);
     }
 
+    let of_the_named;
+    let daemons_environment = match &named {
+        Some(socket) if invocation.asking.asks_a_pane_type() => {
+            match dial::environment_of(socket, environment) {
+                Ok(found) => {
+                    of_the_named = found;
+                    &of_the_named
+                }
+                Err(trouble) => return report(&trouble, json, errors),
+            }
+        }
+        _ => environment,
+    };
+
     let mut request = match invocation.asking {
         args::Asking::Ui(command) => {
             return match ui::run(command, environment, here, out) {
@@ -414,7 +428,8 @@ fn run_command<W: Write>(
             };
         }
         args::Asking::PaneType(task) => {
-            return finish(pane_type::run(task, here, environment, json), json, out, errors);
+            let ran = pane_type::run(task, here, daemons_environment, json);
+            return finish(ran, json, out, errors);
         }
         args::Asking::Send(request) => request,
         args::Asking::ReorderTab(reorder) => {
@@ -445,33 +460,22 @@ fn run_command<W: Write>(
             );
         }
         args::Asking::RestartPaneType { pane, start_over } => {
-            if named.is_some() {
-                let trouble = Trouble::Refused(
-                    "pane restart-type asks the daemon. Use ZENO_DAEMON_SOCKET to select it."
-                        .into(),
-                );
-                return report(&trouble, json, errors);
-            }
-            let answer = workspace::restart_type(environment, &pane, start_over);
+            let answer = workspace::restart_type(daemons_environment, &pane, start_over);
             return finish(
-                answer.and_then(|response| answer_here(&response, json, environment)),
+                answer.and_then(|response| answer_here(&response, json, daemons_environment)),
                 json,
                 out,
                 errors,
             );
         }
         args::Asking::WorkspaceNewPane { mut request, focus, from_pane, explicit_pane } => {
+            let environment = daemons_environment;
+            // The pane this runs in is no pane of a Zeno named with --socket.
+            let from_pane = from_pane
+                .filter(|_| explicit_pane || environment.contains_key(environment::PANE_NAME));
             let r#type = request.r#type.clone().unwrap_or_default();
             let args_json = &mut request.args_json;
             if let Err(trouble) = pane_type::read_files(&r#type, args_json, here, environment) {
-                return report(&trouble, json, errors);
-            }
-            if named.is_some() {
-                let trouble = Trouble::Refused(
-                    "pane.new placement asks the workstation daemon. Use ZENO_DAEMON_SOCKET to \
-                     select it."
-                        .into(),
-                );
                 return report(&trouble, json, errors);
             }
             let answer = workspace::new_pane(
@@ -646,10 +650,16 @@ fn run_command<W: Write>(
     };
 
     if let Some(zeno_proto::request::Payload::SplitPane(split)) = &mut request.payload
-        && let Err(trouble) =
-            pane_type::read_files(&split.r#type, &mut split.args_json, here, environment)
+        && !split.r#type.is_empty()
+        && !split.args_json.is_empty()
     {
-        return report(&trouble, json, errors);
+        let asked = dial::environment_asked(named.as_deref(), no_window, environment);
+        let read = asked.and_then(|asked| {
+            pane_type::read_files(&split.r#type, &mut split.args_json, here, &asked)
+        });
+        if let Err(trouble) = read {
+            return report(&trouble, json, errors);
+        }
     }
 
     if (no_window || named.is_none())
@@ -972,8 +982,8 @@ fn after_window_missed(
     {
         return answer.map(|response| windowless::Answered::Response(Box::new(response)));
     }
-    if let Some(reason) = windowless::canvas_needs_window(request) {
-        return Err(Trouble::Refused(reason.into()));
+    if let Some(needed) = windowless::canvas_needs_window(request) {
+        return Err(Trouble::Refused(format!("{needed}, and {reason}")));
     }
     if !windowless::can_answer(request) {
         return Err(Trouble::Unreachable(format!("{reason} {WITHOUT_A_WINDOW}")));

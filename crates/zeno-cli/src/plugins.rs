@@ -196,7 +196,9 @@ fn targets(
     use zeno_proto::response::Payload;
     let window = match dial::ask_routed(&crate::read_window(), named, environment, WINDOW_PATIENCE)
     {
-        Err(trouble) if named.is_some() => return Err(trouble),
+        Err(trouble) if named.is_some() || matches!(trouble, Trouble::Refused(_)) => {
+            return Err(trouble);
+        }
         window => window,
     };
     if let Ok((socket, zeno_proto::Response { payload: Some(Payload::Window(window)) })) = window {
@@ -1087,7 +1089,8 @@ fn run_action_task(
     };
     if !args.is_empty() {
         let declared = declared_args(&target, action);
-        let named = crate::pane_type::name_files(&mut args, &declared, here, environment);
+        let named = dial::environment_asked(socket, no_window, environment)
+            .and_then(|asked| crate::pane_type::name_files(&mut args, &declared, here, &asked));
         if let Err(trouble) = named {
             return crate::report(&trouble, json_mode, errors);
         }
@@ -1325,15 +1328,17 @@ pub(crate) fn resolve_daemon(
         return target_named(daemon.unwrap_or(first_local), &window, socket, environment);
     }
     if let Some(named) = daemon {
-        if !no_window
-            && let Ok((
-                socket,
-                zeno_proto::Response {
-                    payload: Some(zeno_proto::response::Payload::Window(window)),
-                },
-            )) = dial::ask_routed(&crate::read_window(), socket, environment, WINDOW_PATIENCE)
-        {
-            return target_named(named, &window, &socket, environment);
+        if !no_window {
+            match dial::ask_routed(&crate::read_window(), socket, environment, WINDOW_PATIENCE) {
+                Ok((
+                    socket,
+                    zeno_proto::Response {
+                        payload: Some(zeno_proto::response::Payload::Window(window)),
+                    },
+                )) => return target_named(named, &window, &socket, environment),
+                Err(trouble @ Trouble::Refused(_)) => return Err(trouble),
+                _ => {}
+            }
         }
         if named != "local" {
             return Err(Trouble::Refused(format!(

@@ -15,9 +15,10 @@ pane's `type`, and these commands use what the type declares:
     zeno pane next-event otter            wait for an event, or for a field to change
 
 The names `sort`, `path` and `opened` below stand for whatever `describe` lists. Each command asks the
-daemon, so it works with no window open, and on a pane of a linked machine too. A terminal declares
-nothing, and `describe` says so. Use `zeno pane send`, `read` and `wait` on a pane with a shell.
-`send` and `read` work on a pane that draws rows as well.
+daemon, so it works with no window open, and on a pane of a linked machine too. With `--socket`, it
+asks the daemon of the Zeno whose window that is. A terminal declares nothing, and `describe` says so.
+Use `zeno pane send`, `read` and `wait` on a pane with a shell. `send` and `read` work on a pane that
+draws rows as well.
 
 Add `--json` to any of them for the message that the API gives (`zeno docs api`).
 

@@ -178,7 +178,16 @@ names its tab or pane goes to either, a change that names nothing refuses rather
 `zeno window` answers for both, headed by which app each answer is from. `zeno pane read`
 answers from the app holding the pane, and `zeno daemons` answers for both. `--socket PATH` names one
 outright, and no other is asked or started. A command that no window carries out, such as `zeno msg`
-or `zeno ui`, refuses `--socket`; `ZENO_DAEMON_SOCKET` says which daemon it is for.
+or `zeno ui`, refuses `--socket`; `ZENO_DAEMON_SOCKET` says which daemon it is for. `zeno pane
+describe`, `get`, `items`, `call`, `next-event` and `restart-type` take either one.
+
+When `ZENO_DAEMON_SOCKET` names a daemon and `--socket` is not given, only windows attached to that
+daemon are asked, so that one command never acts on two Zenos. With no such window, a command does
+what it does with no window open: `zeno pane new` makes its pane on the daemon named, `zeno window`
+shows what that daemon holds, and a command that needs a window, such as `zeno window screenshot`,
+is refused and says which daemon it looked for. A `ZENO_SOCKET` naming a window of another
+daemon is refused. `zeno window list` still lists every window. A pane's environment names its own
+daemon and window, so nothing needs setting there.
 
 `zeno window list` lists the open windows under this `ZENO_HOME`, marking the one this command is
 running in, and `--closed` the closed ones. A Zeno launched with a home of its own is not in that
