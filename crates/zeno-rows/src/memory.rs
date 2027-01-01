@@ -340,10 +340,12 @@ fn item_bytes(item: &Item) -> usize {
         Item::Made(made) => {
             let Made { key, row: Row { spans, right, file, link }, text, value } = &**made;
             let leads_to = |file: &Option<FileRef>, link: &Option<String>| {
-                let file = file.as_ref().map_or(0, |FileRef { daemon, machine, path, .. }| {
-                    daemon.len() + machine.len() + path.len()
-                });
-                file + link.as_ref().map_or(0, String::len)
+                file.as_ref().map_or(0, file_bytes) + link.as_ref().map_or(0, String::len)
+            };
+            let key = match key {
+                Key::File(file) => file_bytes(file),
+                Key::Text(text) => text.len(),
+                Key::Number(_) => 0,
             };
             let spans = spans.iter().chain(right).map(|Span { text, file, link, .. }| {
                 size_of::<Span>() + text.len() + leads_to(file, link)
@@ -351,11 +353,15 @@ fn item_bytes(item: &Item) -> usize {
             let row = spans.sum::<usize>() + leads_to(file, link);
             let value = value.as_deref().map_or(0, fields_bytes);
             let text = text.as_ref().map_or(0, String::len);
-            size_of::<Made>() + key.text().len() + row + text + value
+            size_of::<Made>() + key + row + text + value
         }
         Item::Entry { .. } | Item::Line { .. } => 0,
     };
     size_of::<Item>() + holds
+}
+
+fn file_bytes(FileRef { daemon, machine, path, .. }: &FileRef) -> usize {
+    daemon.len() + machine.len() + path.len()
 }
 
 fn fields_bytes(fields: &JsonMap) -> usize {
