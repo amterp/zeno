@@ -208,4 +208,11 @@ fn a_pressed_row_keeps_its_file_while_the_click_moves_the_rows() {
     button(proto::MouseAction::Release);
     let is_drawn = || second_row(&mut control).as_deref() == Some("/n1");
     until("the row to stand for what it shows again", is_drawn, ());
+
+    button(proto::MouseAction::Press);
+    until("the line to go", || !screen_text(&mut control, "items").contains("more"), ());
+    assert_eq!(second_row(&mut control).as_deref(), Some("/n1"));
+    // Its release never comes.
+    let is_drawn = || second_row(&mut control).as_deref() == Some("/n2");
+    until("the row to stand for what it shows once more", is_drawn, ());
 }
