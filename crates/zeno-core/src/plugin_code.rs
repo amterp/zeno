@@ -228,8 +228,8 @@ pub struct Listed {
 
 /// The files of the `user` plugin in `directory`: the `init.lua`, which is the file at `init`, the
 /// `panes/` with the modules in its folders, and, when there is either, the `.lua` files beside
-/// them and the `tests/`. Nothing else, since `directory` can be Zeno's home, whose other folders
-/// hold no plugin code.
+/// them and the `tests/`. Not the programs that its pane types run. Nothing else, since `directory`
+/// can be Zeno's home, whose other folders hold no plugin code.
 pub fn user_files(directory: &Path, init: &Path) -> Listed {
     let mut listed = Listed::default();
     if init.try_exists().unwrap_or(true) {
@@ -245,6 +245,7 @@ pub fn user_files(directory: &Path, init: &Path) -> Listed {
         listed.add(directory, "", false, &is_beside);
         listed.add(&directory.join("tests"), "tests/", false, &is_lua);
     }
+    listed.leave_out_programs(directory);
     listed
 }
 
@@ -253,16 +254,21 @@ pub fn user_files(directory: &Path, init: &Path) -> Listed {
 pub fn plugin_files(directory: &Path) -> Listed {
     let mut listed = Listed::default();
     listed.add(directory, "", true, &|_| true);
-    let programs = programs_of(directory);
-    if !programs.is_empty() {
-        listed.files.retain(|(_, path)| {
-            !std::fs::canonicalize(path).is_ok_and(|path| programs.contains(&path))
-        });
-    }
+    listed.leave_out_programs(directory);
     listed
 }
 
 impl Listed {
+    /// Takes out the programs that the pane types of the plugin in `directory` run.
+    fn leave_out_programs(&mut self, directory: &Path) {
+        let programs = programs_of(directory);
+        if !programs.is_empty() {
+            self.files.retain(|(_, path)| {
+                !std::fs::canonicalize(path).is_ok_and(|path| programs.contains(&path))
+            });
+        }
+    }
+
     /// Adds the files in `directory`, and those in its folders if `with_folders`, whose path from
     /// it `is_wanted`. A directory that is not there has none.
     fn add(

@@ -261,7 +261,10 @@ fn read_user_files(
     if !may_lack_init {
         std::fs::metadata(init).map_err(|error| unreadable(init, &error))?;
     }
-    let mut files = read_listed(user_files(directory, init))?;
+    let listed = user_files(directory, init);
+    // The app pushes an empty one in its place, and a daemon counts it.
+    let missing_init = usize::from(listed.files.iter().all(|(name, _)| name != "init.lua"));
+    let mut files = read_listed(listed, missing_init)?;
     files.entry("init.lua".to_string()).or_default();
     Ok(files)
 }
@@ -330,19 +333,19 @@ fn read_plugin_files(directory: &Path) -> Result<BTreeMap<String, String>, LoadE
             )));
         }
     }
-    read_listed(listed)
+    read_listed(listed, 0)
 }
 
 /// The text of each listed file that the runtime loads. The others count toward the limits, as
-/// they do in a daemon.
-fn read_listed(listed: Listed) -> Result<BTreeMap<String, String>, LoadError> {
+/// they do in a daemon, and so do `held_besides` more.
+fn read_listed(listed: Listed, held_besides: usize) -> Result<BTreeMap<String, String>, LoadError> {
     if let Some((path, error)) = listed.unlisted.first() {
         return Err(unreadable(path, error));
     }
     let mut files = BTreeMap::new();
     let mut total = 0;
     for (held, (name, path)) in listed.files.into_iter().enumerate() {
-        check_size(&path, held, &mut total)?;
+        check_size(&path, held_besides + held, &mut total)?;
         if is_loaded(&name) {
             files.insert(name, read_text(&path)?);
         }
