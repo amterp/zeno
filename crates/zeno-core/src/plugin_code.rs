@@ -7,7 +7,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use crate::file_ref::normalized;
 use crate::plugin_manifest::Manifest;
 use crate::plugin_setting::SettingSpec;
 
@@ -266,23 +265,28 @@ fn files_in(directory: &Path, endings: &[&str]) -> (Vec<PathBuf>, Option<std::io
     (found, unlisted)
 }
 
-/// The programs inside the plugin in `directory` that its pane types run, by their paths there.
-fn programs_of(directory: &Path) -> BTreeSet<String> {
-    let (types, _) = files_in(&directory.join("panes"), &[".toml"]);
-    let program = |path: &PathBuf| {
+/// The programs inside the plugin in `directory` that its pane types run, each by its one real path,
+/// however the type spells it.
+fn programs_of(directory: &Path) -> BTreeSet<PathBuf> {
+    let Ok(types) = std::fs::read_dir(directory.join("panes")) else { return BTreeSet::new() };
+    let program = |path: PathBuf| {
         let read: toml::Table = std::fs::read_to_string(path).ok()?.parse().ok()?;
         let beside = read.get("command")?.as_array()?.first()?.as_str()?.strip_prefix("./")?;
-        Some(normalized(beside).trim_start_matches('/').to_string())
+        std::fs::canonicalize(directory.join(beside)).ok()
     };
-    types.iter().filter_map(program).collect()
+    let types = types.flatten().map(|entry| entry.path());
+    types
+        .filter(|path| path.extension().is_some_and(|ending| ending == "toml"))
+        .filter_map(program)
+        .collect()
 }
 
-/// Every file under `directory` but `left_out`, by its path from `root`. Hidden files and
+/// Every file under `directory` but the `programs`, by its path from `root`. Hidden files and
 /// directories, an editor's swap file among them, are left out too.
 fn read_tree(
     root: &Path,
     directory: &Path,
-    left_out: &BTreeSet<String>,
+    programs: &BTreeSet<PathBuf>,
     files: &mut BTreeMap<String, Vec<u8>>,
 ) -> std::io::Result<()> {
     for entry in std::fs::read_dir(directory)? {
@@ -292,17 +296,19 @@ fn read_tree(
         }
         let path = entry.path();
         if entry.file_type()?.is_dir() {
-            read_tree(root, &path, left_out, files)?;
+            read_tree(root, &path, programs, files)?;
         } else {
+            let is_program = !programs.is_empty()
+                && std::fs::canonicalize(&path).is_ok_and(|path| programs.contains(&path));
+            if is_program {
+                continue;
+            }
             let relative = path.strip_prefix(root).unwrap_or(&path);
             let parts: Vec<String> = relative
                 .components()
                 .map(|part| part.as_os_str().to_string_lossy().into_owned())
                 .collect();
-            let name = parts.join("/");
-            if !left_out.contains(&name) {
-                files.insert(name, std::fs::read(&path)?);
-            }
+            files.insert(parts.join("/"), std::fs::read(&path)?);
         }
     }
     Ok(())
