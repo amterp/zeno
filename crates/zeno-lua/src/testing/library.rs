@@ -136,6 +136,11 @@ fn pane_to_id(value: Json) -> Json {
 }
 
 fn fields(lua: &Lua, what: &str, value: &Value) -> mlua::Result<JsonMap> {
+    let given = fields_as_given(lua, what, value)?;
+    Ok(given.into_iter().map(|(key, value)| (key, pane_to_id(value))).collect())
+}
+
+fn fields_as_given(lua: &Lua, what: &str, value: &Value) -> mlua::Result<JsonMap> {
     let json = match value {
         Value::Nil => return Ok(JsonMap::new()),
         Value::Table(_) => lua_to_json(value)
@@ -148,9 +153,7 @@ fn fields(lua: &Lua, what: &str, value: &Value) -> mlua::Result<JsonMap> {
         }
     };
     match json {
-        Json::Object(fields) => {
-            Ok(fields.into_iter().map(|(key, value)| (key, pane_to_id(value))).collect())
-        }
+        Json::Object(fields) => Ok(fields),
         Json::Array(items) if items.is_empty() => Ok(JsonMap::new()),
         _ => Err(failed(
             lua,
@@ -1233,7 +1236,15 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
                     "reason".to_string(),
                     Json::from(reason.to_str()?.to_string()),
                 )]),
-                other => fields(lua, "t.finish", other)?,
+                other => {
+                    let given = fields_as_given(lua, "t.finish", other)?;
+                    // A method may return what reads like a pane.
+                    let read = |(key, value): (String, Json)| match key.as_str() {
+                        "result" => (key, value),
+                        _ => (key, pane_to_id(value)),
+                    };
+                    given.into_iter().map(read).collect()
+                }
             };
             if let Some(unknown) = why.keys().find(|key| {
                 ![

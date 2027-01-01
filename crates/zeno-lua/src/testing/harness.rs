@@ -108,12 +108,12 @@ fn ending_detail(
     use zeno_verbs::Outcome as Ended;
     let made = (fields.pane, fields.callsign, fields.revision, fields.window, fields.tab);
     let forwarded_fields = (fields.id, fields.listen, fields.url);
+    let is_done_with_no_other = outcome == Ended::Done
+        && made == (None, None, None, None, None)
+        && forwarded_fields == (None, None, None)
+        && fields.message.is_none();
     if let Some(helpers) = &fields.helpers {
-        if outcome != Ended::Done
-            || made != (None, None, None, None, None)
-            || forwarded_fields != (None, None, None)
-            || fields.message.is_some()
-        {
+        if !is_done_with_no_other || fields.returned.is_some() {
             return Err("t.finish: `helpers` is only valid on a `done` ending, with no other \
                         detail field"
                 .to_string());
@@ -121,11 +121,7 @@ fn ending_detail(
         return Ok(Some(Detail::Adopted { helpers: helpers.clone() }));
     }
     if let Some((result, revision)) = &fields.returned {
-        if outcome != Ended::Done
-            || made != (None, None, None, None, None)
-            || forwarded_fields != (None, None, None)
-            || fields.message.is_some()
-        {
+        if !is_done_with_no_other {
             return Err("t.finish: a call's `result` and `revision` are only valid on a `done` \
                         ending, with no other detail field"
                 .to_string());
