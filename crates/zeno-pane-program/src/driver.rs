@@ -620,6 +620,7 @@ impl Driver {
             return Err(format!("`handled` is {handled}, and the last message was {}", self.seq));
         }
         let was = self.state.fields.clone();
+        let focus_was = self.state.focus().map(str::to_string);
         self.set_fields(fields, handled)?;
         let set = self.state.fields.clone();
         let mut focus_known = self.state.focus().map(str::to_string);
@@ -658,6 +659,12 @@ impl Driver {
         self.news.title = update.title.or(self.news.title.take());
         self.news.notice = update.notice.or(self.news.notice.take());
         self.tell_changed(&set, focus_known.as_deref());
+        if self.state.focus() != focus_was.as_deref() {
+            // They were meant for the piece that had the keys.
+            for queued in self.kept_inputs.drain(..) {
+                queued.ignored();
+            }
+        }
         self.is_changed = true;
         Ok(())
     }
