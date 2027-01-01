@@ -89,3 +89,21 @@ fn the_workstation_says_where_a_type_opens_for_a_pane_on_an_ssh_machine_too() {
     let Some(response::Payload::Made(home)) = answered else { panic!("{answered:?}") };
     assert!(holds(machines.laptop(), &home.pane_id));
 }
+
+/// As for a pane of no type, and the pane named need not be the one with the keyboard.
+#[test]
+fn a_tab_of_a_type_starts_where_the_pane_it_is_made_from_is() {
+    let _turn = zeno::testing::fresh_session();
+    let machines = Machines::start("");
+    machines.add_type("home", HOME);
+    let directory = |pane: &str| {
+        let held = snapshot(&mut machines.laptop().connect()).panes;
+        held.into_iter().find(|held| held.pane == pane).map(|held| held.directory)
+    };
+    let elsewhere = SplitPane { cwd: "/usr".into(), take_focus: true, ..split("p1", "", None) };
+    let elsewhere = made(&elsewhere);
+    until("the other pane to be there", || directory(&elsewhere).as_deref() == Some("/usr"), ());
+
+    let tab = SplitPane { new_tab: true, ..split("p1", "user.home", None) };
+    assert_eq!(directory(&made(&tab)), directory("p1"));
+}
