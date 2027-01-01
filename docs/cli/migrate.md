@@ -178,8 +178,7 @@ error that names the new method.
 `directory` is nil in Lua. It was an empty string. This holds wherever Lua has a pane: `zeno.pane`,
 `zeno.panes`, `zeno.pane.reopenable`, and the `from`, `to` and `last` of events. In a plugin's tests,
 `t.pane{ content = "web" }` without a `directory` has none either. A filter for `directory = "/"` no
-longer matches such a pane. The API, `zeno window --json` and `zeno events --json` still say an
-empty string.
+longer matches such a pane. The API and `zeno events --json` still say an empty string.
 
 **Who is affected:** plugins and `init.lua` files that compare a pane's `directory` with `""`, or use
 it as text without a check. Joining nil to a string raises an error.
