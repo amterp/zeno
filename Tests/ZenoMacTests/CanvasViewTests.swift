@@ -1260,6 +1260,30 @@ struct CanvasViewTests {
     }
   }
 
+  @Test("a page may take the keyboard for a click on it, and not for one beside it")
+  func onlyAClickOnThePageGivesItTheKeyboard() throws {
+    let canvas = makeCanvas(TestCanvasSource(), TestCanvasBrowser())
+    defer { canvas.tearDown() }
+    let window = KeyboardWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.titled],
+      backing: .buffered, defer: true)
+    canvas.frame = NSRect(x: 0, y: 0, width: 400, height: 300)
+    try #require(window.contentView).addSubview(canvas)
+    let page = WKWebView(frame: NSRect(x: 200, y: 0, width: 200, height: 300))
+    canvas.addSubview(page)
+    var granted: [Bool] = []
+    canvas.onClick = { granted.append(window.makeFirstResponder(page)) }
+    for x in [100, 300] {
+      let click = try #require(
+        NSEvent.mouseEvent(
+          with: .leftMouseDown, location: NSPoint(x: x, y: 150), modifierFlags: [], timestamp: 0,
+          windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+          pressure: 1))
+      window.sendEvent(click)
+    }
+    #expect(granted == [false, true])
+  }
+
   @Test("window key routing follows the canvas's actual first responder")
   func keysFollowAppKitFocus() async throws {
     let source = TestCanvasSource()
