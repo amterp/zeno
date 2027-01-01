@@ -136,6 +136,9 @@ type Page struct {
 	From     int             `json:"from"`
 	Items    []Item          `json:"items"`
 	At       json.RawMessage `json:"at,omitempty"`
+	// Empty for a page that is ready.
+	State string `json:"-"`
+	Error string `json:"-"`
 }
 
 // Item is an entry of a directory.
@@ -187,6 +190,8 @@ type browser struct {
 	waiting map[int64]func(Answer)
 	// The request that had Zeno open the directory.
 	entries int64
+	// Zeno is opening a viewer.
+	opening bool
 	// The last ask for the screen, the request that reads for it, and when that is slow.
 	screen  Told
 	reading int64
@@ -287,7 +292,7 @@ func (b *browser) goTo(root File, selected *File, filter string, more object) {
 		if b.entries != 0 {
 			b.send(object{"type": "cancel", "id": b.entries})
 		}
-		b.screen, b.shown, b.slow = Told{}, Page{}, nil
+		b.screen, b.reading, b.shown, b.slow = Told{}, 0, Page{}, nil
 		b.entries = b.request(object{"type": "open_list", "file": root}, func(Answer) {})
 	}
 	b.update(more)
@@ -309,7 +314,7 @@ func (b *browser) ask(told Told) {
 		b.readScreen()
 		return
 	}
-	b.read(told, func(page object) { b.send(page) })
+	b.read(told, func(page Page) { b.send(page.answers(told.Seq)) })
 }
 
 func (b *browser) readScreen() {
@@ -318,42 +323,47 @@ func (b *browser) readScreen() {
 	}
 	asked := b.screen
 	var reading int64
-	reading = b.read(asked, func(page object) {
-		if reading == b.reading {
-			b.slow = nil
-			b.send(page)
+	reading = b.read(asked, func(page Page) {
+		// A newer read took the place of this one, or the list shows another directory.
+		if reading != b.reading {
+			return
 		}
+		b.slow, b.shown = nil, page
+		b.send(page.answers(asked.Seq))
 	})
 	b.reading = reading
 }
 
-// read has Zeno read the entries for an ask, and gives `done` the page that answers it.
-func (b *browser) read(asked Told, done func(object)) int64 {
+// read has Zeno read the entries for an ask.
+func (b *browser) read(asked Told, done func(Page)) int64 {
 	request := object{"type": "read_list", "list": b.entries, "filter": asked.Filter, "find": asked.Find,
 		"from": asked.From, "count": asked.Count, "screen": asked.Screen, "reload": asked.Reload}
 	return b.request(request, func(answer Answer) {
 		if !answer.OK {
-			done(object{"type": "page", "ask": asked.Seq, "state": "failed", "error": answer.Error,
-				"total": 0, "matching": 0, "from": 0, "items": []Item{}})
+			done(Page{State: "failed", Error: answer.Error})
 			return
 		}
 		var page Page
 		if err := json.Unmarshal(answer.Result, &page); err != nil {
 			log.Printf("the entries could not be read: %v", err)
 		}
-		if asked.Screen {
-			b.shown = page
-		}
-		done(page.answers(asked.Seq, "ready"))
+		done(page)
 	})
 }
 
-func (p Page) answers(ask int64, state string) object {
+// answers is the message that gives the page to Zeno.
+func (p Page) answers(ask int64) object {
 	if p.Items == nil {
 		p.Items = []Item{}
 	}
-	page := object{"type": "page", "ask": ask, "state": state, "total": p.Total, "matching": p.Matching,
-		"from": p.From, "items": p.Items}
+	page := object{"type": "page", "ask": ask, "total": p.Total, "matching": p.Matching, "from": p.From,
+		"items": p.Items}
+	if p.State != "" {
+		page["state"] = p.State
+	}
+	if p.Error != "" {
+		page["error"] = p.Error
+	}
 	if p.At != nil {
 		page["at"] = p.At
 	}
@@ -376,7 +386,8 @@ func (b *browser) sayLoading() {
 	b.slow = nil
 	last := b.shown
 	last.Items = last.Items[:min(len(last.Items), b.screen.Count)]
-	b.send(last.answers(b.screen.Seq, "loading"))
+	last.State, last.Error = "loading", ""
+	b.send(last.answers(b.screen.Seq))
 }
 
 // enter goes into the selected directory, or shows the selected file beside the browser.
@@ -393,18 +404,30 @@ func (b *browser) enter() {
 		return
 	}
 	b.update(object{"events": []object{{"name": "opened", "value": object{"file": file}}}})
-	b.show(file, func() {
-		viewer := object{"type": "open_pane", "pane_type": "files.viewer", "args": object{"file": file}, "split": "right"}
-		b.request(viewer, func(answer Answer) {
-			if !answer.OK {
-				b.update(object{"notice": answer.Error})
-				return
-			}
-			var made struct{ Pane string }
-			_ = json.Unmarshal(answer.Result, &made)
-			b.fields.Viewer = &made.Pane
-			b.update(object{"fields": object{"viewer": made.Pane}})
-		})
+	b.show(file, func() { b.openViewer(file) })
+}
+
+// openViewer shows a file in a new viewer. The file is then the one that is selected by the time the
+// viewer is there.
+func (b *browser) openViewer(file File) {
+	if b.opening || b.fields.Viewer != nil {
+		return
+	}
+	b.opening = true
+	viewer := object{"type": "open_pane", "pane_type": "files.viewer", "args": object{"file": file}, "split": "right"}
+	b.request(viewer, func(answer Answer) {
+		b.opening = false
+		if !answer.OK {
+			b.update(object{"notice": answer.Error})
+			return
+		}
+		var made struct{ Pane string }
+		_ = json.Unmarshal(answer.Result, &made)
+		b.fields.Viewer = &made.Pane
+		b.update(object{"fields": object{"viewer": made.Pane}})
+		if now := b.fields.Selected; now != nil && now.Path != file.Path {
+			b.show(b.shown.entry(*now), nil)
+		}
 	})
 }
 
@@ -419,14 +442,18 @@ func (b *browser) show(file File, gone func()) {
 	if file.Kind != "file" {
 		return
 	}
-	call := object{"type": "call", "pane": *b.fields.Viewer, "method": "show", "args": object{"file": file}, "latest": true}
+	viewer := *b.fields.Viewer
+	call := object{"type": "call", "pane": viewer, "method": "show", "args": object{"file": file}, "latest": true}
 	b.request(call, func(answer Answer) {
-		if answer.Reason == "no_pane" {
+		if answer.Reason != "no_pane" {
+			return
+		}
+		if b.fields.Viewer != nil && *b.fields.Viewer == viewer {
 			b.fields.Viewer = nil
 			b.update(object{"fields": object{"viewer": nil}})
-			if gone != nil {
-				gone()
-			}
+		}
+		if gone != nil {
+			gone()
 		}
 	})
 }
