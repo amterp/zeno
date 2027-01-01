@@ -146,6 +146,8 @@ struct Held {
     /// The file that the type's code has waited for a long time, in words. Shown when there is
     /// nothing else to say, for as long as it waits.
     waits_for: Option<String>,
+    /// The last run whose code started.
+    started: Option<u64>,
     /// Which start of the code may update the view.
     run: u64,
     code: Option<Arc<dyn Behavior>>,
@@ -281,6 +283,7 @@ impl View {
                 notice: None,
                 is_closed: false,
                 waits_for: None,
+                started: None,
                 run: 0,
                 code: None,
                 calls: OpenCalls::default(),
@@ -325,7 +328,7 @@ impl View {
     ) -> Result<(), String> {
         let run = {
             let mut held = self.held();
-            held.pause();
+            self.pause_held(&mut held);
             // Before the code can say anything, which may be before its start returns.
             self.nothing_said(&mut held);
             held.run
@@ -370,8 +373,9 @@ impl View {
                     self.tell_waiting(&mut held);
                 }
                 tell_latest(&mut held);
+                let is_restart = held.started.replace(run).is_some();
                 log::info(
-                    "daemon.type.started",
+                    if is_restart { "daemon.type.restarted" } else { "daemon.type.started" },
                     fields! { "pane" => &self.pane, "type" => &self.identity.name, "run" => run },
                 );
                 Ok(())
@@ -708,20 +712,48 @@ impl View {
     pub(crate) fn close(&self) {
         let mut held = self.held();
         held.is_closed = true;
-        held.stop();
+        self.stop(&mut held);
     }
 
     /// Stops the running code, as [`View::close`] does, for a start that is to follow. The type's
     /// keys wait for it.
     pub(crate) fn pause(&self) {
-        self.held().pause();
+        self.pause_held(&mut self.held());
     }
 
     /// Pauses only code that runs: nothing is sure to start what is stopped or did not start.
     pub(crate) fn pause_running(&self) {
         let mut held = self.held();
         if held.code.is_some() {
-            held.pause();
+            self.pause_held(&mut held);
+        }
+    }
+
+    fn pause_held(&self, held: &mut Held) {
+        self.stop(held);
+        held.waiting.get_or_insert_default();
+    }
+
+    fn stop(&self, held: &mut Held) {
+        if let Some(code) = held.code.take() {
+            log::info(
+                "daemon.type.stopped",
+                fields! {
+                    "pane" => &self.pane,
+                    "type" => &self.identity.name,
+                    "run" => held.run,
+                    "pane_closed" => held.is_closed,
+                },
+            );
+            code.tell(Told::Closing { restarts: !held.is_closed });
+        }
+        held.run += 1;
+        held.latest.running = None;
+        held.queue = Arc::default();
+        let revision = held.history.revision();
+        for answered in std::mem::take(&mut held.calls.waiting).into_values() {
+            let why = "The code of the pane's type was stopped before the method ended.";
+            answered(CallEnd::Unknown(why.to_string()), revision.clone());
         }
     }
 
@@ -1072,25 +1104,6 @@ impl Held {
             ..Row::plain(said.replace('\n', " "))
         });
         self.drawing.set_notice(said.map(|said| Notice { said, in_full }));
-    }
-
-    fn pause(&mut self) {
-        self.stop();
-        self.waiting.get_or_insert_default();
-    }
-
-    fn stop(&mut self) {
-        self.run += 1;
-        self.latest.running = None;
-        self.queue = Arc::default();
-        if let Some(code) = self.code.take() {
-            code.tell(Told::Closing { restarts: !self.is_closed });
-        }
-        let revision = self.history.revision();
-        for answered in std::mem::take(&mut self.calls.waiting).into_values() {
-            let why = "The code of the pane's type was stopped before the method ended.";
-            answered(CallEnd::Unknown(why.to_string()), revision.clone());
-        }
     }
 
     fn tell_resized(&mut self, grid: Grid) {

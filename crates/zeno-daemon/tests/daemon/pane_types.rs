@@ -379,7 +379,8 @@ fn a_daemon_that_dies_before_it_serves_has_started_no_type() {
 
     let started = |pid| {
         let logged = crate::plugins::logged_by(&daemon, pid);
-        logged.iter().filter(|record| record["event"] == "daemon.type.started").count()
+        let is_start = |event| matches!(event, "daemon.type.started" | "daemon.type.restarted");
+        logged.iter().filter(|record| record["event"].as_str().is_some_and(is_start)).count()
     };
     assert_eq!((started(Some(daemon.pid().cast_signed())), started(None)), (2, 2));
 }
@@ -750,6 +751,36 @@ fn a_restarted_type_keeps_what_it_saved_and_its_program() {
     pane.until_says("pressed 1, opened 1", false);
     pane.press('b', proto::KeyAction::Press);
     pane.until_heard(b"b");
+}
+
+#[test]
+fn the_log_tells_a_types_start_its_restart_and_its_stop_apart() {
+    let daemon = daemon_with(&[TYPES]);
+    let mut control = daemon.connect();
+    make(&mut control, row("rows", in_new_tab("t1"), "hello"));
+    until_text(&mut control, "rows", "hello, opened 1");
+    restart_type(&mut control, "rows", false, Outcome::Done);
+    until_text(&mut control, "rows", "hello, opened 2");
+    close(&mut control, "rows");
+
+    let said = || -> Vec<(String, serde_json::Value, serde_json::Value)> {
+        let logged = crate::plugins::logged_by(&daemon, None).into_iter();
+        logged
+            .filter_map(|record| {
+                let event = record["event"].as_str()?.strip_prefix("daemon.type.")?;
+                assert_eq!(record["pane"], "rows", "{record}");
+                assert_eq!(record["type"], "test.row", "{record}");
+                Some((event.to_string(), record["run"].clone(), record["pane_closed"].clone()))
+            })
+            .collect()
+    };
+    until("the type's last stop to be logged", || said().len() >= 4, ());
+    let said = said();
+    let events: Vec<&str> = said.iter().map(|(event, ..)| event.as_str()).collect();
+    assert_eq!(events, ["started", "stopped", "restarted", "stopped"]);
+    let run = |index: usize| &said[index].1;
+    assert!(run(0) == run(1) && run(1) != run(2) && run(2) == run(3), "{said:?}");
+    assert_eq!((&said[1].2, &said[3].2), (&"false".into(), &"true".into()));
 }
 
 #[test]

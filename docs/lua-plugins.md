@@ -2400,6 +2400,19 @@ other warnings do.
 | `plugin.push.accepted`, `.refused` | info, warn | `pushed_by`, `plugins`, `bytes`, `reason` |
 | `plugin.print`, `plugin.<id>.<event>` | info or as called | What the plugin wrote. |
 
+The code of a pane's type logs these, in Lua or as a program. Each has `pane`, `type` and `run`, a number
+that goes up whenever the code stops:
+
+| Event | Level | More fields |
+|---|---|---|
+| `daemon.type.started` | info | |
+| `daemon.type.restarted` | info | |
+| `daemon.type.stopped` | info | `pane_closed` |
+| `daemon.type.failed` | warn | `plugin`, `source`, `why` |
+
+`daemon.type.started` is the first start since the daemon began or the pane was made. Code that failed logs
+`daemon.type.stopped` only when it is started again or its pane closes.
+
 An exec that times out produces both a timeout record and an ending with the same `exec_id`.
 Exec records describe the job's timing and result without recording its arguments, environment,
 input or output.
