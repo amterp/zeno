@@ -32,7 +32,7 @@ function methods:fail(message, opts) held.fail(message, opts) end
 function methods:load(name, fn) held.load(name, fn) end
 function methods:task(name, fn) held.task(name, fn) end
 function methods:cancel(name) held.cancel(name) end
-function methods:close() held.close() end
+function methods:close() call("close", pane) end
 function methods:open_pane(opts)
   local given = {}
   for name, value in next_, opts or given do given[name] = value end

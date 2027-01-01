@@ -108,8 +108,9 @@ pub trait Host: Send + Sync {
     /// wait for the code that is started then.
     fn pause_panes(&self, _panes: &[String]) {}
     /// Runs a method in a pane that follows another, and tells nobody how it ended. A newer call for
-    /// the pane replaces one that has not begun. The reason is why it was dropped at once.
-    fn call_latest(&self, _call: LatestCall) -> Result<(), Reason> {
+    /// the pane replaces one that has not begun. The reason is why it was dropped at once, which is
+    /// also so once `is_current` says that the code that calls has ended.
+    fn call_latest(&self, _call: LatestCall, _is_current: &dyn Fn() -> bool) -> Result<(), Reason> {
         Err(Reason::NoPane)
     }
     /// A page of a group's log, in this daemon's names. The reason is `no_group` for a group
@@ -169,20 +170,18 @@ pub trait Host: Send + Sync {
     /// Asks the person at the window that shows `pane`. `answered` is called once, on a thread
     /// that holds no lock, unless the question is withdrawn, and then it is dropped.
     ///
-    /// The daemon withdraws what a pane's code asked after it has told that code
-    /// [`Told::Closing`](crate::pane_code::Told::Closing). A question asked at that moment can come
-    /// in later still, so code that finds itself closed withdraws what it asked.
-    fn ask_in_pane(&self, _pane: &str, _prompt: Prompt, answered: PaneAnswered) {
-        answered(PaneAnswer::NoWindow);
-    }
-    /// Closes `pane` for the code of its own type, unless that code has ended by the time the pane
-    /// would go. `is_current` says so, and is asked when nothing can end the code any more.
-    fn close_for_type(
+    /// Nobody is asked once `is_current` says that the code that asks is not the pane's any more. The
+    /// daemon withdraws what a pane's code asked when it starts the next. Code may have been told
+    /// [`Told::Closing`](crate::pane_code::Told::Closing) long before that, so it withdraws what it
+    /// asked when it finds itself closed.
+    fn ask_in_pane(
         &self,
-        _plugin: &PluginIdentity,
         _pane: &str,
+        _prompt: Prompt,
+        answered: PaneAnswered,
         _is_current: &dyn Fn() -> bool,
     ) {
+        answered(PaneAnswer::NoWindow);
     }
     /// Takes back a question of [`Host::ask_in_pane`]. A number that names none is passed over.
     fn withdraw_question(&self, _id: u64) {}
@@ -1117,6 +1116,33 @@ pub struct Guards {
     pub give_up_after_ms: Option<u64>,
 }
 
+/// Says whether the code of a pane that asked for something is the pane's still.
+#[derive(Clone)]
+pub struct StillRuns(Arc<dyn Fn() -> bool + Send + Sync>);
+
+impl StillRuns {
+    pub(crate) fn new(runs: impl Fn() -> bool + Send + Sync + 'static) -> StillRuns {
+        StillRuns(Arc::new(runs))
+    }
+
+    #[must_use]
+    pub fn is_current(&self) -> bool {
+        (self.0)()
+    }
+}
+
+impl std::fmt::Debug for StillRuns {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_tuple("StillRuns").field(&self.is_current()).finish()
+    }
+}
+
+impl PartialEq for StillRuns {
+    fn eq(&self, other: &StillRuns) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
 /// A request to change something (section 6.2).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "intent", rename_all = "snake_case")]
@@ -1192,6 +1218,9 @@ pub enum Intent {
         with_parent: bool,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         after_turn: bool,
+        /// Of a pane whose own code asks for this.
+        #[serde(skip)]
+        by_own: Option<StillRuns>,
         #[serde(flatten)]
         guards: Guards,
     },

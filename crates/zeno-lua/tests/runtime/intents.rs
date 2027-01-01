@@ -104,6 +104,7 @@ fn each_call_that_acts_reaches_the_host_as_its_intent() {
                 pane: pane(),
                 with_parent: true,
                 after_turn: false,
+                by_own: None,
                 guards: Guards {
                     expect: episodes(vec![
                         (
@@ -123,6 +124,7 @@ fn each_call_that_acts_reaches_the_host_as_its_intent() {
                 pane: pane(),
                 with_parent: false,
                 after_turn: false,
+                by_own: None,
                 guards: expecting(Expect {
                     session: Some(Want::Is("s1".into())),
                     ..Expect::default()
@@ -379,6 +381,7 @@ fn pane_expect_builds_the_guard_from_the_panes_record() {
             pane: otter.id,
             with_parent: true,
             after_turn: false,
+            by_own: None,
             guards: Guards {
                 expect: Expect {
                     session: Some(Want::Is("s1".into())),

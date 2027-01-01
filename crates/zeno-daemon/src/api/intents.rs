@@ -131,6 +131,7 @@ pub(super) fn close(shared: &Shared, caller: &Caller, correlation: String, asked
         pane: asked.pane.clone(),
         with_parent: asked.with_parent,
         after_turn: asked.after_turn,
+        by_own: None,
         guards,
     });
     let answer = match called(shared, caller, operation(guards), intent) {

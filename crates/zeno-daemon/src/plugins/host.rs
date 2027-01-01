@@ -352,11 +352,15 @@ impl Host for DaemonHost {
         }
     }
 
-    fn call_latest(&self, call: zeno_lua::host::LatestCall) -> Result<(), zeno_verbs::Reason> {
+    fn call_latest(
+        &self,
+        call: zeno_lua::host::LatestCall,
+        is_current: &dyn Fn() -> bool,
+    ) -> Result<(), zeno_verbs::Reason> {
         let shared = self.shared.upgrade().ok_or(zeno_verbs::Reason::Cannot)?;
         let zeno_lua::host::LatestCall { pane, method, args, caller, through } = call;
         let call = crate::pane_view::Call { method, args, caller, through };
-        crate::verbs::calling::latest(&shared, &pane, call)
+        crate::verbs::calling::latest(&shared, &pane, call, is_current)
     }
 
     fn history(
@@ -486,15 +490,15 @@ impl Host for DaemonHost {
         )
     }
 
-    fn ask_in_pane(&self, pane: &str, prompt: Prompt, answered: PaneAnswered) {
+    fn ask_in_pane(
+        &self,
+        pane: &str,
+        prompt: Prompt,
+        answered: PaneAnswered,
+        is_current: &dyn Fn() -> bool,
+    ) {
         if let Some(shared) = self.shared.upgrade() {
-            shared.lock().ask_in_pane(pane, prompt, answered);
-        }
-    }
-
-    fn close_for_type(&self, _plugin: &PluginIdentity, pane: &str, is_current: &dyn Fn() -> bool) {
-        if let Some(shared) = self.shared.upgrade() {
-            shared.lock().close_for_type(pane, is_current);
+            shared.lock().ask_in_pane(pane, prompt, answered, is_current);
         }
     }
 

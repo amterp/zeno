@@ -1816,6 +1816,38 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn code_that_has_ended_asks_nobody_and_calls_no_pane() {
+        use zeno_core::plugin_prompt::PluginAsks;
+
+        let dir = scratch("code-has-ended");
+        let (shared, _events, _pid) = mixed_tab(&dir);
+        let prompt = zeno_lua::prompt::Prompt {
+            id: 1,
+            plugin: zeno_lua::host::PluginId::new("test").unwrap(),
+            layer: zeno_lua::loader::Layer::Local,
+            asks: zeno_lua::prompt::Asks {
+                title: "Name?".into(),
+                kind: PluginAsks::Input { placeholder: String::new() },
+            },
+        };
+        let answered = Box::new(|_| panic!("nobody was asked"));
+        assert!(!shared.lock().ask_in_pane("terminal", prompt, answered, || false));
+
+        let latest = |is_current: bool| {
+            let call = crate::pane_view::Call {
+                method: "show".into(),
+                args: serde_json::Map::new(),
+                caller: None,
+                through: Vec::new(),
+            };
+            crate::verbs::calling::latest(&shared, "terminal", call, &|| is_current)
+        };
+        assert_eq!(latest(false), Err(zeno_verbs::Reason::Cannot));
+        assert_eq!(latest(true), Err(zeno_verbs::Reason::NoMethod));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn a_canvas_refuses_terminal_connections_without_interrupting_its_neighbour() {
         use proto::{input_event, stream_message, stream_request};
 

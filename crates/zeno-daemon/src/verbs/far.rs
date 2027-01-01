@@ -1152,6 +1152,7 @@ fn intent_in(tried: proto::VerbTry) -> Option<Intent> {
             pane: close.pane,
             with_parent: close.with_parent,
             after_turn: close.after_turn,
+            by_own: None,
             guards,
         },
         verb_try::Verb::GroupNew(new) => group_intent(Asked::GroupNew(new), guards)?,

@@ -20,7 +20,7 @@ use super::lists::Lists;
 use super::{FixturePane, FixtureWorld};
 use crate::crew::StateId;
 use crate::host::{
-    Bound, Called, Clock, Decoration, FakeClock, Guards, Holding, Host, Intent, Json, JsonMap,
+    Bound, Called, Clock, Decoration, FakeClock, Holding, Host, Intent, Json, JsonMap,
     MachineStatus, Observation, PanePlacement, PaneRead, PluginId, PluginIdentity, Publication,
     RecordPane, Refused, World, caps, intent_ended,
 };
@@ -891,7 +891,11 @@ impl Host for RecordingHost {
         (!is_far).then(|| self.read_pane_type(asked))
     }
 
-    fn call_latest(&self, call: crate::host::LatestCall) -> Result<(), Reason> {
+    fn call_latest(
+        &self,
+        call: crate::host::LatestCall,
+        _is_current: &dyn Fn() -> bool,
+    ) -> Result<(), Reason> {
         if !self.is_opening(&call.pane) {
             self.typed(&call.pane)?;
         }
@@ -1055,18 +1059,6 @@ impl Host for RecordingHost {
         let now_ms = recorded.now_ms;
         let change = recorded.bindings.cancel(&caller, operation, now_ms);
         recorded.carry_out(change);
-    }
-
-    fn close_for_type(&self, plugin: &PluginIdentity, pane: &str, is_current: &dyn Fn() -> bool) {
-        if is_current() {
-            let close = Intent::Close {
-                pane: pane.to_string(),
-                with_parent: false,
-                after_turn: false,
-                guards: Guards::default(),
-            };
-            self.call(plugin, &format!("view:{pane}/close"), close);
-        }
     }
 
     fn is_opening(&self, pane: &str) -> bool {

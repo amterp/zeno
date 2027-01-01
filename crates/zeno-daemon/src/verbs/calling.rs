@@ -67,7 +67,21 @@ pub(super) fn carry(
 
 /// Runs a method in a pane that follows another, on whichever machine runs it, and tells nobody how
 /// it ended. A newer call replaces one that has not begun (`docs/pane-types.md`, section 4.4).
-pub(crate) fn latest(shared: &Shared, pane: &str, call: Call) -> Result<(), Reason> {
+///
+/// Nothing runs once `is_current` says that the code that calls has ended.
+pub(crate) fn latest(
+    shared: &Shared,
+    pane: &str,
+    call: Call,
+    is_current: &dyn Fn() -> bool,
+) -> Result<(), Reason> {
+    // The code of a pane is started and stopped under this lock, so a call that waited for it while
+    // that was done is an old one.
+    let session = shared.lock();
+    if !is_current() {
+        return Err(Reason::Cannot);
+    }
+    drop(session);
     let verbs = shared.plugins.verbs();
     verbs.latest.keep_or_run(pane, call, |call| latest_in(shared, pane, call))
 }

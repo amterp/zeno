@@ -192,15 +192,22 @@ fn tell(answered: PaneAnswered, answer: PaneAnswer) {
 
 impl Session {
     /// Asks the person at the window that shows `pane`. `answered` is told how it ended, unless
-    /// it is withdrawn.
-    pub(crate) fn ask_in_pane(&mut self, pane: &str, prompt: Prompt, answered: PaneAnswered) {
-        // The code that asked is on its way out, and nobody will read an answer.
-        if self.pane_index(pane).is_none() || self.views_stopped {
-            return;
+    /// it is withdrawn. False when nobody is asked, since the code that asks is not the pane's any
+    /// more: `is_current` says so, under the lock that code is started and stopped with.
+    pub(crate) fn ask_in_pane(
+        &mut self,
+        pane: &str,
+        prompt: Prompt,
+        answered: PaneAnswered,
+        is_current: impl FnOnce() -> bool,
+    ) -> bool {
+        if self.pane_index(pane).is_none() || self.views_stopped || !is_current() {
+            return false;
         }
         let prompt = plugins::actions::prompt(prompt);
         let apps = self.question_apps();
         self.questions.ask(pane, prompt, &apps, answered);
+        true
     }
 
     fn question_apps(&self) -> Vec<Outbox> {

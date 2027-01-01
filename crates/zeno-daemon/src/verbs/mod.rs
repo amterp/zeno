@@ -2888,6 +2888,7 @@ mod tests {
                 pane: "p1".into(),
                 with_parent: false,
                 after_turn: false,
+                by_own: None,
                 guards: host::Guards::default(),
             };
             let call = Call {

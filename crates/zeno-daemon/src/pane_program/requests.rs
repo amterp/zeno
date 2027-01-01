@@ -347,7 +347,9 @@ impl Requests {
             Work::Spawn(spawn) => self.spawn(&shared, number, &spawn)?,
             Work::Ask(asks) => self.ask(&shared, number, asks).ok_or_else(gone)?,
             Work::OpenPane(intent) => self.verb(&shared, number, *intent)?,
-            Work::Call { pane, call, latest: true } => return Err(latest(&shared, &pane, call)),
+            Work::Call { pane, call, latest: true } => {
+                return Err(latest(&shared, &pane, call, &|| self.view.is_current()));
+            }
             Work::Call { pane, call, latest: false } => {
                 let Call { method, args, caller, through } = call;
                 let guards = Guards::default();
@@ -466,12 +468,9 @@ impl Requests {
             asks: asks.clone(),
         };
         let answered = self.ends(number, move |answer| Reply::of_person(&asks, answer));
-        let mut session = shared.lock();
-        // Runs end under this lock, which takes back what each had asked.
-        self.view.is_current().then(|| {
-            session.ask_in_pane(&self.pane, prompt, answered);
-            Doing::Question { prompt: id }
-        })
+        let is_current = || self.view.is_current();
+        let is_asked = shared.lock().ask_in_pane(&self.pane, prompt, answered, is_current);
+        is_asked.then_some(Doing::Question { prompt: id })
     }
 
     /// Submits a verb, in the order of the requests, and has a thread hear how it ends.
@@ -573,8 +572,8 @@ impl Drop for Requests {
     }
 }
 
-fn latest(shared: &Shared, pane: &str, call: Call) -> Reply {
-    match verbs::calling::latest(shared, pane, call) {
+fn latest(shared: &Shared, pane: &str, call: Call, is_current: &dyn Fn() -> bool) -> Reply {
+    match verbs::calling::latest(shared, pane, call, is_current) {
         Ok(()) => Reply::of_ending(Ending::done()),
         Err(reason) => Reply::of_ending(Ending::refused(reason)),
     }

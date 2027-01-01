@@ -38,8 +38,8 @@ use crate::host::{
     Adoptees, Beside, CanvasDocument, CanvasDocumentKind, CanvasImageType, CanvasMove, Cause,
     Clock, Decoration, DecorationKind, Delivery, ExecId, Guards, HistoryAsked, Host, Intent, Json,
     JsonMap, Kind, NewPaneType, Observation, Pane, PaneAnswer, PanePlacement, PaneRead, PluginId,
-    PluginIdentity, PluginStore, ProcessId, Publication, Raise, Refused, Settings, Side, Subject,
-    Tone, TurnBy, Wanted, World, caps, pane_facts,
+    PluginIdentity, PluginStore, ProcessId, Publication, Raise, Refused, Settings, Side, StillRuns,
+    Subject, Tone, TurnBy, Wanted, World, caps, pane_facts,
 };
 use crate::instance::{Outbox, Task, Work};
 use crate::loader::PluginSource;
@@ -2456,6 +2456,7 @@ fn intent_from(
             pane: needs_pane(pane)?,
             with_parent: opts.flag("with_parent")?,
             after_turn: opts.flag("after_turn")?,
+            by_own: None,
             guards: opts.guards(now_ms)?,
         },
         "post" => post_intent(pane, opts, now_ms)?,
@@ -3352,8 +3353,8 @@ fn ask_in_pane(lua: &Lua, shared: &Arc<Shared>, what: &str, asks: Asks) -> mlua:
         });
         if let Some(pane) = shared.pane() {
             let host = shared.env.host();
-            host.ask_in_pane(&pane.pane, prompt, answered);
-            // The host may have taken back this pane's questions just before this one reached it.
+            host.ask_in_pane(&pane.pane, prompt, answered, &|| !shared.gate.is_left_behind());
+            // The host takes back this pane's questions once its next code starts, which can be long.
             if shared.gate.is_left_behind() {
                 host.withdraw_question(id);
             }
@@ -4279,6 +4280,12 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                 *caller = Some(own.pane.clone());
                 *through = own.leads_through();
             }
+            if let (Intent::Close { pane, by_own, .. }, Some(own)) = (&mut intent, this.pane())
+                && *pane == own.pane
+            {
+                let gate = Arc::clone(&this.gate);
+                *by_own = Some(StillRuns::new(move || !gate.is_left_behind()));
+            }
             if operation.as_deref() == Some("") {
                 return Err(wrong(format!("{what}: `operation` is a name, and is empty")));
             }
@@ -4546,7 +4553,9 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             let caller = own.map(|own| own.pane.clone());
             let through = own.map(|own| own.leads_through()).unwrap_or_default();
             let call = crate::host::LatestCall { pane, method, args, caller, through };
-            let sent = this.send(move |this| this.env.host().call_latest(call))?;
+            let sent = this.send(move |this| {
+                this.env.host().call_latest(call, &|| !this.gate.is_left_behind())
+            })?;
             done_or_reason(lua, sent.unwrap_or(Ok(())))
         })?,
     )?;
