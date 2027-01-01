@@ -1908,6 +1908,7 @@ dependencies = [
  "libc",
  "prost",
  "serde_json",
+ "sha2",
  "zeno-daemon-proto",
  "zeno-frame",
  "zeno-harness",

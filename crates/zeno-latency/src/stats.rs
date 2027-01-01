@@ -99,9 +99,9 @@ pub(crate) fn against_floor(label: &str, path: &Row, floor: &Row) -> Vec<Verdict
 }
 
 /// A key in a pane of rows against the same key in a pane that runs `cat`.
-pub(crate) fn against_cat(beside: &str, list: &Row, cat: &Row) -> Vec<Verdict> {
+pub(crate) fn against_cat(which_list: &str, list: &Row, cat: &Row) -> Vec<Verdict> {
     let judged = |which: &str, over: f64, limit: f64| Verdict {
-        target: format!("a key in a list, {beside}: {which} within {limit} ms of cat"),
+        target: format!("a key in a list {which_list}: {which} within {limit} ms of cat"),
         measured: format!("{over:+.2} ms"),
         met: over <= limit,
     };

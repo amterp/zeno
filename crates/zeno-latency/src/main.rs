@@ -56,7 +56,8 @@ Then, with --daemon, a tab switch and a pane focus in the core, with a daemon an
 with every request that changes its workspace held: neither may wait for the daemon.
 And a keystroke timed from the core, as the app hands it over, in a pane whose type
 declares no keys and in one that declares 100.
-And a keystroke that moves the selection in a list of 10,000 items, beside the same key in
+And a keystroke that moves the selection in a list of 10,000 items, in a pane type written in
+Rust and in one written in Lua, beside the same key in
 `cat`: idle, and with a plugin that never rests in the same daemon.
 
 --daemon starts that zeno-daemon for the run. --socket measures one already running,
