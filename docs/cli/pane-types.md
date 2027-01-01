@@ -23,8 +23,8 @@ Add `--json` to any of them for the message that the API gives (`zeno docs api`)
 
 `describe` lists the keys that the type takes, and marks each one that never reaches the pane because
 Zeno uses it, by default or in your `config.toml`. The open window says which those are, so with no
-window open none is marked. With `--json` they are in `hidden_keys`, which is left out when no window
-answers.
+window open none is marked. A shortcut that macOS catches for Zeno in every app is not marked either.
+With `--json` they are in `hidden_keys`, which is left out when no window answers.
 
 ## Reading a list
 

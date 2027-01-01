@@ -271,12 +271,11 @@ fn context_change(change: &proto::ContextChange) -> api::ContextChange {
     api::ContextChange { kind: kind.into(), at_ms: change.at_ms }
 }
 
-/// Whether `now` changes anything worth telling a subscriber. A harness or a pane's type can redraw
-/// its title, and a pane accept input, continuously. They travel with the next change or snapshot.
+/// Whether `now` changes anything worth telling a subscriber. A harness can redraw its title, and a
+/// pane accept input, continuously. They travel with the next change or snapshot.
 pub(crate) fn news(before: &api::Pane, now: &api::Pane) -> bool {
     api::Pane {
         title: before.title.clone(),
-        type_title: before.type_title.clone(),
         last_input_at_ms: before.last_input_at_ms,
         ..now.clone()
     } != *before
@@ -390,12 +389,12 @@ mod tests {
     }
 
     #[test]
-    fn a_title_alone_is_not_news() {
+    fn a_programs_title_alone_is_not_news_and_its_types_is() {
         let before = pane(&record(), false, &source());
         let titled = proto::Pane { title: "✶ building".to_string(), ..record() };
         assert!(!news(&before, &pane(&titled, false, &source())), "a spinner is not news");
         let titled = proto::Pane { type_title: "3 failed".to_string(), ..record() };
-        assert!(!news(&before, &pane(&titled, false, &source())), "nor is the type's title");
+        assert!(news(&before, &pane(&titled, false, &source())), "a type's title is its own word");
         let mut working = proto::Pane { title: "✶ building".to_string(), ..record() };
         working.set_agent_state(proto::AgentState::Working);
         assert!(news(&before, &pane(&working, false, &source())));

@@ -721,7 +721,7 @@ an SSH machine, refuses it as NEEDS_WINDOW too. Welcome advertises `workspace.sc
 directory, harness, the agent's state and since when, what the agent reports of itself, its parent
 and whether it is hidden or quiet. An event when a pane appears, when anything a client reads of
 it changes, and its id when it closes. A client replaces what it holds of a pane with each event's.
-The feed carries pane records. A change of `title` or `type_title` arrives with the next pane update.
+The feed carries pane records. A change of `title` alone arrives with the next pane update.
 
 Since 0.18, `PaneTypeEvent` says what the type of a pane tells of: an event that the type declares,
 with its value, or the name of a field that changed. `revision` is the pane's as it was then. When a
