@@ -418,6 +418,7 @@ fn send_type_keys(mut link: UnixStream, shared: &Arc<Shared>, protocol: proto::V
     if !sent_in_pieces(&mut link, keys) {
         return;
     }
+    Faults::read().pause("handing-keys", &shared.socket.path);
     let shared = Arc::clone(shared);
     let _ = std::thread::Builder::new().name("handoff-keys".to_string()).spawn(move || {
         loop {
