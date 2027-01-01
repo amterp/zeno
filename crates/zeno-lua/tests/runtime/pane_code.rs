@@ -9,7 +9,7 @@ use zeno_core::input::Chord;
 use zeno_lua::Limits;
 use zeno_lua::host::{Intent, Json, JsonMap};
 use zeno_lua::loader::{Layer, PluginSource};
-use zeno_lua::pane_code::{Answer, Behavior, CameAt, Sink, Told, Update};
+use zeno_lua::pane_code::{Answer, Behavior, CameAt, Ended, Queued, Sink, Told, Update};
 use zeno_lua::pane_run::PaneCode;
 use zeno_lua::store::MemoryStore;
 use zeno_lua::testing::FixturePane;
@@ -139,6 +139,16 @@ impl Typed {
         self.shown().notice = None;
         self.code.tell(Told::Input(input.into()));
         self.shown().notice.clone()
+    }
+
+    /// Sends inputs together, and gives what becomes of them once that is known.
+    pub(crate) fn sends(&self, inputs: Vec<RowsInput>) -> Arc<Mutex<Option<Ended>>> {
+        let became = Arc::new(Mutex::new(None));
+        let over = Arc::clone(&became);
+        for queued in Queued::together(inputs, move |ended| *over.lock().unwrap() = Some(ended)) {
+            self.code.tell(Told::Input(queued));
+        }
+        became
     }
 
     /// The pane's rows down to the last that is not blank, with `>` before a selected one.

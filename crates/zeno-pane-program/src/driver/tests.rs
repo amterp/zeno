@@ -143,6 +143,16 @@ impl Run {
         self.driver.tell(Told::Input(RowsInput::Key(key).into())).expect("the type is right");
     }
 
+    /// Sends inputs together, and gives what becomes of them once that is known.
+    fn sends(&mut self, inputs: Vec<RowsInput>) -> Arc<Mutex<Option<Ended>>> {
+        let ended = Arc::new(Mutex::new(None));
+        let over = Arc::clone(&ended);
+        for one in Queued::together(inputs, move |how| *over.lock().unwrap() = Some(how)) {
+            self.driver.tell(Told::Input(one)).expect("the type is right");
+        }
+        ended
+    }
+
     /// The text of each row of each part.
     fn shows(&mut self) -> Vec<String> {
         let update = self.driver.update_pane().expect("something changed");
@@ -1057,13 +1067,8 @@ fn a_key_that_waits_does_not_go_to_a_piece_that_gets_the_keys_later() {
     let mut run = at_the_first_of_many();
     run.presses("end");
     run.presses("enter");
-    let ended = Arc::new(Mutex::new(None));
-    let over = Arc::clone(&ended);
     let enter = RowsInput::Key(Chord::parse("enter").unwrap().pressed());
-    let inputs = vec![enter, RowsInput::Text("fig".into())];
-    for later in Queued::together(inputs, move |how| *over.lock().unwrap() = Some(how)) {
-        run.driver.tell(Told::Input(later)).unwrap();
-    }
+    let ended = run.sends(vec![enter, RowsInput::Text("fig".into())]);
     let ask = run.hears().pop().unwrap();
     run.says(json!({
         "type": "update", "handled": ask["seq"], "focus": "add",
@@ -1074,23 +1079,48 @@ fn a_key_that_waits_does_not_go_to_a_piece_that_gets_the_keys_later() {
     let told: Vec<_> =
         heard.iter().map(|told| &told["type"]).filter(|kind| *kind != "ask").collect();
     assert_eq!(told, ["changed", "key"], "{heard:?}");
-    assert_eq!(*ended.lock().unwrap(), Some(Ended::NoText));
+    assert_eq!(*ended.lock().unwrap(), Some(Ended::Dropped));
 }
 
 #[test]
-fn the_sender_of_a_key_that_is_dropped_hears_that_nothing_came_to_it() {
+fn the_sender_of_a_key_that_waited_hears_what_became_of_it() {
+    let enter = || vec![RowsInput::Key(Chord::parse("enter").unwrap().pressed())];
+    let what_becomes = |then: &dyn Fn(&mut Run, Json)| {
+        let mut run = at_the_first_of_many();
+        run.presses("end");
+        let first = run.sends(enter());
+        let second = run.sends(enter());
+        let ask = run.hears().pop().unwrap();
+        then(&mut run, ask);
+        (*first.lock().unwrap(), *second.lock().unwrap())
+    };
+    let waited_long = what_becomes(&|run, _| {
+        run.clock.advance(Duration::from_secs(2));
+        run.presses("ctrl+e");
+    });
+    assert_eq!(waited_long, (Some(Ended::Dropped), Some(Ended::Dropped)));
+    let closed = what_becomes(&|run, _| {
+        run.driver.tell(Told::Closing { restarts: false }).unwrap();
+    });
+    assert_eq!(closed, (Some(Ended::Unread), Some(Ended::Unread)));
+    let elsewhere = what_becomes(&|run, ask| run.says(gives_the_keys_to_add(&ask)));
+    assert_eq!(elsewhere, (None, Some(Ended::Dropped)));
+    let loaded = what_becomes(&|run, ask| {
+        run.loads(&ask);
+    });
+    assert_eq!(loaded, (Some(Ended::Done), Some(Ended::Done)));
+}
+
+#[test]
+fn keys_that_wait_for_a_list_never_fill_the_pane_s_queue() {
     let mut run = at_the_first_of_many();
     run.presses("end");
-    run.presses("enter");
-    let ended = Arc::new(Mutex::new(None));
-    let over = Arc::clone(&ended);
-    let enter = RowsInput::Key(Chord::parse("enter").unwrap().pressed());
-    for later in Queued::together(vec![enter], move |how| *over.lock().unwrap() = Some(how)) {
-        run.driver.tell(Told::Input(later)).unwrap();
+    for _ in 0..500 {
+        run.presses("enter");
     }
-    let ask = run.hears().pop().unwrap();
-    run.says(gives_the_keys_to_add(&ask));
-    assert_eq!(*ended.lock().unwrap(), Some(Ended::Unread));
+    run.presses("ctrl+e");
+    let heard = run.hears();
+    assert_eq!(keys_in(&heard), ["edit"], "they stopped waiting, whatever the clock says");
 }
 
 #[test]
