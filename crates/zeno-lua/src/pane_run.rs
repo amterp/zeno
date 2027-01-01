@@ -1009,6 +1009,7 @@ impl Instance {
         let Some(function) = function else { return };
         let handler = Handler::of_pane(handler, Some(&function));
         if self.is_off(&handler) {
+            self.say_off(&handler);
             return;
         }
         let lua = self.lua.clone();
@@ -1063,6 +1064,7 @@ impl Instance {
     ) {
         let handler = Handler::of_pane(label, Some(function));
         if self.is_off(&handler) {
+            self.say_off(&handler);
             return;
         }
         if let Err(fault) = self.transact(&handler, Doing::Handler, call) {
@@ -1078,16 +1080,31 @@ impl Instance {
         })
     }
 
+    /// Files that are dropped look taken, so the person is told when they were not.
+    fn say_off(&self, handler: &Handler) {
+        if handler.label() == Some(DROP)
+            && let Some(why) = self.why_off(handler)
+        {
+            self.tell_person(why);
+        }
+    }
+
     fn is_off(&self, handler: &Handler) -> bool {
         handler.breaker(&mut self.shared.state()).is_some_and(|breaker| breaker.is_disabled())
     }
 
     pub(crate) fn say_in_pane(&self, fault: &Fault) {
+        if let Some(said) = fault.said() {
+            self.tell_person(said);
+        }
+    }
+
+    fn tell_person(&self, said: String) {
         // The pane says already why it stopped, and how to start it again.
         if self.shared.state().stopped.is_some() {
             return;
         }
-        if let (Some(run), Some(said)) = (&self.pane, fault.said()) {
+        if let Some(run) = &self.pane {
             run.shared.sink.update(Update { notice: Some(said), ..Update::default() });
         }
     }

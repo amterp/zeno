@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde::Deserialize;
 use zeno_core::diagnostics::poison;
-use zeno_core::file_ref::FileRef;
+use zeno_core::file_ref::{FileRef, normalized};
 use zeno_core::input::Chord;
 use zeno_core::pane_type::Content;
 use zeno_rows::{Frame, LaidRow, RowsInput, Size, one_cell_each, with_shift};
@@ -285,10 +285,16 @@ impl Harness {
     pub(super) fn drop_files(
         &mut self,
         reference: &str,
-        files: Vec<FileRef>,
+        mut files: Vec<FileRef>,
         at: Option<GivenCell>,
     ) -> Result<(), String> {
         const WHAT: &str = "t.drop";
+        for file in &mut files {
+            file.path = normalized(&file.path);
+            if file.daemon.is_empty() {
+                file.daemon.clone_from(&self.host.recorded().world.machine.daemon);
+            }
+        }
         let wrong = |why: String| format!("{WHAT}: {why}");
         let name = self.typed_pane(WHAT, reference)?.type_name.clone();
         let declared = self.type_named(&name).and_then(|found| found.read).map_err(wrong)?;
