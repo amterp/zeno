@@ -77,6 +77,49 @@ fn a_pane_opens_where_its_caller_its_type_or_its_files_say_whichever_daemon_is_a
     }
 }
 
+/// Gives `daemon` the type `user.moves`, and waits until it opens on `machine`, or nowhere of its
+/// own for an empty one.
+fn says(daemon: &Daemon, text: &str, machine: &str) {
+    let mut control = daemon.connect();
+    pushed(&mut control, with_types(&[("moves", text)]), &Value::Null);
+    let asked = proto::TypeOpensOn { r#type: "user.moves".into(), ..Default::default() };
+    let asked = session(proto::session_request::Request::TypeOpensOn(asked));
+    until(
+        "the type to be read",
+        || match control.ask(asked.clone()).answer.detail {
+            Some(proto::answer::Detail::OpensOn(opens_on)) => opens_on.daemon == machine,
+            _ => false,
+        },
+        (),
+    );
+}
+
+/// A program asks again when it did not hear the answer, and much can have changed by then.
+#[test]
+fn asking_again_gives_the_same_pane_wherever_its_type_opens_by_then() {
+    let machines = Machines::start();
+    let (near, far) = (&machines.ssh.near, &machines.ssh.far);
+    let _logs = LogsOnFailure(&[near, far]);
+    let workstation = machines.near_machine.as_str();
+    for (asked, first, then) in
+        [(near, (HOME, workstation), (VIEWER, "")), (far, (VIEWER, ""), (HOME, workstation))]
+    {
+        let ask = |outcome: api::Outcome| {
+            let asked = asked.api().ask(new_pane(api::NewPane {
+                operation: "once".into(),
+                r#type: Some("user.moves".into()),
+                ..api::NewPane::default()
+            }));
+            assert_eq!(asked.outcome(), outcome, "{:?}", asked.answer);
+            made(&asked).pane
+        };
+        says(asked, first.0, first.1);
+        let pane = ask(api::Outcome::Done);
+        says(asked, then.0, then.1);
+        assert_eq!(ask(api::Outcome::AlreadySo), pane);
+    }
+}
+
 #[test]
 fn a_pane_that_a_type_opens_goes_to_the_machine_of_its_file() {
     let machines = Machines::start();
