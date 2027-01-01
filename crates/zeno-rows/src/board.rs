@@ -274,7 +274,10 @@ impl Board {
             self.focus = first.map(str::to_string);
             self.filtering = false;
         }
-        self.places.retain(|id, _| ids.contains(&id.as_str()));
+        let is_list = |id: &str| {
+            pieces.iter().any(|piece| matches!(piece, Piece::List(list) if list.id == id))
+        };
+        self.places.retain(|id, _| is_list(id));
         self.carets.retain(|id, _| ids.contains(&id.as_str()));
         self.pieces = Arc::new(pieces);
         Ok(())
@@ -807,7 +810,7 @@ impl Place {
             let (shows_filter, said_rows) = (self.shows_filter, self.said_rows);
             *self = Place { source, shows_filter, said_rows, ..Place::default() };
         }
-        self.is_moving = false;
+        let was_moving = std::mem::take(&mut self.is_moving);
         let whole_height = height;
         let height = self.rows_for_items(height);
         let field = list.selected.as_ref().or(list.top.as_ref());
@@ -852,7 +855,8 @@ impl Place {
             if !answers || shown.state != State::Ready {
                 let will_answer = match shown.state {
                     State::Ready => true,
-                    State::Loading => page.total > 0,
+                    // A list that begins to load again has no items for a moment.
+                    State::Loading => page.total > 0 || was_moving,
                     State::NotConnected(_) | State::Failed(_) => {
                         self.kept.clear();
                         false

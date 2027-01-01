@@ -229,6 +229,7 @@ impl<'a> Run<'a> {
             if let Err(wrong) = self.driver.tell(told) {
                 self.complain(wrong);
             }
+            self.complain_of_input();
         }
     }
 
@@ -333,6 +334,7 @@ impl<'a> Run<'a> {
                     }
                     Err(wrong) => self.complain(wrong),
                 }
+                self.complain_of_input();
                 // Somebody waits for this, and reads the fields as this message leaves them.
                 if self.driver.has_news() {
                     self.draw();
@@ -340,6 +342,13 @@ impl<'a> Run<'a> {
             }
         }
         self.log_unknown();
+    }
+
+    /// Says what was wrong with an input that had waited for what was just told or read.
+    fn complain_of_input(&mut self) {
+        if let Some(wrong) = self.driver.wrong_input() {
+            self.complain(wrong);
+        }
     }
 
     /// Says what is wrong with the program, in its pane and in the plugin's log.
@@ -354,7 +363,8 @@ impl<'a> Run<'a> {
                 "type" => &self.keeper.code.program.pane_type,
                 "pane" => &self.keeper.pane,
                 "error" => &wrong,
-                "impact" => "what the program sent changed nothing, and the pane says so",
+                "impact" => "the message or the input that this is about changed nothing, and the \
+                             pane says so",
                 "check" => "`zeno docs pane-programs`, and its `--schema`",
             },
         );

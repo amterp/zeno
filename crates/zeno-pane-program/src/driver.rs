@@ -97,8 +97,13 @@ pub struct Driver {
     /// The calls that the program has heard of and not answered, by the number of the message.
     calls: BTreeMap<u64, (u64, Call)>,
     under_way: UnderWay,
-    /// The inputs that wait for a list to come to where a move takes it, and those after them.
+    /// What an input means to the program, which hears of it once the lists are where their moves
+    /// take them.
+    due: Option<(Outcome, Queued)>,
+    /// The inputs after that one.
     kept_inputs: VecDeque<Queued>,
+    /// What is wrong with one of those, found as it was done.
+    wrong_input: Option<String>,
     /// What the pane has yet to hear.
     news: Update,
     is_changed: bool,
@@ -185,7 +190,9 @@ impl Driver {
             focus_told: 0,
             calls: BTreeMap::new(),
             under_way: UnderWay::default(),
+            due: None,
             kept_inputs: VecDeque::new(),
+            wrong_input: None,
             news: Update::default(),
             is_changed: false,
             is_closed: false,
@@ -198,7 +205,8 @@ impl Driver {
     /// Takes what happened in the pane. An error is what is wrong with the type.
     pub fn tell(&mut self, told: Told) -> Result<(), String> {
         let done = self.take(told);
-        done.and(self.take_kept_inputs())
+        self.take_kept_inputs();
+        done
     }
 
     fn take(&mut self, told: Told) -> Result<(), String> {
@@ -232,7 +240,8 @@ impl Driver {
             Told::CancelCall { id } => self.cancel(id),
             Told::OnScreen(on_screen) => self.waiting.push(ToProgram::Shown { on_screen }),
             Told::Closing { restarts } => {
-                for queued in std::mem::take(&mut self.kept_inputs) {
+                let due = self.due.take().map(|(_, queued)| queued);
+                for queued in due.into_iter().chain(std::mem::take(&mut self.kept_inputs)) {
                     queued.ignored();
                 }
                 self.waiting.push(ToProgram::Close { restarts });
@@ -252,18 +261,31 @@ impl Driver {
     }
 
     /// Goes on with the inputs that wait, as far as the lists have come.
-    fn take_kept_inputs(&mut self) -> Result<(), String> {
-        let mut done = Ok(());
-        for queued in std::mem::take(&mut self.kept_inputs) {
-            done = done.and(self.input(queued));
+    fn take_kept_inputs(&mut self) {
+        if self.state.board.as_ref().is_some_and(Board::is_moving) {
+            return;
         }
-        done
+        if let Some((outcome, queued)) = self.due.take() {
+            self.tell_of_input(outcome, queued);
+        }
+        while self.due.is_none()
+            && let Some(queued) = self.kept_inputs.pop_front()
+        {
+            if let Err(wrong) = self.input(queued) {
+                self.wrong_input.get_or_insert(wrong);
+            }
+        }
+    }
+
+    /// What is wrong with an input that had waited, since this was last asked.
+    pub fn wrong_input(&mut self) -> Option<String> {
+        self.wrong_input.take()
     }
 
     /// Does what an input asks. One that the program is told of waits while a list moves, so that
     /// Down and then Return act on one row, and those after it wait in turn.
     fn input(&mut self, queued: Queued) -> Result<(), String> {
-        if !self.kept_inputs.is_empty() {
+        if self.due.is_some() {
             self.kept_inputs.push_back(queued);
             return Ok(());
         }
@@ -271,7 +293,7 @@ impl Driver {
         let mut outcome = Outcome::Ignored;
         let mut waits = false;
         let bindings = self.bindings.clone();
-        self.changing(|Pane { board, fields, .. }| {
+        let done = self.changing(|Pane { board, fields, .. }| {
             if let Some(board) = board {
                 outcome = board.input(input, &bindings, fields)?;
                 let is_told = matches!(
@@ -281,11 +303,21 @@ impl Driver {
                 waits = is_told && board.is_moving();
             }
             Ok(())
-        })?;
-        if waits {
-            self.kept_inputs.push_back(queued);
-            return Ok(());
+        });
+        if let Err(wrong) = done {
+            // So that a Return sent with a text that does not fit is not done either.
+            queued.ignored();
+            return Err(wrong);
         }
+        if waits {
+            self.due = Some((outcome, queued));
+        } else {
+            self.tell_of_input(outcome, queued);
+        }
+        Ok(())
+    }
+
+    fn tell_of_input(&mut self, outcome: Outcome, queued: Queued) {
         match outcome {
             Outcome::Ignored => queued.ignored(),
             Outcome::Done => {}
@@ -305,7 +337,6 @@ impl Driver {
                 self.waiting.push(ToProgram::Drop { files, list, item, queued: Some(queued) });
             }
         }
-        Ok(())
     }
 
     /// Does `change` to what the pane holds, moves the lists to where that leaves them, and has
@@ -315,9 +346,10 @@ impl Driver {
         change: impl FnOnce(&mut Pane) -> Result<(), String>,
     ) -> Result<(), String> {
         let was = self.state.clone();
-        let done = change(&mut self.state)
-            .and_then(|()| self.state.settle(&self.program))
-            .and_then(|()| self.still_fits(&was.fields));
+        let done = change(&mut self.state).and_then(|()| {
+            self.state.settle();
+            self.still_fits(&was.fields)
+        });
         if let Err(wrong) = done {
             self.undo(was, Vec::new());
             return Err(wrong);
@@ -336,7 +368,26 @@ impl Driver {
         if self.program.declaration.missing(was).is_none() {
             self.state.check_all_there(&self.program)?;
         }
-        self.state.check_size(self.limits.fields_bytes)
+        self.check_values(was)
+    }
+
+    /// Checks that each field which is not as it `was` has a value of its type, and that they are
+    /// not too much. What a list puts in a field is the key of an item, which can be anything.
+    fn check_values(&self, was: &JsonMap) -> Result<(), String> {
+        let is = &self.state.fields;
+        for (name, value) in is.iter().filter(|(name, value)| was.get(*name) != Some(value)) {
+            let fits = self.program.declaration.field(name)?.fits(value);
+            fits.map_err(|wrong| format!("a list's item does not fit its field: {wrong}"))?;
+        }
+        let (size_bytes, most_bytes) =
+            (Json::Object(is.clone()).to_string().len(), self.limits.fields_bytes);
+        if size_bytes > most_bytes {
+            return Err(format!(
+                "`fields`: the pane's fields would be {size_bytes} bytes as JSON, and the most is \
+                 {most_bytes}"
+            ));
+        }
+        Ok(())
     }
 
     fn undo(&mut self, was: Pane, kept: KeptLists) {
@@ -413,7 +464,7 @@ impl Driver {
     }
 
     /// Takes a line that the program wrote. An error says what is wrong with it, and it changed
-    /// nothing then, or what is wrong with the type.
+    /// nothing then.
     pub fn read(&mut self, line: &[u8]) -> Result<Wants, String> {
         match message::read(line, &self.unknown, &self.asker)? {
             None => {}
@@ -422,7 +473,8 @@ impl Driver {
             Some(FromProgram::Cancel { id }) => return Ok(self.cancel_request(id)),
             Some(FromProgram::Page(page)) => {
                 let done = self.page(page);
-                done.and(self.take_kept_inputs())?;
+                self.take_kept_inputs();
+                done?;
             }
             Some(FromProgram::Update(update)) => {
                 let (was, saved_focus) = (self.state.clone(), self.saved_focus.clone());
@@ -432,7 +484,7 @@ impl Driver {
                     self.undo(was, kept);
                     return Err(wrong);
                 }
-                self.take_kept_inputs()?;
+                self.take_kept_inputs();
             }
         }
         Ok(Wants::Nothing)
@@ -567,6 +619,7 @@ impl Driver {
         if handled > self.seq {
             return Err(format!("`handled` is {handled}, and the last message was {}", self.seq));
         }
+        let was = self.state.fields.clone();
         self.set_fields(fields, handled)?;
         let set = self.state.fields.clone();
         let mut focus_known = self.state.focus().map(str::to_string);
@@ -587,15 +640,15 @@ impl Driver {
             board.set_focus(&focus).map_err(|wrong| format!("`focus`: {wrong}"))?;
             focus_known = Some(focus);
         }
-        self.state.settle(&self.program)?;
+        self.state.settle();
         for (at, command) in act.iter().enumerate() {
             let Pane { board, fields, .. } = &mut self.state;
             let board = board.as_mut().ok_or(NO_ROWS)?;
             board.command(command, fields).map_err(|wrong| format!("`act[{at}]`: {wrong}"))?;
         }
-        self.state.settle(&self.program)?;
+        self.state.settle();
         self.state.check_all_there(&self.program)?;
-        self.state.check_size(self.limits.fields_bytes)?;
+        self.check_values(&was)?;
         let events = self.events(update.events)?;
         let answers = self.answers(update.answers)?;
 
@@ -810,19 +863,11 @@ impl Pane {
         self.board.as_ref().and_then(Board::focus)
     }
 
-    /// Moves the lists to what the fields say. An error when an item's key does not fit the field
-    /// that is to hold it.
-    fn settle(&mut self, program: &Program) -> Result<(), String> {
-        let Some(board) = &mut self.board else { return Ok(()) };
-        let was = self.fields.clone();
-        board.settle(&mut self.fields);
-        for (name, value) in &self.fields {
-            if was.get(name) != Some(value) {
-                let fits = program.declaration.field(name)?.fits(value);
-                fits.map_err(|wrong| format!("a list's item does not fit its field: {wrong}"))?;
-            }
+    /// Moves the lists to what the fields say.
+    fn settle(&mut self) {
+        if let Some(board) = &mut self.board {
+            board.settle(&mut self.fields);
         }
-        Ok(())
     }
 
     fn check_all_there(&self, program: &Program) -> Result<(), String> {
@@ -830,17 +875,6 @@ impl Pane {
             return Err(format!(
                 "`fields.{field}` is missing: set it in the first update, or give the field a \
                  `default` or `optional = true` in the type's file"
-            ));
-        }
-        Ok(())
-    }
-
-    fn check_size(&self, most_bytes: usize) -> Result<(), String> {
-        let size_bytes = Json::Object(self.fields.clone()).to_string().len();
-        if size_bytes > most_bytes {
-            return Err(format!(
-                "`fields`: the pane's fields would be {size_bytes} bytes as JSON, and the most is \
-                 {most_bytes}"
             ));
         }
         Ok(())
