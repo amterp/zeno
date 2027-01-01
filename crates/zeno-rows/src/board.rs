@@ -48,6 +48,8 @@ struct Place {
     seen_top: Option<Key>,
     /// The list shows its filter in a row of its own.
     shows_filter: bool,
+    /// The source has still to say where a move or a filter takes the list.
+    is_moving: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -252,6 +254,12 @@ impl Board {
                 place.settle(list, height, fields);
             }
         }
+    }
+
+    /// Whether a list has still to hear where a move or a filter takes it. Until then its field
+    /// names an item that the person has left.
+    pub fn is_moving(&self) -> bool {
+        self.places.values().any(|place| place.is_moving)
     }
 
     /// Whether a list has a row for its filter: while it is edited and while it hides items. Not
@@ -682,6 +690,7 @@ impl Place {
             let source = Some(Arc::clone(&list.source));
             *self = Place { source, shows_filter: self.shows_filter, ..Place::default() };
         }
+        self.is_moving = false;
         let height = self.rows_for_items(list, height);
         let field = list.selected.as_ref().or(list.top.as_ref());
         let key = field.and_then(|field| fields.get(field)).and_then(Key::from_json);
@@ -710,10 +719,25 @@ impl Place {
             let asked = Asked { filter, from, count, ..Asked::default() };
             list.source.ask(asked.clone());
             let shown = list.source.shown();
-            if shown.asked != asked || shown.state != State::Ready {
+            let page = &shown.page;
+            let same_items = shown.asked.filter == asked.filter;
+            // The item that a move goes to is most often among those on and around the screen, and
+            // then the move need not wait for the machine the list is on.
+            let target = self.moving.map(|target| match target {
+                Target::Index(index) => index,
+                Target::End => page.matching.saturating_sub(1),
+            });
+            let has_target = target.is_some_and(|index| page.item(index).is_some());
+            let answers = shown.asked == asked || (same_items && has_target);
+            if !answers || shown.state != State::Ready {
+                let will_answer = match shown.state {
+                    State::Ready => true,
+                    State::Loading => page.total > 0,
+                    State::NotConnected(_) | State::Failed(_) => false,
+                };
+                self.is_moving = will_answer && (self.moving.is_some() || !same_items);
                 return;
             }
-            let page = &shown.page;
             let furthest = list.furthest(page.matching, height);
             let index = match (self.moving, page.at, &key) {
                 (Some(Target::Index(index)), ..) => index,

@@ -361,6 +361,10 @@ handler sets the field.
 | `follow` | A `bool`. While it is true the list stays at its end. Moving up makes it false, and going to the bottom makes it true. |
 
 - **While its source loads, a list leaves `selected` alone**, so a restart keeps the selection.
+- **A key that runs a function waits for a list that is moving.** A move to an item near the screen is done
+  at once. For one further away, or after the filter changed, the source has to answer first, and until
+  then `selected` names the item that the person has left. So the function runs once the answer is there,
+  and the keys after it wait in turn. Down and then Return never act on two rows.
 - **If the item is not there once it has loaded**, because it was deleted or the filter hides it, the
   list selects the item that took its place, and sets the field.
 - `height` is a number of rows. Lists without one share what is left. `wrap = true` wraps long rows,

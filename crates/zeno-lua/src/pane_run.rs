@@ -7,7 +7,7 @@
 //! it failed, the fields, the focus and the entries of `scratch` go back to what they were, and
 //! nothing has left the state.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -621,6 +621,8 @@ pub(crate) struct PaneRun {
     /// What `draw` last gave, by the id of each piece that has one.
     made: Arc<BTreeMap<String, Made>>,
     pub(crate) jobs: Jobs,
+    /// The inputs that wait for a list to have moved, in order.
+    kept_inputs: VecDeque<Queued>,
 }
 
 /// Makes the state of one pane, and runs its type's file in it.
@@ -647,6 +649,7 @@ fn make(shared: &Arc<Shared>) -> Option<Instance> {
             title: None,
             made: Arc::default(),
             jobs: Jobs::default(),
+            kept_inputs: VecDeque::new(),
         };
         Ok::<_, String>(Instance::of_pane(lua, Arc::clone(shared), run))
     };
@@ -752,7 +755,7 @@ impl Instance {
             }
             Told::CancelCall { id } => self.cancel_call(id),
             Told::Key { chord } if stopped.is_none() => self.pane_key(&chord),
-            Told::Input(queued) if stopped.is_none() => self.pane_input(&queued),
+            Told::Input(queued) if stopped.is_none() => self.pane_input(queued),
             Told::Input(queued) => queued.ignored(),
             Told::Focused => {
                 if let Some(board) = pane.held().board.as_ref().filter(|_| stopped.is_none()) {
@@ -863,9 +866,30 @@ impl Instance {
         }
     }
 
-    fn pane_input(&mut self, queued: &Queued) {
+    /// Does what an input asks. One that runs a function waits while a list moves, so that Down and
+    /// then Return act on one row, and those after it wait in turn.
+    fn pane_input(&mut self, queued: Queued) {
+        match &mut self.pane {
+            Some(run) if !run.kept_inputs.is_empty() => run.kept_inputs.push_back(queued),
+            _ => self.take_input(queued),
+        }
+    }
+
+    /// Goes on with the inputs that wait, as far as the lists have come.
+    pub(crate) fn take_kept_inputs(&mut self) {
+        let Some(run) = &mut self.pane else { return };
+        for queued in std::mem::take(&mut run.kept_inputs) {
+            if self.shared.state().stopped.is_none() {
+                self.pane_input(queued);
+            } else {
+                queued.ignored();
+            }
+        }
+    }
+
+    fn take_input(&mut self, queued: Queued) {
         let Some(input) = queued.input().cloned() else { return };
-        let Some(run) = &self.pane else { return };
+        let Some(run) = &mut self.pane else { return };
         // Before the board takes the input, which is undone with whatever follows from it.
         let before = match Before::remember(run, &self.shared) {
             Ok(before) => before,
@@ -877,7 +901,16 @@ impl Instance {
             let Held { board: Some(board), fields, .. } = &mut *held else {
                 return queued.ignored();
             };
-            board.input(input, &run.functions.bindings, fields)
+            let outcome = board.input(input, &run.functions.bindings, fields);
+            let runs = matches!(
+                outcome,
+                Ok(Outcome::Run { .. } | Outcome::Submit { .. } | Outcome::Cancel { .. })
+            );
+            if runs && board.is_moving() {
+                run.kept_inputs.push_back(queued);
+                return;
+            }
+            outcome
         };
         let of_input = |id: &str| run.made.get(id).cloned();
         let nothing = || Ok(MultiValue::new());

@@ -1,9 +1,12 @@
+use std::sync::Mutex;
+
 use serde_json::json;
 use zeno_core::input::Chord;
 
 use super::*;
 use crate::layout::{LaidRow, one_cell_each};
 use crate::memory::{ListOf, MemoryList, Room};
+use crate::source::{Paged, Ticket};
 
 const SIZE: Size = Size { cols: 20, rows: 4 };
 
@@ -68,6 +71,65 @@ fn screen(board: &mut Board, fields: &JsonMap) -> Vec<String> {
     let laid = drawn(board, fields).laid_out(SIZE, one_cell_each);
     let text = |row: &LaidRow| format!("{}{}", if row.selected { ">" } else { "" }, row.text());
     laid.rows.iter().map(text).collect()
+}
+
+/// A list whose machine answers when the test says so.
+#[derive(Debug)]
+struct Slow {
+    list: Arc<MemoryList>,
+    shown: Mutex<Arc<Shown>>,
+}
+
+impl Slow {
+    fn answer(&self) {
+        *self.shown.lock().unwrap() = self.list.shown();
+    }
+}
+
+impl ListSource for Slow {
+    fn ask(&self, asked: Asked) {
+        self.list.ask(asked);
+    }
+
+    fn shown(&self) -> Arc<Shown> {
+        Arc::clone(&self.shown.lock().unwrap())
+    }
+
+    fn reload(&self) {}
+
+    fn page(&self, asked: Asked, done: Paged) -> Ticket {
+        self.list.page(asked, done)
+    }
+}
+
+#[test]
+fn a_move_waits_only_for_an_item_that_is_not_there_yet() {
+    let list = lines(100);
+    let slow = Arc::new(Slow { shown: Mutex::new(list.shown()), list: Arc::clone(&list) });
+    let source: Arc<dyn ListSource> = Arc::clone(&slow) as _;
+    let list = List { source, filter: Some("filter".into()), ..selecting("lines", &list) };
+    let mut fields = JsonMap::new();
+    let mut board = board(vec![Piece::List(list)], &mut fields);
+    slow.answer();
+    board.settle(&mut fields);
+    assert_eq!(fields["selected"], 1);
+
+    press(&mut board, "down", &mut fields);
+    press(&mut board, "down", &mut fields);
+    assert_eq!((&fields["selected"], board.is_moving()), (&json!(3), false));
+
+    press(&mut board, "end", &mut fields);
+    assert_eq!((&fields["selected"], board.is_moving()), (&json!(3), true));
+    slow.answer();
+    board.settle(&mut fields);
+    assert_eq!((&fields["selected"], board.is_moving()), (&json!(100), false));
+
+    fields.insert("filter".into(), "line 42".into());
+    board.settle(&mut fields);
+    assert_eq!((&fields["selected"], board.is_moving()), (&json!(100), true));
+    slow.answer();
+    board.settle(&mut fields);
+    assert_eq!((&fields["selected"], board.is_moving()), (&json!(42), false));
 }
 
 #[test]

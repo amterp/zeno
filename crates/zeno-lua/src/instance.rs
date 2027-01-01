@@ -885,6 +885,7 @@ impl Instance {
             Task::BeginJob(id) => self.begin_job(id),
             Task::Answered(answered) => self.job_answered(answered),
         }
+        self.take_kept_inputs();
     }
 
     /// Ends what a pane's code left running, once the pane has no use for it. A plugin's is ended
