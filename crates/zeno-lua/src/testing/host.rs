@@ -279,14 +279,12 @@ impl Recorded {
                 continue;
             };
             told.ending = Some(ending.clone());
-            if let (Intent::CanvasWrite { pane, document, .. }, Outcome::Done) =
-                (&told.intent, ending.outcome)
+            if let (
+                Intent::CanvasWrite { pane, document, .. },
+                Some(Detail::CanvasWritten { revision }),
+            ) = (&told.intent, &ending.detail)
             {
-                let revision = match ending.detail {
-                    Some(Detail::CanvasWritten { revision }) => Some(revision),
-                    _ => None,
-                };
-                written.push((pane.clone(), document.clone(), revision));
+                written.push((pane.clone(), document.clone(), *revision));
             }
             let ended = intent_ended(
                 &told.plugin,
@@ -303,24 +301,26 @@ impl Recorded {
         }
     }
 
-    /// Puts a document in a page, as the daemon that carried the write out has. Without a
-    /// `revision` from the test it is the next one.
-    fn write_page(&mut self, pane: &str, document: CanvasDocument, revision: Option<u64>) {
+    /// The revision of the next document written to a page.
+    fn next_revision(&self, pane: &str) -> u64 {
+        let canvas = self.world.pane(pane).and_then(|pane| pane.body_fields.get("canvas"));
+        1 + canvas.and_then(|canvas| canvas["revision"].as_u64()).unwrap_or_default()
+    }
+
+    /// Puts a document in a page, as the daemon that carried the write out has.
+    fn write_page(&mut self, pane: &str, document: CanvasDocument, revision: u64) {
         let Some(fixture) = self.world.panes.iter_mut().find(|fixture| fixture.id == pane) else {
             return;
         };
-        let canvas = fixture.body_fields.get("canvas");
-        let before = canvas.and_then(|canvas| canvas["revision"].as_u64()).unwrap_or_default();
         let (kind, image_type) = match document.kind {
             CanvasDocumentKind::Markdown => ("markdown", ""),
             CanvasDocumentKind::Html => ("html", ""),
             CanvasDocumentKind::Url => ("url", ""),
             CanvasDocumentKind::Image(image) => ("image", image.media_type()),
         };
-        let revision = revision.unwrap_or(before + 1);
         let held = serde_json::json!({
             "revision": revision, "kind": kind, "title": document.title,
-            "bytes": document.bytes.len(),
+            "bytes": document.bytes.len(), "daemon": document.daemon,
         });
         fixture.body_fields.insert("canvas".to_string(), held);
         let read = crate::host::CanvasRead {
@@ -338,13 +338,20 @@ impl Recorded {
 
     /// Ends a try as the daemon that acts would, and queues its `intent.ended`. The ending of one
     /// that ended unanswered is only kept, to be read and to answer the next try. A try that was
-    /// never sent, or has ended otherwise, is not that daemon's to end, and nothing happens.
-    pub fn finish(&mut self, id: u64, ending: Ending) {
+    /// never sent, or has ended otherwise, is not that daemon's to end, and nothing happens. A
+    /// write to a page that is done without a revision has the next one.
+    pub fn finish(&mut self, id: u64, mut ending: Ending) {
         let Some(submission) = self.submissions.iter().find(|submission| submission.id == id)
         else {
             return;
         };
         let (use_id, try_number) = (submission.use_id.clone(), submission.try_number);
+        if let Intent::CanvasWrite { pane, .. } = &submission.intent
+            && ending.outcome == Outcome::Done
+            && ending.detail.is_none()
+        {
+            ending.detail = Some(Detail::CanvasWritten { revision: self.next_revision(pane) });
+        }
         if self.is_unanswered(id) {
             self.late.insert(id, ending);
             return;
@@ -1027,7 +1034,9 @@ impl Host for RecordingHost {
     }
 
     fn read_canvas(&self, pane: &str) -> Result<crate::host::CanvasRead, Reason> {
-        self.recorded().canvases.get(pane).cloned().ok_or(Reason::NoPane)
+        let recorded = self.recorded();
+        recorded.world.pane(pane).ok_or(Reason::NoPane)?;
+        recorded.canvases.get(pane).cloned().ok_or(Reason::Cannot)
     }
 
     fn screenshot_canvas(
