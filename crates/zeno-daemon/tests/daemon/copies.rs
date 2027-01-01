@@ -327,7 +327,16 @@ fn a_daemon_replaced_during_a_copy_says_so_and_the_next_one_copies() {
 /// What a daemon from before pane types is refused for is known before anything stops for it.
 #[test]
 fn a_copy_goes_on_when_an_older_daemon_is_refused() {
-    let mut machines = Machines::start_with(&[TYPES, (FAULT, "accept-1.31")]);
+    goes_on_through_a_refused_handoff("accept-1.31", "protocol 1.32");
+}
+
+#[test]
+fn a_copy_goes_on_when_the_new_daemon_refuses() {
+    goes_on_through_a_refused_handoff("refuse", "it refused");
+}
+
+fn goes_on_through_a_refused_handoff(fault: &str, why: &str) {
+    let mut machines = Machines::start_with(&[TYPES, (FAULT, fault)]);
     make(&mut machines.control, row("rows", in_new_tab("t1"), "hello"));
     let (mut asking, to) = hung(&machines, "kept");
     let began = || machines.logins_for_copies() == 1;
@@ -335,15 +344,15 @@ fn a_copy_goes_on_when_an_older_daemon_is_refused() {
 
     let refused = machines.ssh.near.replace(None);
     assert_eq!(refused.outcome(), proto::Outcome::Refused, "{refused:?}");
-    assert!(refused.reason.contains("protocol 1.32"), "{}", refused.reason);
+    assert!(refused.reason.contains(why), "{}", refused.reason);
 
     fs::remove_file(machines.marker("stall")).unwrap();
     let (answer, _) = copied(answered(&mut asking));
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{answer:?}");
     assert_eq!(names(&to), ["large.bin"]);
 
-    // The refusal leaves the daemon as it was, to be replaced by one that can hold the pane.
+    // The refusal leaves the daemon as it was, to be replaced by one that takes its panes.
     let again = machines.ssh.near.replace(None);
     assert_eq!(again.outcome(), proto::Outcome::Refused, "{again:?}");
-    assert!(again.reason.contains("protocol 1.32"), "{}", again.reason);
+    assert!(again.reason.contains(why), "{}", again.reason);
 }
