@@ -190,7 +190,7 @@ fn news(client: &mut Api, asked: Pane) -> api::PaneNews {
 }
 
 /// Waits until the daemon that `client` asks knows the pane, which a linked one's takes a moment.
-fn known(client: &mut Api, pane: &str) {
+pub(crate) fn known(client: &mut Api, pane: &str) {
     let found = |client: &mut Api| client.ask(on_pane(describe(pane))).outcome();
     until("the daemon to know the pane", || found(client) == api::Outcome::Done, ());
 }

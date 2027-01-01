@@ -9,9 +9,10 @@ use zeno_core::input::Key;
 use zeno_harness::Input;
 use zeno_harness::requests::machine_link;
 
-use crate::api_linked::{LogsOnFailure, identity};
+use crate::api_linked::{LogsOnFailure, identity, until_machine};
+use crate::carried_intents::signal;
 use crate::machine_links::{Ssh, set};
-use crate::pane_calls::call;
+use crate::pane_calls::{call, known};
 use crate::pane_types::{Listening, keys_of, until_says};
 use crate::persistence::record;
 use crate::plugin_isolation::HeldFile;
@@ -230,6 +231,97 @@ fn a_pane_of_rows_shows_what_its_type_draws() {
     press_in_rows(&mut input, "rows", Key::Enter, "");
     until_text(&mut control, "rows", "opened notes.md");
     assert_eq!(record(&snapshot(&mut control), "rows").type_title, "2 opened");
+}
+
+/// Keeps in its title what its keys read of another pane, and what they were refused.
+const READS: &str = "
+    local function note(view, text) view.fields.log = view.fields.log .. text .. ';' end
+    local function reads(view, name, call, ...)
+      local ok, held = pcall(zeno.pane[call], view.scratch.pane, ...)
+      local waits = not ok and held:find('zeno.pane.' .. call .. ' waits', 1, true)
+      note(view, name .. ' ' .. (waits and 'waits' or ok and held and 'read' or tostring(held)))
+    end
+    return {
+      content = 'shell',
+      args = { pane = { type = 'string' } },
+      fields = { log = { type = 'string', default = '' } },
+      open = function(view, args) view.scratch.pane = args.pane end,
+      title = function(view) return view.fields.log end,
+      keys = {
+        ['cmd+j'] = function(view)
+          reads(view, 'type', 'describe')
+          reads(view, 'fields', 'get')
+          reads(view, 'given', 'items', 'given')
+          reads(view, 'files', 'items', 'files')
+        end,
+        ['cmd+k'] = function(view)
+          view:task('read', function()
+            note(view, zeno.pane.get(view.scratch.pane) and 'read' or 'not read')
+          end)
+        end,
+        ['cmd+l'] = function(view) note(view, 'key') end,
+      } }";
+
+const TWO_LISTS: &str = "
+    local ui = require('zeno.ui')
+    return {
+      content = 'rows',
+      open = function(view)
+        view.scratch.given = zeno.list()
+        view.scratch.given:set({ { text = 'one' } })
+        view.scratch.files = zeno.fs.open_list(zeno.fs.file('~'))
+      end,
+      draw = function(view) return {
+        ui.list({ id = 'given', source = view.scratch.given, height = 1,
+          row = function(item) return { { item.text } } end }),
+        ui.list({ id = 'files', source = view.scratch.files,
+          row = function(file) return { { file.name } } end }),
+      } end }";
+
+fn reading(daemon: &Daemon, pane: &str) -> Listening {
+    let args = serde_json::json!({ "pane": pane });
+    let args_json = args.to_string();
+    let mut control = daemon.connect();
+    pushed(&mut control, with_types(&[("reads", READS), ("lists", TWO_LISTS)]), &Value::Null);
+    let made = || {
+        let first = Create { args_json: args_json.clone(), ..of_type("first", "user.reads") };
+        control.ask(create_request(first)).answer.outcome() == Outcome::Done
+    };
+    until("a pane that reads", made, ());
+    Listening::of_type(daemon, "user.reads", &args)
+}
+
+#[test]
+fn a_key_reads_what_this_daemon_holds_and_may_not_wait_for_a_list_of_files() {
+    let daemon = daemon();
+    let mut pane = reading(&daemon, "lists");
+    make_of_type(&mut pane.control, "lists", "user.lists");
+    until_text(&mut pane.control, "lists", "one\n");
+    pane.take("cmd+j");
+    until_called(&mut pane, "type read;fields read;given read;files waits;");
+}
+
+#[test]
+fn a_read_of_a_pane_on_another_machine_holds_up_no_key() {
+    let (near, far) = (daemon(), daemon());
+    let mut client = near.api();
+    client.subscribe(&[api::Topic::Panes]);
+    let _link = crate::linked::link(&near, &far, &mut following(&near), 1);
+    until_machine(&[&near, &far], &mut client, &identity(&far), api::SourceState::Current);
+    make(&mut far.connect(), create("there", in_new_tab("t2")));
+    known(&mut near.api(), "there");
+
+    let mut pane = reading(&near, "there");
+    pane.take("cmd+j");
+    let refused = "type waits;fields waits;given waits;files waits;";
+    until_called(&mut pane, refused);
+
+    signal(&far, "-STOP");
+    pane.take("cmd+k");
+    pane.take("cmd+l");
+    until_called(&mut pane, &format!("{refused}key;"));
+    signal(&far, "-CONT");
+    until_called(&mut pane, &format!("{refused}key;read;"));
 }
 
 #[test]
