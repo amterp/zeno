@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 use std::fmt::{self, Debug};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::time::Duration;
 
 use serde_json::Value as Json;
 use zeno_core::diagnostics::{log, poison};
@@ -30,6 +31,7 @@ pub(crate) use zeno_lua::pane_code::{
 use zeno_lua::pane_run::TypeCode;
 use zeno_rows::{ListSource, Row, RowsInput, Size};
 
+use crate::clock;
 use crate::effects::{Reported, Reports};
 use crate::list_find::Searched;
 use crate::pane_history::{Happened, History, Look};
@@ -143,12 +145,23 @@ struct Held {
     /// What the running code has not finished, in a pane that holds rows.
     queue: Arc<Queue>,
     scroll: Scroll,
-    /// The row that the left button is down on, and the file it stood for.
-    pressed: Option<(u16, Option<FileRef>)>,
+    pressed: Option<PressedRow>,
     /// What the pane's record was last told.
     takes_text: Option<bool>,
     latest: Latest,
 }
+
+/// The row that the left button is down on, and the file it stood for.
+#[derive(Debug)]
+struct PressedRow {
+    at: clock::Moment,
+    row: u16,
+    file: Option<FileRef>,
+}
+
+/// The app asks for a row's file as the button goes down. A release may never come, and the row
+/// would keep a file that it has long stopped showing.
+const PRESSED_ROW_LASTS: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone)]
 struct Fault {
@@ -502,12 +515,14 @@ impl View {
         if sent { Ok(()) } else { Err(Dropped::Behind) }
     }
 
-    /// The file that the whole of a row stands for, at a row counted from 0. While the button is
-    /// down on that row, it is the file that was pressed, since the click may have moved the rows.
+    /// The file that the whole of a row stands for, at a row counted from 0. Just after a press on
+    /// that row it is the file that was pressed, since the click may have moved the rows.
     pub(crate) fn file_at(&self, row: u16) -> Option<FileRef> {
         let held = self.held();
         match &held.pressed {
-            Some((pressed, file)) if *pressed == row => file.clone(),
+            Some(pressed) if pressed.row == row && clock::since(pressed.at) < PRESSED_ROW_LASTS => {
+                pressed.file.clone()
+            }
             _ => held.drawing.file_of(row, self.screen.as_ref()?.grid()),
         }
     }
@@ -520,7 +535,8 @@ impl View {
         match mouse.action() {
             proto::MouseAction::Press => {
                 let row = rows_input::row_of(mouse, screen.grid());
-                held.pressed = Some((row, held.drawing.file_of(row, screen.grid())));
+                let file = held.drawing.file_of(row, screen.grid());
+                held.pressed = Some(PressedRow { at: clock::now(), row, file });
             }
             proto::MouseAction::Release => held.pressed = None,
             _ => {}
