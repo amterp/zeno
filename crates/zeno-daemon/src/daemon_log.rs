@@ -273,6 +273,14 @@ pub(crate) fn last(event: &str, fields: BTreeMap<String, String>) {
     }
 }
 
+/// Writes a warning to the file once this daemon's log is sealed, when the daemon that has taken
+/// over writes it.
+pub(crate) fn warn_after_seal(event: &str, fields: BTreeMap<String, String>) {
+    let Some(log) = LOG.get() else { return };
+    let record = LogRecord { level: LogLevel::Warn, ..this_process(event, fields) };
+    log.append_without_rotating(&[sink::line(&record).trim_end_matches('\n').to_string()]);
+}
+
 /// The number of the last record this process has written, or zero for none.
 #[cfg(debug_assertions)]
 pub(crate) fn last_number() -> u64 {

@@ -23,6 +23,7 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
+use prost::Message as _;
 use serde::{Deserialize, Serialize};
 
 use zeno_core::diagnostics::log;
@@ -62,6 +63,10 @@ const LAUNCH: Duration = zeno_daemon_proto::launch::LAUNCH_PATIENCE;
 
 /// A replay goes in pieces of this, each well inside the largest frame.
 const PIECE: usize = 1 << 20;
+
+/// The waiting input of the panes' types goes in messages of about this, which leaves room in the
+/// largest frame for one event of any size.
+const KEYS_PIECE: usize = 4 << 20;
 
 /// The descriptor the successor finds its end of the socket pair on.
 const LINK: RawFd = 3;
@@ -366,7 +371,7 @@ fn send_type_keys(mut link: UnixStream, shared: &Arc<Shared>, protocol: proto::V
         return;
     }
     let keys = shared.lock().take_type_keys();
-    if send(&mut link, handoff::Message::TypeKeys(keys)).is_err() {
+    if !sent_in_pieces(&mut link, keys) {
         return;
     }
     let shared = Arc::clone(shared);
@@ -374,12 +379,74 @@ fn send_type_keys(mut link: UnixStream, shared: &Arc<Shared>, protocol: proto::V
         loop {
             std::thread::sleep(Duration::from_millis(10));
             let keys = shared.lock().take_type_keys();
-            if !keys.panes.is_empty() && send(&mut link, handoff::Message::TypeKeys(keys)).is_err()
-            {
+            if !keys.panes.is_empty() && !sent_in_pieces(&mut link, keys) {
                 return;
             }
         }
     });
+}
+
+/// Sends input that waited here for the panes' types. False, having logged what is lost, once the
+/// new daemon takes no more of it.
+fn sent_in_pieces(link: &mut UnixStream, keys: handoff::TypeKeys) -> bool {
+    let events = |keys: &handoff::TypeKeys| -> usize {
+        keys.panes.iter().map(|pane| pane.events.len()).sum()
+    };
+    let mut left = events(&keys);
+    for piece in in_pieces(keys, KEYS_PIECE) {
+        let of_piece = events(&piece);
+        if let Err(error) = send(link, handoff::Message::TypeKeys(piece)) {
+            crate::daemon_log::warn_after_seal(
+                "daemon.handoff.input_lost",
+                fields! {
+                    "events" => left,
+                    "error" => error,
+                    "impact" => "keys, pastes and drops that were given to panes of plugins' types \
+                                 during the handoff were not done, and neither is what this \
+                                 daemon is still given before it exits",
+                    "check" => "whether the new daemon still runs; what was typed has to be typed \
+                                again",
+                },
+            );
+            return false;
+        }
+        left -= of_piece;
+    }
+    true
+}
+
+/// `keys` as messages that hold about `most_bytes` each, or one event that is larger. There is
+/// always one, and each but the last says that more follows.
+fn in_pieces(keys: handoff::TypeKeys, most_bytes: usize) -> Vec<handoff::TypeKeys> {
+    /// The most that a field costs beside what it holds.
+    const FIELD: usize = 12;
+    let mut pieces = Vec::new();
+    let mut piece = handoff::TypeKeys::default();
+    let mut bytes = 0;
+    for handoff::type_keys::PaneKeys { pane, events } in keys.panes {
+        let names_pane = pane.len() + FIELD;
+        let mut of_pane = Vec::new();
+        for event in events {
+            let costs = event.encoded_len() + FIELD;
+            if bytes > 0 && bytes + costs + names_pane > most_bytes {
+                if !of_pane.is_empty() {
+                    let events = std::mem::take(&mut of_pane);
+                    piece.panes.push(handoff::type_keys::PaneKeys { pane: pane.clone(), events });
+                }
+                piece.more = true;
+                pieces.push(std::mem::take(&mut piece));
+                bytes = 0;
+            }
+            bytes += costs;
+            of_pane.push(event);
+        }
+        if !of_pane.is_empty() {
+            bytes += names_pane;
+            piece.panes.push(handoff::type_keys::PaneKeys { pane, events: of_pane });
+        }
+    }
+    pieces.push(piece);
+    pieces
 }
 
 fn finish_trailing_logs(link: &mut UnixStream, log: Option<&DaemonLog>, protocol: proto::Version) {
@@ -1065,10 +1132,27 @@ fn receive_last(mut link: UnixStream, shared: &Arc<Shared>, predecessor: u32) {
             );
             last = receive(&mut link, "the types' keys");
         }
-        let keys = match last {
-            Ok(handoff::Message::TypeKeys(keys)) => keys,
-            _ => handoff::TypeKeys::default(),
-        };
+        let mut keys = handoff::TypeKeys::default();
+        while let Ok(handoff::Message::TypeKeys(piece)) = last {
+            keys.panes.extend(piece.panes);
+            keys.more = piece.more;
+            if !piece.more {
+                break;
+            }
+            last = receive(&mut link, "the rest of the types' keys");
+        }
+        if keys.more {
+            log::warn(
+                "daemon.handoff.input_cut_short",
+                fields! {
+                    "from_pid" => predecessor,
+                    "impact" => "some of the keys, pastes and drops that were given to panes of \
+                                 plugins' types during the handoff were not done",
+                    "check" => "`daemon.handoff.input_lost` from the daemon that handed over, or \
+                                how it ended; what was typed has to be typed again",
+                },
+            );
+        }
         receiving.lock().follow_type_keys(keys);
         while let Ok(handoff::Message::TypeKeys(late)) = receive(&mut link, "a late key") {
             receiving.lock().type_keys_pressed(late);
@@ -1565,5 +1649,46 @@ mod tests {
         assert!(live.helper_groups.is_empty());
         assert!(live.prompt_inputs.is_empty());
         assert!(live.doorbell.is_none());
+    }
+
+    #[test]
+    fn waiting_input_goes_in_pieces_that_keep_each_panes_order() {
+        let paste = |text: String| proto::InputEvent {
+            input: Some(proto::input_event::Input::Paste(proto::input_event::Paste {
+                text,
+                confirmed: false,
+            })),
+            ..Default::default()
+        };
+        let of = |pane: &str, lengths: &[usize]| handoff::type_keys::PaneKeys {
+            pane: pane.to_string(),
+            events: lengths.iter().map(|length| paste("x".repeat(*length))).collect(),
+        };
+        let lengths = |pieces: &[handoff::TypeKeys], of: &str| -> Vec<usize> {
+            let panes = pieces.iter().flat_map(|piece| &piece.panes).filter(|keys| keys.pane == of);
+            let events = panes.flat_map(|keys| &keys.events);
+            events
+                .map(|event| match &event.input {
+                    Some(proto::input_event::Input::Paste(paste)) => paste.text.len(),
+                    _ => 0,
+                })
+                .collect()
+        };
+        let (first, second) = ([400, 300, 200, 5000, 1], [10, 900]);
+        let keys = handoff::TypeKeys {
+            panes: vec![of("p1", &first), of("p2", &second)],
+            ..Default::default()
+        };
+        let pieces = in_pieces(keys, 1000);
+        assert_eq!((lengths(&pieces, "p1"), lengths(&pieces, "p2")), (first.into(), second.into()));
+        let (last, before) = pieces.split_last().unwrap();
+        assert!(!last.more && before.iter().all(|piece| piece.more));
+        for piece in &pieces {
+            let events: usize = piece.panes.iter().map(|keys| keys.events.len()).sum();
+            assert!(events == 1 || piece.encoded_len() <= 1000, "{}", piece.encoded_len());
+        }
+
+        let none = in_pieces(handoff::TypeKeys::default(), 1000);
+        assert_eq!(none, [handoff::TypeKeys::default()], "the new daemon waits for one");
     }
 }

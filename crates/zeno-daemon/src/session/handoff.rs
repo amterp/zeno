@@ -464,7 +464,8 @@ impl Session {
             let pane = pane.record.pane.clone();
             (!events.is_empty()).then_some(proto::handoff::type_keys::PaneKeys { pane, events })
         };
-        proto::handoff::TypeKeys { panes: self.panes.iter().filter_map(keys).collect() }
+        let panes = self.panes.iter().filter_map(keys).collect();
+        proto::handoff::TypeKeys { panes, more: false }
     }
 
     /// Has every type's input wait for what the daemon handing over still holds. It may yet take
@@ -482,11 +483,13 @@ impl Session {
     }
 
     pub(crate) fn follow_type_keys(&self, earlier: proto::handoff::TypeKeys) {
-        let mut earlier: HashMap<String, Vec<proto::InputEvent>> =
-            earlier.panes.into_iter().map(|keys| (keys.pane, keys.events)).collect();
+        let mut by_pane: HashMap<String, Vec<proto::InputEvent>> = HashMap::new();
+        for keys in earlier.panes {
+            by_pane.entry(keys.pane).or_default().extend(keys.events);
+        }
         for pane in &self.panes {
             if let Some(view) = &pane.view {
-                view.follow_predecessor(earlier.remove(&pane.record.pane).unwrap_or_default());
+                view.follow_predecessor(by_pane.remove(&pane.record.pane).unwrap_or_default());
             }
         }
     }

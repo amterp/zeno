@@ -5965,6 +5965,9 @@ message Handoff {
   // The input for the panes' types since the predecessor stopped the types' code.
   message TypeKeys {
     repeated PaneKeys panes = 1;
+    // More of it follows in the next TypeKeys, as it can be more than one message holds. A pane can
+    // be in several of them. Input that comes later is sent only after one that leaves this unset.
+    bool more = 2;
 
     message PaneKeys {
       string pane = 1;
