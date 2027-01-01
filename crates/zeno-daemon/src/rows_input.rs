@@ -155,6 +155,11 @@ fn key_event(key: OwnedKey) -> Option<KeyEvent> {
     })
 }
 
+#[allow(clippy::cast_possible_truncation)]
+pub(crate) fn row_of(mouse: &input_event::Mouse, grid: Grid) -> u16 {
+    cell_at((mouse.x as f32, mouse.y as f32), grid).0
+}
+
 /// The row and the column of a place in pixels.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn cell_at((x, y): (f32, f32), grid: Grid) -> (u16, u16) {

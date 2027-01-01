@@ -143,6 +143,8 @@ struct Held {
     /// What the running code has not finished, in a pane that holds rows.
     queue: Arc<Queue>,
     scroll: Scroll,
+    /// The row that the left button is down on, and the file it stood for.
+    pressed: Option<(u16, Option<FileRef>)>,
     /// What the pane's record was last told.
     takes_text: Option<bool>,
     latest: Latest,
@@ -259,6 +261,7 @@ impl View {
                 behind_predecessor: false,
                 queue: Arc::default(),
                 scroll: Scroll::default(),
+                pressed: None,
                 takes_text: None,
                 latest: Latest::default(),
             }),
@@ -401,6 +404,7 @@ impl View {
             self.key_pressed();
         }
         let mut held = self.held();
+        self.follow_button(&mut held, &event);
         if let Some(waiting) = &mut held.waiting {
             let room = waiting.len() < rows_input::MOST;
             // These are of a place on the screen, which may show something else once the code runs.
@@ -498,9 +502,29 @@ impl View {
         if sent { Ok(()) } else { Err(Dropped::Behind) }
     }
 
-    /// The file that the whole of a row stands for, at a row counted from 0.
+    /// The file that the whole of a row stands for, at a row counted from 0. While the button is
+    /// down on that row, it is the file that was pressed, since the click may have moved the rows.
     pub(crate) fn file_at(&self, row: u16) -> Option<FileRef> {
-        self.held().drawing.file_of(row, self.screen.as_ref()?.grid())
+        let held = self.held();
+        match &held.pressed {
+            Some((pressed, file)) if *pressed == row => file.clone(),
+            _ => held.drawing.file_of(row, self.screen.as_ref()?.grid()),
+        }
+    }
+
+    fn follow_button(&self, held: &mut Held, event: &Event) {
+        let (Event::Mouse(mouse), Some(screen)) = (event, &self.screen) else { return };
+        if mouse.button() != proto::MouseButton::Left {
+            return;
+        }
+        match mouse.action() {
+            proto::MouseAction::Press => {
+                let row = rows_input::row_of(mouse, screen.grid());
+                held.pressed = Some((row, held.drawing.file_of(row, screen.grid())));
+            }
+            proto::MouseAction::Release => held.pressed = None,
+            _ => {}
+        }
     }
 
     /// Hands the code files that were dropped on the pane, and in one that holds rows what is at
@@ -511,7 +535,6 @@ impl View {
         files: Vec<FileRef>,
         at: Option<(u16, u16)>,
     ) -> Result<(), String> {
-        self.key_pressed();
         let mut held = self.held();
         if held.fault.is_some() {
             return Err("the pane's type is broken, and takes files once it is restarted".into());
@@ -519,13 +542,16 @@ impl View {
         let running = held.code.clone().filter(|_| held.waiting.is_none());
         let code = running.ok_or("the pane's type is not running yet, so drop them again")?;
         let Some(screen) = &self.screen else {
+            self.forget_notice(&mut held);
             code.tell(Told::Drop { files });
             return Ok(());
         };
+        // Found while the notice is there, since nothing behind it was dropped on.
         let dropped = held
             .drawing
             .dropped(files, at, screen.grid())
             .ok_or("the list has changed under the pointer, so drop them again")?;
+        self.forget_notice(&mut held);
         self.enter(&mut held, &*code, vec![RowsInput::Drop(dropped)], None)
             .map_err(|_| "the pane's type is behind, so drop them again in a moment".into())
     }
@@ -583,10 +609,13 @@ impl View {
     /// A key was pressed in the pane, whoever takes it: what the type told the person goes.
     pub(crate) fn key_pressed(&self) {
         if self.key_has_work.load(Ordering::Relaxed) {
-            let mut held = self.held();
-            held.notice = None;
-            self.say(&mut held);
+            self.forget_notice(&mut self.held());
         }
+    }
+
+    fn forget_notice(&self, held: &mut Held) {
+        held.notice = None;
+        self.say(held);
     }
 
     /// The view's state, when the code of start `run` may still change it.
