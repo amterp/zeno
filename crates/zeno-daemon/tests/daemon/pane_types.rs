@@ -651,6 +651,24 @@ fn a_types_key_pressed_during_a_handoff_is_told_once() {
     }
 }
 
+/// Return restarts a broken type, and may have been pressed just before the handoff stopped them.
+#[test]
+fn a_type_restarted_as_a_handoff_stops_it_does_not_run_in_the_old_daemon() {
+    let mut daemon = daemon_with(&[TYPES, (FAULT, "pause-before-hold,restart-before-settle")]);
+    let mut pane = Listening::made(&daemon, "");
+    let replacing = daemon.start_replacing(None);
+    daemon.paused();
+    pane.take(COUNT);
+    pane.press('a', proto::KeyAction::Press);
+    pane.until_heard(b"a");
+    daemon.resume();
+    let answer = daemon.finish_replacing(replacing);
+    assert_eq!(answer.outcome(), Outcome::Done, "{}", answer.reason);
+
+    pane.reconnect(&daemon);
+    pane.until_says("pressed 1, opened 2", false);
+}
+
 /// The daemon handing over is sent keys until it is gone, and until then the new one can neither
 /// hand over in turn nor end the run they were pressed for.
 #[test]

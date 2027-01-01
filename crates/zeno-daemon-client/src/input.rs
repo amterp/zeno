@@ -113,33 +113,7 @@ impl Input {
                     if minor >= proto::version::INPUT_SEND_ANSWERS {
                         *poison::lock(&input.answers, "input answers") = Some(HashMap::new());
                     }
-                    let answers = Arc::clone(&input.answers);
-                    let open = Arc::clone(&input.open);
-                    let on_closed = Arc::clone(&input.on_closed);
-                    let mut stream = input.socket.try_clone()?;
-                    std::thread::Builder::new().name("zeno-daemon-input-receipts".into()).spawn(
-                        move || {
-                            while let Ok(Some(written)) =
-                                connection::receive::<proto::InputWritten>(&mut stream)
-                            {
-                                if let Some(answer) = written.send_answer {
-                                    let waiting = poison::lock(&answers, "input answers")
-                                        .as_mut()
-                                        .and_then(|pending| pending.remove(&answer.id));
-                                    if let Some(waiting) = waiting {
-                                        let _ = waiting.try_send(answer);
-                                    }
-                                } else {
-                                    on_written(written);
-                                }
-                            }
-                            poison::lock(&answers, "input answers").take();
-                            let _ = stream.shutdown(Shutdown::Both);
-                            if open.swap(false, Ordering::Relaxed) {
-                                on_closed();
-                            }
-                        },
-                    )?;
+                    input.hear_written(on_written)?;
                 } else {
                     input.legacy_receipts = Some(on_written);
                 }
@@ -147,6 +121,34 @@ impl Input {
             Ok(input)
         };
         connect().map_err(|error: std::io::Error| HandshakeError::Unreachable(error.to_string()))
+    }
+
+    /// Reads what the daemon says of the input, until it ends its side.
+    fn hear_written(&self, on_written: OnWritten) -> std::io::Result<()> {
+        let answers = Arc::clone(&self.answers);
+        let open = Arc::clone(&self.open);
+        let on_closed = Arc::clone(&self.on_closed);
+        let mut stream = self.socket.try_clone()?;
+        std::thread::Builder::new().name("zeno-daemon-input-receipts".into()).spawn(move || {
+            while let Ok(Some(written)) = connection::receive::<proto::InputWritten>(&mut stream) {
+                if let Some(answer) = written.send_answer {
+                    let waiting = poison::lock(&answers, "input answers")
+                        .as_mut()
+                        .and_then(|pending| pending.remove(&answer.id));
+                    if let Some(waiting) = waiting {
+                        let _ = waiting.try_send(answer);
+                    }
+                } else {
+                    on_written(written);
+                }
+            }
+            poison::lock(&answers, "input answers").take();
+            let _ = stream.shutdown(Shutdown::Both);
+            if open.swap(false, Ordering::Relaxed) {
+                on_closed();
+            }
+        })?;
+        Ok(())
     }
 
     fn over(stream: UnixStream, instance: u64, on_closed: OnClosed) -> std::io::Result<Input> {
@@ -416,6 +418,31 @@ mod tests {
         }
         assert!(!input.is_open());
         heard.recv_timeout(Duration::from_secs(5)).expect("the close was reported");
+    }
+
+    /// A daemon that has handed its panes over ends its side and reads on, so that what was given
+    /// to this connection comes before what goes to the new daemon.
+    #[test]
+    fn what_was_queued_still_goes_to_a_daemon_that_ended_its_side() {
+        let (ours, mut daemon) = UnixStream::pair().unwrap();
+        daemon.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let (closed, heard) = mpsc::channel();
+        let input = Input::over(ours, 1, Box::new(move || closed.send(()).unwrap())).unwrap();
+        input.hear_written(Box::new(|_| {})).unwrap();
+        // More than the socket holds, so the writer is within it when the daemon ends its side.
+        let paste = typed(&"x".repeat(3 << 20));
+        input.send(paste.clone()).unwrap();
+        input.send(typed("after")).unwrap();
+        daemon.shutdown(Shutdown::Write).unwrap();
+        heard.recv_timeout(Duration::from_secs(5)).expect("the close was reported");
+        let late = input.send(typed("late"));
+
+        let mut read = || connection::receive::<proto::InputEvent>(&mut daemon);
+        assert!(read() == Ok(Some(paste)), "the paste was cut off");
+        assert_eq!(read(), Ok(Some(typed("after"))));
+        assert_eq!(read(), Ok(None), "the daemon waits for this to end");
+        assert_eq!(late, Err(NotSent::NotConnected));
+        drop(input);
     }
 
     /// Hanging up on purpose is not the daemon closing the connection, so nobody reopens it.

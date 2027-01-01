@@ -86,11 +86,12 @@ const FLUSH: Duration = Duration::from_secs(1);
 /// daemon taking over `refuse`, `exit-before-ready`, `exit-after-commit`, `pause-after-accept`,
 /// `pause-before-ready` and `pause-before-serving`, and the daemon handing over
 /// `pause-before-freeze`, `pause-plugins-frozen`, `pause-before-hold`, `pause-after-serving`,
-/// `pause-before-refusal`, `legacy-session-state` to omit live JSON fields, and
-/// `report-before-settle`, which queues a report just before it waits
-/// for the reports, as a reader does that reports as it parks, `short-launch`, which gives the
-/// successor one second rather than [`LAUNCH`] to answer `--version`, and `slow-detach`, which
-/// makes a stream's writer wait before writing a bridge's detach, as a loaded machine can.
+/// `pause-handing-keys`, `pause-before-refusal`, `legacy-session-state` to omit live JSON fields, and
+/// `report-before-settle`, which queues a report just before it waits for the reports, as a reader
+/// does that reports as it parks, `restart-before-settle`, which queues a restart of each shell's
+/// type there, as Return does in a broken one, `short-launch`, which gives the successor one second
+/// rather than [`LAUNCH`] to answer `--version`, and `slow-detach`, which makes a stream's writer
+/// wait before writing a bridge's detach, as a loaded machine can.
 const FAULT: &str = "ZENO_DAEMON_HANDOFF_FAULT";
 
 /// The faults this daemon was started with. Read only by a debug build, which is what every test
@@ -621,6 +622,11 @@ fn handed(
     let reports = shared.lock().reports();
     if Faults::read().has("report-before-settle") {
         reports.send(0, Reported::Title(String::new()));
+    }
+    if Faults::read().has("restart-before-settle") {
+        for pane in &handing.panes {
+            reports.send(pane.io.serial, Reported::RestartType { start_over: false });
+        }
     }
     if !reports.settle(STEP) {
         return ours("what the panes reported was not applied in time");
