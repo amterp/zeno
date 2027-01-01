@@ -44,3 +44,15 @@ t.case("what git says when it fails is said in the pane", function()
   local pane = open()
   t.eq(t.view(pane).notice, "git: fatal: not a git repository")
 end)
+
+t.case("j shows the diff of the next file, and Tab gives its lines the keys", function()
+  t.exec_fixture{ stdout = "one.txt\0two.txt\0" }
+  t.exec_fixture{ stdout = ONE }
+  local pane = open()
+  t.exec_fixture{ stdout = (ONE:gsub("one", "two")) }
+  t.key(pane, "j")
+  t.eq(t.view(pane).fields.selected, "two.txt")
+  t.key(pane, "tab")
+  t.key(pane, "j")
+  t.eq(t.view(pane).fields.line, 2)
+end)

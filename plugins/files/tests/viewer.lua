@@ -27,3 +27,13 @@ t.case("a restart keeps the file and the first line", function()
   t.eq(t.view(pane).fields.file.path, "/work/b.txt")
   t.eq(t.view(pane).fields.top, 200)
 end)
+
+t.case("j scrolls, and the first line is kept", function()
+  local pane = t.open_type(".viewer", {
+    args = { file = put("/work/b.txt", ("line\n"):rep(500)) }, size = { cols = 40, rows = 5 },
+  })
+  t.key(pane, "j")
+  t.key(pane, "j")
+  t.eq(t.view(pane).fields.top, 3)
+  t.eq(t.view(pane).rows[1], "   3 line")
+end)
