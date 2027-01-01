@@ -575,7 +575,7 @@ impl Harness {
             if pane.machine.is_empty() {
                 pane.machine.clone_from(&recorded.world.machine.daemon);
             }
-            if pane.directory.is_empty() {
+            if !given.contains_key("directory") {
                 pane.directory = format!("{}/project", recorded.world.machine.home);
             }
             let taken = recorded

@@ -2041,7 +2041,7 @@ end)
 
 | Call | |
 |---|---|
-| `t.pane{...}`, `t.group{...}`, `t.close(pane)`, `t.forget(pane)` | Build the world. `t.pane{ machine = "devenv", owned = false }` makes a mirrored pane and adds `devenv` to `zeno.machines()`. |
+| `t.pane{...}`, `t.group{...}`, `t.close(pane)`, `t.forget(pane)` | Build the world. `t.pane{ machine = "devenv", owned = false }` makes a mirrored pane and adds `devenv` to `zeno.machines()`. `directory = ""` is what a pane with no shell has. |
 | `t.pane_text(pane, { rows, [oldest_row], [turn_row], [turn_moved], [alternate] })` | Set what `zeno.pane.read` finds in a pane. `rows` is a list of strings, oldest first, numbered from `oldest_row` (0 when left out). Without `turn_row`, a read of the turn returns `cannot`. |
 | `t.pane_type(pane, { [description], [fields], [revision], [items] })` | Set what `zeno.pane.describe`, `zeno.pane.get` and `zeno.pane.items` find for a pane. `description` has any fields that `zeno.pane.describe` returns, and lists left out are empty. `items` is a table of lists by their ids. |
 | `t.latest_calls()` | List what `zeno.pane.call_latest` was asked for, oldest first, each as `{ pane, method, args }`. |
