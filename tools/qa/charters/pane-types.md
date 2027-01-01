@@ -19,14 +19,16 @@ way a mistake of yours harms more than your own pane.
 with `check`, `test`, `status` and `logs`, and `$BOX/zeno pane` with `describe`, `get`, `items`, `call`
 and `next-event`.
 
-Your plugins go in `zeno-home/plugins/`, which a shell pane of the box reaches as
-`~/../zeno-home/plugins`. Make the folders there with `mkdir -p`, since `$QA put` only writes into a
-folder that exists.
+**Run what the guide says in a shell pane of the box, never in your own shell.** There `zeno` is the
+box's. In your own shell it is the Zeno of the person whose Mac this is. Where the guide says
+`~/.zeno`, write `~/../zeno-home` in that pane. Make the folders with `mkdir -p` there, and bring files
+in with `$QA put`, such as to `zeno-home/plugins/desk/plugin.toml`. The box has no `cargo`: give a type
+that runs tests `true`, `false` or `sleep 20` to run.
 
 ## Try
 
-- Follow the guide exactly, to its end, and run each command it gives. Stop at the first thing that is
-  not as it says.
+- Follow the guide to its end, with the changes above, and run each command it gives. Stop at the
+  first thing that is not as it says.
 - Save a file with half a line in it, one that returns nothing, one with a key misspelled, and one
   that draws the wrong thing, each while its pane is open. Mend each, and see that the pane comes back
   by itself.
@@ -41,7 +43,8 @@ folder that exists.
 - Change what a saved field is, or take it away, and reopen a pane that had it.
 - Take the plugin away, or turn it off, while its panes are open. Put it back.
 - Write a list of 50,000 things, a row wider than any window, and a pane with nothing in it.
-- Reopen panes of your type after closing them, and after you end the box's daemon with `kill`.
+- Reopen panes of your type after closing them, and after you end the box's daemon from a shell pane
+  inside it, with `kill` and its pid. `$BOX/zeno daemons` says which that is.
 
 ## Leave
 

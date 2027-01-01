@@ -4,7 +4,7 @@ agents = 2
 # Somebody finding their way in a strange repository
 
 You were handed a project this morning and must explain it by noon. You move fast through folders,
-hold keys down, and filter before the list has finished loading.
+press a key thirty times in a row, and filter before the list has finished loading.
 
 ## Goal
 
@@ -18,13 +18,15 @@ what the last folder's would have done.
 `j`, `k`, `h`, `l`, `/`, `g`, `G`, the arrows and the wheel. `$BOX/zeno docs pane-types`, for
 `$BOX/zeno pane items`, which says what a list holds.
 
-Make your own folders in a shell pane of the box. The `harbor` project there is small.
+Make your own folders in a shell pane of the box, never in your own shell. The `harbor` project there
+is small.
 
 ## Try
 
 - Walk down ten folders and back up with the keys alone. Check that each folder puts you back on the
   one you came out of.
-- Hold `j` through a long folder with the viewer open. Let go, and compare the two panes.
+- Type sixty `j` at once in a long folder with the viewer open, several times over. Then compare the
+  two panes.
 - Make a folder of 20,000 files. Open it, jump to its end, filter it while it loads, clear the filter.
 - Make names with spaces, a newline, a tab, a leading dash, emoji, Arabic, 200 letters, and two that
   differ only in an accent. Open each.
@@ -41,5 +43,6 @@ Make your own folders in a shell pane of the box. The `harbor` project there is 
 ## Leave
 
 Dragging files, which `dragging` covers, and panes that you write yourself. Your copy has no git, no
-SSH machines, no Finder and no clipboard, so a browser on another machine, showing a file in the
-Finder and pasting a path elsewhere stay for a person to try.
+SSH machines, no Finder and no clipboard, and no key can be held down in it. So a browser on another
+machine, showing a file in the Finder, pasting a path elsewhere and a held key stay for a person to
+try.

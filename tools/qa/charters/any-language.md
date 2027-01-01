@@ -19,9 +19,10 @@ than its own pane or to go on running once its pane is gone.
 `$BOX/zeno pane` with `describe`, `get`, `items`, `call` and `next-event`. Python is `python3` in the
 box.
 
-Put the type's `.toml` in `zeno-home/panes/` and the program in `bin/`. A shell pane of the box
-reaches `zeno-home` as `~/../zeno-home`. Make the folders there with `mkdir -p`, and run `chmod +x` on
-the program: `$QA put` does neither.
+`$QA put` brings the type's `.toml` to `zeno-home/panes/` and the program to `bin/`, which is on the
+`PATH`. First make the folder in a shell pane of the box, with `mkdir -p ~/../zeno-home/panes`. Then run
+`chmod +x` on the program there, as `~/../bin/NAME`. Try out nothing in your own shell, where `zeno` and
+`~/.zeno` are those of the person whose Mac this is.
 
 ## Try
 
@@ -42,7 +43,8 @@ the program: `$QA put` does neither.
 - Change the `.toml` and then the program while the pane is open. Give a type both a `.lua` and a
   `.toml`.
 - Name a program that is not there, one that may not be run, and one that is a folder.
-- Keep something in a field, end the box's daemon with `kill`, and see what the next run is given.
+- Keep something in a field, end the box's daemon from a shell pane inside it, with `kill` and the pid
+  that `$BOX/zeno daemons` gives, and see what the next run is given.
 
 ## Leave
 

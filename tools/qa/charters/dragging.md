@@ -23,12 +23,16 @@ file, with its path in place of `/PATH`:
 
     printf '\033]8;;file:///PATH\007the file\033]8;;\007\n'
 
+Make the files you drag, print links and delete things in a shell pane of the box, not in your own
+shell.
+
 ## Try
 
 - Drag a row onto a shell, onto an idle stand-in, one that is working and one at a dialog, and then
   press Return.
-- Take files whose names hold spaces, quotes, `$`, `;`, a newline, emoji, or begin with a dash. Put
-  `ls -l` before the path, and see that it finds the file.
+- Take files whose names hold spaces, quotes, `$`, `;`, emoji, or begin with a dash. Put `ls -l` before
+  the path, and see that it finds the file. A name with a newline in it is refused by a shell: see
+  that nothing is typed, and that you are told.
 - Drag from one browser to a folder in another, to its empty space, its top line and its very last
   row. Count the files in both folders afterwards.
 - Put the same file in the same place three times. Put a folder into itself, into a folder inside it,
@@ -38,13 +42,13 @@ file, with its path in place of `/PATH`:
 - Drag a file that has been deleted meanwhile, and one into a folder you may not write.
 - Hold cmd and drag a link. Select several links first, then drag one of them, then one outside the
   selection. Drag one with a name that is not the file's.
-- Select text: in a shell with links in it, and in a browser by holding shift and by a double click.
+- Select text: in a shell with links in it, and in a browser by holding shift.
 - Copy a folder of 20,000 files, and cancel it from the row that comes up below the agent list. Close
   the pane it went to while another copy runs.
 
 ## Leave
 
 The Finder in either direction, what other apps are handed, the real pointer and the picture beside
-it, and files on SSH machines: your copy has none of them, and they stay for a person to try. A file
-dragged out of its window goes nowhere, and neither does one dropped on the page in a canvas.
-Dragging panes and tabs is for `mouse`.
+it, a drag that begins with a double click, and files on SSH machines: your copy has none of them, and
+they stay for a person to try. A file dragged out of its window goes nowhere, and neither does one
+dropped on the page in a canvas. Dragging panes and tabs is for `mouse`.
