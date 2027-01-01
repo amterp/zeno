@@ -947,6 +947,8 @@ message PaneRequest {
     RestartType restart_type = 40;
     // Since 1.32. Answered with ListFound.
     FindInList find_in_list = 41;
+    // Since 1.32. Answered with RowFile.
+    FileAt file_at = 42;
   }
   // A pane's own compaction thresholds until 1.20, which made them its own settings of the
   // `compaction` plugin (`SetPluginSettings`).
@@ -965,6 +967,13 @@ message PaneRequest {
     // The match to go on from, as ListFound.at numbers it. Without it the list goes to the match at
     // the item it is at, or to the nearest one in that direction.
     optional uint64 from = 4;
+  }
+
+  // Asks which file a row of a pane that holds rows stands for, so that it can be dragged.
+  message FileAt {
+    string pane = 1;
+    // Counted from 0.
+    uint32 row = 2;
   }
 
   // Starts what a pane's type runs again, with the fields it saved. What the pane holds stays: a
@@ -3055,7 +3064,28 @@ message Answer {
     OpensOn opens_on = 131;
     // Since 1.32.
     ListFound list_found = 132;
+    // Since 1.32.
+    RowFile row_file = 133;
   }
+}
+
+// Since 1.32.
+message RowFile {
+  // Absent for a row that stands for none, and in a pane that holds no rows.
+  optional FileRef file = 1;
+}
+
+// Since 1.32. A file or directory on some machine, as a pane's type names it.
+message FileRef {
+  // The identity of the machine's daemon.
+  string daemon = 1;
+  // The machine's name, for showing.
+  string machine = 2;
+  // Absolute, without `.` or `..`.
+  string path = 3;
+  // `file`, `directory`, `symlink` or `other`, when known.
+  optional string kind = 4;
+  optional uint64 size_bytes = 5;
 }
 
 // A file, folder or directory on one machine.

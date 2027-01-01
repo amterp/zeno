@@ -1158,7 +1158,8 @@ impl Session {
             | P::ParentClosed(_)
             | P::Delegate(_)
             | P::RevokeDelegation(_)
-            | P::FindInList(_) => Reply::unsupported(),
+            | P::FindInList(_)
+            | P::FileAt(_) => Reply::unsupported(),
         };
         Handled::Reply(reply)
     }

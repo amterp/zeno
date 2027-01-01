@@ -13,6 +13,7 @@
 use std::collections::BTreeMap;
 
 use crate::canvas::{CanvasDocument, CanvasRead, ScriptErrors};
+use crate::file_ref::FileRef;
 use crate::floating::Bounds;
 use crate::mirror::backend::{PaneId, TabId};
 use crate::pane_text::{PaneText, Scope};
@@ -1034,6 +1035,11 @@ pub trait BackendChannel: Send + Sync + std::fmt::Debug {
         _from: Option<u64>,
     ) -> Result<ListFound, Refusal> {
         Err(Refusal::Declined("this backend shows no lists".to_string()))
+    }
+
+    /// Which file a row of a pane of rows stands for, counted from 0.
+    fn file_at(&self, _pane: &PaneId, _row: u16) -> Result<Option<FileRef>, Refusal> {
+        Ok(None)
     }
 
     /// How big every pane's terminal is, by pane. A read, for the reason [`Self::read`] is.

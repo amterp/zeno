@@ -33,6 +33,8 @@ struct FileDragTests {
     var urls: [[String]] = []
     var answer: FileLinks.Answer?
     var drags: [[NSDraggingItem]] = []
+    var rows: [Int] = []
+    var late: (@MainActor () -> Void)?
   }
 
   /// A pane of ten-point cells: `a.txt b.txt` on its first row, each word a link, and `c.txt` on
@@ -60,6 +62,15 @@ struct FileDragTests {
       asked.answer = answer
     }
     view.beginDrag = { [asked] _, items, _ in asked.drags.append(items) }
+    view.findRowFile = { [asked] row, answer in
+      asked.rows.append(row)
+      asked.answer = answer
+    }
+    view.afterRowWait = { [asked] in asked.late = $0 }
+  }
+
+  private func plain(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) -> NSEvent {
+    mouse(type, x, y, [])
   }
 
   private func mouse(
@@ -171,6 +182,69 @@ struct FileDragTests {
     view.mouseDown(with: mouse(.leftMouseDown, 80, 15))
     view.mouseUp(with: mouse(.leftMouseUp, 80, 15))
     #expect(surface.buttons.map(\.pressed) == [true, false])
+  }
+
+  @Test("a press on a row is the surface's at once, and a drag takes the row's file")
+  func aRowIsDraggedByItsFile() {
+    view.holdsRows = true
+    view.mouseDown(with: plain(.leftMouseDown, 5, 15))
+    #expect(surface.buttons.map(\.pressed) == [true])
+    #expect(asked.rows == [1])
+    view.mouseDragged(with: plain(.leftMouseDragged, 30, 15))
+    #expect(asked.drags.isEmpty)
+    asked.answer?(.success([near]))
+    #expect(asked.drags.map(\.count) == [1])
+    #expect(surface.buttons.map(\.pressed) == [true, false], "the drag takes the release")
+    asked.late?()
+    #expect(!surface.positions.contains(NSPoint(x: 30, y: 15)), "no text was selected")
+  }
+
+  @Test("a row with no file, and one whose file is late, selects text from the press on")
+  func aRowWithNoFileSelectsText() {
+    view.holdsRows = true
+    for late in [false, true] {
+      surface.positions = []
+      view.mouseDown(with: plain(.leftMouseDown, 5, 5))
+      view.mouseDragged(with: plain(.leftMouseDragged, 30, 5))
+      view.mouseDragged(with: plain(.leftMouseDragged, 40, 5))
+      #expect(!surface.positions.contains(NSPoint(x: 40, y: 5)))
+      if late { asked.late?() } else { asked.answer?(.success([])) }
+      #expect(surface.positions.last == NSPoint(x: 40, y: 5))
+      asked.answer?(.success([near]))
+      view.mouseDragged(with: plain(.leftMouseDragged, 50, 5))
+      #expect(surface.positions.last == NSPoint(x: 50, y: 5))
+      view.mouseUp(with: plain(.leftMouseUp, 50, 5))
+    }
+    #expect(asked.drags.isEmpty)
+    #expect(surface.buttons.map(\.pressed) == [true, false, true, false])
+  }
+
+  @Test("a row let go before its file is found, or whose file cannot be dragged, selects nothing")
+  func aRowPressThatComesToNothingSelectsNothing() {
+    view.holdsRows = true
+    let refused = Result<[PaneFile], PaneActionFailure>.failure(
+      PaneActionFailure("devenv is not attached"))
+    for found in [nil, refused] {
+      view.mouseDown(with: plain(.leftMouseDown, 5, 5))
+      view.mouseDragged(with: plain(.leftMouseDragged, 30, 5))
+      if let found { asked.answer?(found) }
+      view.mouseDragged(with: plain(.leftMouseDragged, 40, 5))
+      view.mouseUp(with: plain(.leftMouseUp, 40, 5))
+      if found == nil { asked.answer?(.success([near])) }
+    }
+    #expect(asked.drags.isEmpty)
+    #expect(surface.positions.allSatisfy { $0 == NSPoint(x: 5, y: 5) })
+    #expect(surface.buttons.map(\.pressed) == [true, false, true, false])
+  }
+
+  @Test("a press with a key held, a second click, and a pane that holds no rows ask for no file")
+  func otherPressesOnRowsSelectText() {
+    view.mouseDown(with: plain(.leftMouseDown, 5, 5))
+    view.holdsRows = true
+    view.mouseDown(with: mouse(.leftMouseDown, 5, 15, .shift))
+    view.mouseDragged(with: mouse(.leftMouseDragged, 30, 15, .shift))
+    #expect(surface.positions.last == NSPoint(x: 30, y: 15))
+    #expect(asked.rows.isEmpty)
   }
 
   @Test("a pane takes files dragged from this app, and not back onto the link they came from")

@@ -820,6 +820,7 @@ fn a_file_dragged_out_of_a_devenv_pane_reaches_a_folder_and_a_pane_on_this_machi
             request_id: 1,
             daemon_id: "devenv".into(),
             urls: vec![url],
+            ..zeno::proto::ResolvePaneFiles::default()
         })));
         until_some("the link to be looked up", || FOUND.lock().unwrap().take())
     };

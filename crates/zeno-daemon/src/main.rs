@@ -44,6 +44,7 @@ mod operations;
 mod overlays;
 mod own_app;
 mod pane;
+mod pane_files;
 mod pane_history;
 mod pane_ports;
 mod pane_program;

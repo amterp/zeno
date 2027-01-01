@@ -1,5 +1,5 @@
-//! Files that a pane's `file://` links name: which machine and file each means, and bringing one
-//! to this machine for the Finder.
+//! Files that a pane's `file://` links name, or that one of its rows stands for: which machine and
+//! file each means, and bringing one to this machine for the Finder.
 //!
 //! A link carries the name of the host it was printed on. That is matched against what each
 //! attached machine calls itself, since the name in the configuration can be any word.
@@ -11,6 +11,8 @@ use std::time::Duration;
 use zeno_core::composition::DaemonId;
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
+use zeno_core::file_ref::FileKind;
+use zeno_core::mirror::backend::PaneId;
 use zeno_core::names::{Mint, Minter};
 use zeno_daemon_proto as daemon_proto;
 use zeno_ssh::copy::{End, Failure, Watch};
@@ -98,6 +100,15 @@ impl Machine {
         Ok(names)
     }
 
+    fn file(&self, path: &str, folder: bool) -> PaneFile {
+        PaneFile {
+            machine: self.name.clone(),
+            path: path.to_string(),
+            folder,
+            link: self.link.clone(),
+        }
+    }
+
     fn files(&self, paths: &[&str]) -> Result<Vec<PaneFile>, String> {
         let words: Vec<String> = paths.iter().map(|path| quoted(path)).collect();
         let said = self.ask(format!(
@@ -113,12 +124,7 @@ impl Machine {
             .iter()
             .zip(kinds)
             .map(|(path, kind)| match kind {
-                "folder" | "file" => Ok(PaneFile {
-                    machine: self.name.clone(),
-                    path: (*path).to_string(),
-                    folder: kind == "folder",
-                    link: self.link.clone(),
-                }),
+                "folder" | "file" => Ok(self.file(path, kind == "folder")),
                 _ if self.name.is_empty() => Err(format!("there is no file {path}")),
                 _ => Err(format!("there is no file {path} on {}", self.name)),
             })
@@ -272,9 +278,38 @@ fn files_named(
     Ok(files)
 }
 
+/// The file that `row` of `pane` stands for, or none. Its machine is asked about it only when the
+/// pane's type does not say whether it is a folder, since a person is dragging already.
+fn file_of_row(daemon: &DaemonId, pane: &PaneId, row: u32) -> Result<Vec<PaneFile>, String> {
+    let row = u16::try_from(row).map_err(|_| format!("a pane has no row {row}"))?;
+    let file = session::file_at(daemon, pane, row).unwrap_or_else(|why| {
+        log::info(
+            "pane_file.row_unknown",
+            fields! { "daemon" => daemon.to_string(), "pane" => pane.to_string(), "why" => why },
+        );
+        None
+    });
+    let Some(file) = file else { return Ok(Vec::new()) };
+    let on = session::attached_as(&file.daemon).ok_or_else(|| {
+        let machine = if file.machine.is_empty() { &file.daemon } else { &file.machine };
+        format!("{} is on {machine}, which is not attached", file.path)
+    })?;
+    let machine = Machine::of(&on, session::is_remote(&on))?;
+    match file.kind {
+        Some(kind @ (FileKind::File | FileKind::Directory)) => {
+            Ok(vec![machine.file(&file.path, kind == FileKind::Directory)])
+        }
+        Some(FileKind::Symlink | FileKind::Other) | None => machine.files(&[&file.path]),
+    }
+}
+
 pub(crate) fn resolve(window: WindowId, asked: proto::ResolvePaneFiles) -> Response {
     answered_later(session::window_name(window), move || {
-        let found = files_named(window, &asked.urls, &DaemonId::new(&asked.daemon_id));
+        let daemon = DaemonId::new(&asked.daemon_id);
+        let found = match asked.row {
+            Some(row) => file_of_row(&daemon, &PaneId::new(&asked.pane_id), row),
+            None => files_named(window, &asked.urls, &daemon),
+        };
         let (files, error) = match found {
             Ok(files) => (files, String::new()),
             Err(why) => (Vec::new(), why),

@@ -3493,11 +3493,15 @@ message PaneFile {
   string link = 4;
 }
 
-// Finds the files that `file://` links in a pane name. PaneFilesResolved answers.
+// Finds the files that `file://` links in a pane name, or the one that a row of a pane stands for.
+// PaneFilesResolved answers.
 message ResolvePaneFiles {
   uint64 request_id = 1;
   string daemon_id = 2;
   repeated string urls = 3;
+  // In place of `urls`: the pane, and its row counted from 0.
+  string pane_id = 4;
+  optional uint32 row = 5;
 }
 
 // Looks for a text in the items of the list in a pane of rows, on screen or not. ListSearched
@@ -4884,7 +4888,7 @@ message FileDropChanged {
 
 message PaneFilesResolved {
   uint64 request_id = 1;
-  // In the links' order. Empty when `error` is set.
+  // In the links' order. Empty when `error` is set, and for a row that stands for no file.
   repeated PaneFile files = 2;
   string error = 3;
 }

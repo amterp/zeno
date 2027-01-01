@@ -8,6 +8,7 @@ use zeno_core::canvas::{self, CanvasDocument, CanvasInfo, CanvasKind, CanvasRead
 use zeno_core::composition::{DaemonId, FontSizeChange, PaneKey};
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
+use zeno_core::file_ref::FileRef;
 use zeno_core::input::{ImageInput, InputEvent, InputSink, NotSent, PaneInputSettings};
 use zeno_core::intent::{
     ActionCaller, BackendIntent, ListFound, PluginActionStep, PluginAnswer, Refusal,
@@ -1168,6 +1169,15 @@ pub(crate) fn find_in_list(
 ) -> Result<ListFound, String> {
     let found = channel(daemon)?.find_in_list(pane, text, forward, from);
     found.map_err(|refusal| refusal.detail().to_string())
+}
+
+/// Which file a row of `pane` stands for, counted from 0.
+pub(crate) fn file_at(
+    daemon: &DaemonId,
+    pane: &PaneId,
+    row: u16,
+) -> Result<Option<FileRef>, String> {
+    channel(daemon)?.file_at(pane, row).map_err(|refusal| refusal.detail().to_string())
 }
 
 /// Finds the port `pane` listens on and, for a pane on an SSH machine, forwards it here for as

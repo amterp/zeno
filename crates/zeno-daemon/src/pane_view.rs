@@ -498,7 +498,6 @@ impl View {
     }
 
     /// The file that the whole of a row stands for, at a row counted from 0.
-    #[expect(dead_code, reason = "a drag and a drop ask it")]
     pub(crate) fn file_at(&self, row: u16) -> Option<FileRef> {
         self.held().drawing.file_of(row, self.screen.as_ref()?.grid())
     }

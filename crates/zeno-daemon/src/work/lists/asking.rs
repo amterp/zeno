@@ -495,18 +495,12 @@ impl Follower {
         if matches!(self.of, FileList::Lines { .. }) {
             return Item::Line { number, text, cut };
         }
-        let kind = match kind.as_str() {
-            "file" => FileKind::File,
-            "directory" => FileKind::Directory,
-            "symlink" => FileKind::Symlink,
-            _ => FileKind::Other,
-        };
         let path = Path::new(&self.file.path).join(&text);
         let file = FileRef {
             daemon: self.daemon.to_string(),
             machine: machine.name.clone(),
             path: path.to_string_lossy().into_owned(),
-            kind: Some(kind),
+            kind: Some(FileKind::of(&kind)),
             size_bytes,
         };
         Item::Entry { file, name: text, modified_at_ms }

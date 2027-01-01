@@ -769,6 +769,17 @@ public enum Core {
     return nil
   }
 
+  /// Asks which file a row of a pane stands for, counted from 0. `FileLinks` is told.
+  static func resolveRowFile(_ row: Int, in pane: PaneKey, id: UInt64) -> PaneActionFailure? {
+    var request = Zeno_Request()
+    request.resolvePaneFiles.requestID = id
+    request.resolvePaneFiles.daemonID = pane.daemon
+    request.resolvePaneFiles.paneID = pane.pane
+    request.resolvePaneFiles.row = UInt32(row)
+    if case .failure(let failure) = send(request) { return PaneActionFailure(failure.reason) }
+    return nil
+  }
+
   /// Looks for a text in the list a pane shows, on screen or not. `ListFinds` is told.
   static func findInList(_ find: ListFind, in pane: PaneKey, id: UInt64) -> PaneActionFailure? {
     var request = Zeno_Request()

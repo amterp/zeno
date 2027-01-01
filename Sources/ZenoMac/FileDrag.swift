@@ -317,20 +317,26 @@ enum FileFetches {
   }
 }
 
-/// Which files the links in a pane name, asked of the core.
+/// Which files the links in a pane name and its rows stand for, asked of the core.
 @MainActor
 enum FileLinks {
-  /// The files in the links' order, or why there are none.
+  /// The files in the links' order, or why there are none. Empty for a row that stands for none.
   typealias Answer = @MainActor (Result<[PaneFile], PaneActionFailure>) -> Void
   private static var waiting: [UInt64: Answer] = [:]
   private static var last: UInt64 = 0
 
   static func find(_ urls: [String], in pane: PaneKey, answer: @escaping Answer) {
+    ask(answer) { Core.resolvePaneFiles(urls, in: pane, id: $0) }
+  }
+
+  static func find(row: Int, of pane: PaneKey, answer: @escaping Answer) {
+    ask(answer) { Core.resolveRowFile(row, in: pane, id: $0) }
+  }
+
+  private static func ask(_ answer: @escaping Answer, _ send: (UInt64) -> PaneActionFailure?) {
     last += 1
     waiting[last] = answer
-    if let failure = Core.resolvePaneFiles(urls, in: pane, id: last) {
-      waiting.removeValue(forKey: last)?(.failure(failure))
-    }
+    if let failure = send(last) { waiting.removeValue(forKey: last)?(.failure(failure)) }
   }
 
   static func apply(_ resolved: Zeno_PaneFilesResolved) {
@@ -345,6 +351,7 @@ extension SurfaceView {
   /// Lets files be dragged out of this view, which shows `pane`, and dropped on it.
   func takeFiles(for pane: PaneKey, alertsOver window: @escaping @MainActor () -> NSWindow?) {
     findFiles = { FileLinks.find($0, in: pane, answer: $1) }
+    findRowFile = { FileLinks.find(row: $0, of: pane, answer: $1) }
     let refused = { (failure: PaneActionFailure?) in
       guard let failure else { return }
       Beep.play()

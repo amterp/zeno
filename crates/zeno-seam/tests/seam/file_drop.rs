@@ -249,6 +249,7 @@ fn files_of(request_id: u64, urls: &[String]) -> PaneFilesResolved {
         request_id,
         daemon_id: "local".into(),
         urls: urls.to_vec(),
+        ..ResolvePaneFiles::default()
     })));
     until_some("the links to be answered", || {
         FOUND.lock().unwrap().iter().find(|found| found.request_id == request_id).cloned()
