@@ -46,6 +46,14 @@ t.case("Return goes into a directory, and h goes up to the directory it left", f
   t.eq(paths(pane), { "/work", "/work/src" })
 end)
 
+t.case("a name with a line break in it shows that, and still stands for its file", function()
+  t.file_fixture(file("/odd/a\nb/new\nline.txt"), "text\n")
+  local pane = open("/odd/a\nb")
+  local view = t.view(pane)
+  t.eq({ view.title, view.rows[1], view.rows[2] }, { "a\\nb", "/odd/a\\nb", "new\\nline.txt" })
+  t.eq(paths(pane), { "/odd/a\nb", "/odd/a\nb/new\nline.txt" })
+end)
+
 t.case("h stays at the top directory", function()
   local pane = open("/")
   t.key(pane, "h")

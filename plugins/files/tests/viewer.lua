@@ -66,3 +66,8 @@ t.case("a NUL far into a file leaves it text", function()
   local log = put("/work/log.txt", ("line\n"):rep(2000) .. "\0\n")
   t.eq(t.view(t.open_type(".viewer", { args = { file = log } })).rows[1], "   1 line")
 end)
+
+t.case("a name with a line break in it shows that in the title", function()
+  local pane = t.open_type(".viewer", { args = { file = put("/work/new\nline.txt", "text\n") } })
+  t.eq(t.view(pane).title, "new\\nline.txt")
+end)
