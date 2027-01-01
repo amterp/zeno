@@ -620,7 +620,7 @@ impl Driver {
             return Err(format!("`handled` is {handled}, and the last message was {}", self.seq));
         }
         let was = self.state.fields.clone();
-        let focus_was = self.state.focus().map(str::to_string);
+        let keys_went_to = self.state.takes_keys();
         self.set_fields(fields, handled)?;
         let set = self.state.fields.clone();
         let mut focus_known = self.state.focus().map(str::to_string);
@@ -659,7 +659,7 @@ impl Driver {
         self.news.title = update.title.or(self.news.title.take());
         self.news.notice = update.notice.or(self.news.notice.take());
         self.tell_changed(&set, focus_known.as_deref());
-        if self.state.focus() != focus_was.as_deref() {
+        if self.state.takes_keys() != keys_went_to {
             // They were meant for the piece that had the keys.
             for queued in self.kept_inputs.drain(..) {
                 queued.ignored();
@@ -868,6 +868,12 @@ const NO_ROWS: &str = "the pane is a shell, so it has no `pieces`, `items`, `foc
 impl Pane {
     fn focus(&self) -> Option<&str> {
         self.board.as_ref().and_then(Board::focus)
+    }
+
+    /// The piece that has the keys, and whether it is an input, as an input can take the id of a list.
+    fn takes_keys(&self) -> Option<(String, bool)> {
+        let board = self.board.as_ref()?;
+        Some((board.focus()?.to_string(), board.is_input_focused()))
     }
 
     /// Moves the lists to what the fields say.

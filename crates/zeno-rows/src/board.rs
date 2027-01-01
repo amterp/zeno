@@ -220,6 +220,10 @@ impl Board {
         self.focus.as_deref()
     }
 
+    pub fn is_input_focused(&self) -> bool {
+        matches!(self.focused(), Some(Piece::Input(_)))
+    }
+
     pub fn set_focus(&mut self, id: &str) -> Result<(), String> {
         if !self.pieces.iter().any(|piece| piece.id() == Some(id)) {
             return Err(format!("there is no list or input `{id}`"));
@@ -695,12 +699,12 @@ fn said_under(list: &List) -> Option<Row> {
 }
 
 impl Place {
-    /// How many items a move has to choose from. A list that loads again has none for a moment,
-    /// and the move is then among those it had.
+    /// How many items a move has to choose from. A list that loads again has counted only some of
+    /// them, and the move can go to any that it had.
     fn matching(&self, list: &List) -> usize {
         let shown = list.source.shown();
-        let has_none_yet = shown.state == State::Loading && shown.page.total == 0;
-        if has_none_yet { self.matching } else { shown.page.matching }
+        let so_far = shown.page.matching;
+        if shown.state == State::Loading { so_far.max(self.matching) } else { so_far }
     }
 
     /// Moves the list, once its source has the item it moves to.
