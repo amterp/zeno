@@ -1935,7 +1935,7 @@ fn closing_a_pane_that_already_closed_does_not_blame_the_focused_machine() {
 
     let refusals = [
         (on_laptop.as_str(), format!("{on_laptop} has closed")),
-        ("unicorn", "holds a pane called unicorn".to_string()),
+        ("nobody-here", "holds a pane called nobody-here".to_string()),
     ];
     for (pane_id, why) in refusals {
         let reason = refusal(request::Payload::ClosePane(ClosePane {
