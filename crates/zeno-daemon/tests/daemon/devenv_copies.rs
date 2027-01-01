@@ -174,7 +174,7 @@ fn devenv_port() -> u16 {
 }
 
 /// Bytes with no pattern a compressing link could shorten.
-fn noise(bytes: usize) -> Vec<u8> {
+pub(crate) fn noise(bytes: usize) -> Vec<u8> {
     let mut state = 0x9E37_79B9_7F4A_7C15_u64;
     let mut noise = Vec::with_capacity(bytes + 8);
     while noise.len() < bytes {

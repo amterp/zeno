@@ -12,7 +12,7 @@ use zeno_harness::{Input, built_daemon};
 
 use crate::api_linked::{identity, made};
 use crate::copies::{cancel, newest};
-use crate::devenv_copies::Fixture;
+use crate::devenv_copies::{Fixture, noise};
 use crate::lua_types::press_in_rows;
 use crate::own_plugins::FILES;
 use crate::pane_calls::{answer_to, call};
@@ -181,11 +181,11 @@ fn a_call_that_ran_git_as_the_link_went_ends_unknown() {
     machines.repositories();
     let repo = machines.path("repo").display().to_string();
     machines.fixture.there(&format!(
-        "cd {repo}; echo 'slow filter=slow' > .gitattributes
-         git config filter.slow.clean 'touch ../reading; sleep 5; cat'
-         printf '#!/bin/sh\\n[ ! -e ../hold ] || {{ touch ../staged; sleep 5; }}\\n' \
+        "cd {repo}; held='while [ -e ../hold ]; do sleep 0.1; done'; echo 'slow filter=slow' > .gitattributes
+         git config filter.slow.clean 'touch ../reading; '\"$held\"'; cat'
+         printf '#!/bin/sh\\n[ ! -e ../hold ] || touch ../staged; %s\\n' \"$held\" \
            > .git/hooks/post-index-change
-         chmod +x .git/hooks/post-index-change; echo slow > slow; echo other > other; echo > tried; touch ../hold"
+         chmod +x .git/hooks/post-index-change; echo slow > slow; echo other > other; echo > tried"
     ));
     machines.open("repo", "repo.stage", &json!({ "repo": machines.file("repo") }));
     let mut client = machines.fixture.near.api();
@@ -197,6 +197,7 @@ fn a_call_that_ran_git_as_the_link_went_ends_unknown() {
     };
     // Git has staged the first when the link goes, and still reads the second.
     for (path, marker) in [("other", "staged"), ("slow", "reading")] {
+        machines.fixture.there(&format!("touch {}", machines.path("hold").display()));
         let asked = client.send(stage(path));
         until_there(&machines, marker);
         machines.lose();
@@ -234,9 +235,12 @@ fn a_list_that_the_link_left_loading_is_read_once_it_is_back() {
         "mkdir {0}; cd {0}; seq -f '%05g' 1 20000 | xargs touch",
         machines.path("many").display()
     ));
-    machines.fixture.link("devenv").hang(true);
-    machines.open("browser", "files.browser", &json!({ "root": machines.file("many") }));
+    machines.open("browser", "files.browser", &json!({ "root": machines.file("") }));
     until_text(&mut machines.control, "browser", "many");
+    machines.fixture.link("devenv").hang(true);
+    let mut input = Input::connect(machines.fixture.near.socket_path());
+    press_in_rows(&mut input, "browser", Key::Enter, "");
+    until_text(&mut machines.control, "browser", "Loading");
     machines.lose();
     machines.fixture.link("devenv").hang(false);
     until_text(&mut machines.control, "browser", "devenv is not connected");
@@ -278,13 +282,19 @@ fn a_browser_opens_on_the_machine_of_its_directory() {
     let (mut machines, _here) = Machines::start("opens");
     machines.on_both("echo > on-$here");
     let root = json!({ "root": machines.file("") }).to_string();
-    let asked = machines.fixture.near.api().ask(new_pane(api::NewPane {
-        operation: "browse".into(),
-        r#type: Some("files.browser".into()),
-        args_json: root,
-        ..api::NewPane::default()
-    }));
-    assert_eq!(asked.outcome(), api::Outcome::Done, "{:?}", asked.answer);
+    let mut client = machines.fixture.near.api();
+    let mut tries = 0;
+    // The machines may still be loading their plugins.
+    let asked = until_some("a browser to open", || {
+        tries += 1;
+        let asked = client.ask(new_pane(api::NewPane {
+            operation: format!("browse-{tries}"),
+            r#type: Some("files.browser".into()),
+            args_json: root.clone(),
+            ..api::NewPane::default()
+        }));
+        (asked.outcome() == api::Outcome::Done).then_some(asked)
+    });
     let socket = machine_link(&mut machines.control, "devenv").local_socket;
     let mut far = Control::connect(Path::new(&socket));
     let shown = until_text(&mut far, &made(&asked).pane, "on-there");
@@ -299,7 +309,7 @@ fn files_that_arrived_before_a_copy_was_canceled_are_listed() {
     let (mut machines, _here) = Machines::start("partly");
     let own = identity(&machines.fixture.near);
     std::fs::write(machines.path("small"), "small").unwrap();
-    std::fs::write(machines.path("large"), vec![7; 24 << 20]).unwrap();
+    std::fs::write(machines.path("large"), noise(24 << 20)).unwrap();
     machines.open("browser", "files.browser", &json!({ "root": machines.file("") }));
     until_text(&mut machines.control, "browser", "Nothing here");
 
@@ -317,5 +327,6 @@ fn files_that_arrived_before_a_copy_was_canceled_are_listed() {
     assert_eq!(window.ask(cancel(&copy)).outcome(), proto::Outcome::Done);
     let shown = until_text(&mut machines.control, "browser", "small");
     assert!(!shown.contains("large"), "{shown}");
+    until_text(&mut machines.control, "browser", "It was cancelled.");
     machines.fixture.end();
 }
