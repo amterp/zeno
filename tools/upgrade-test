@@ -2,8 +2,9 @@
 """Upgrades one Zeno to another and says what the person using it would have lost.
 
 It fills the older app with tabs, splits, shells, stand-in agents and a canvas, starts the newer app in
-its place, and compares. Then it restarts the newer daemon and compares what comes back from disk. Both
-apps run headless in a home of their own, away from the installed Zeno.
+its place, and compares. Then it restarts the newer daemon and compares what comes back from disk. Last, it
+puts the older app back on the newer daemon, beside a pane of a type that app may not know. Both apps run
+headless in a home of their own, away from the installed Zeno.
 """
 
 import argparse
@@ -120,17 +121,18 @@ class Trial:
     def put_in_place(self, app):
         """As an upgrade does: the app moves in at the path the last one ran from, which is moved aside."""
         if self.app_path.exists():
-            self.app_path.rename(self.app_path.with_name("Zeno-before.app"))
+            self.app_path.rename(Path(tempfile.mkdtemp(prefix="before-", dir=self.app_path.parent)) / "Zeno.app")
         subprocess.run(["/bin/cp", "-Rc", app, self.app_path], check=True)
 
-    def start(self):
+    def start(self, daemon_version=None):
+        """Waits for the app to serve, on a daemon of its own version unless another is named."""
         with (self.root / "app.out").open("ab") as out:
             self.app = subprocess.Popen([self.app_path / "Contents/MacOS/zeno", "--headless"], env=self.environment(),
                                         stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True)
         version = version_of(self.app_path)
-        self.wait(f"Zeno {version} to serve", lambda: self.serving(version))
+        self.wait(f"Zeno {version} to serve", lambda: self.serving(version, daemon_version or version))
 
-    def serving(self, version):
+    def serving(self, version, daemon_version):
         if self.app.poll() is not None:
             raise Problem(f"Zeno {version} exited with {self.app.returncode}. What it said is in {self.root}/app.out")
         try:
@@ -144,7 +146,7 @@ class Trial:
         # A daemon being replaced answers with the version that is on its way out.
         return bool(sockets) and any(
             daemon["socket"] == str(self.socket) and daemon["state"] == "answering" and
-            by_number(daemon["version"]) == by_number(version) for daemon in known)
+            by_number(daemon["version"]) == by_number(daemon_version) for daemon in known)
 
     def zeno(self, *args):
         command = [self.app_path / "Contents/MacOS/zeno-cli", "--socket",
@@ -434,6 +436,30 @@ def upgrade(trial, old, new):
     have_it_work(trial, panes["agent"])
 
 
+def go_back(trial, old):
+    """Puts the older app back, as somebody does who finds the newer one worse. Its daemon stays the newer one."""
+    if "--type" not in trial.zeno("pane", "new", "--help"):
+        print("not going back: this Zeno has no other types of pane", flush=True)
+        return
+    daemon_version = version_of(trial.app_path)
+    shell = trial.window()["panes"][0]["callsign"]
+    browser = trial.zeno("pane", "new", "--pane", shell, "--down", "--type", "files.browser", f"root={trial.home / 'harbor'}")
+    trial.wait("the file browser to list a file", lambda: "report.md" in text_of(trial, browser), 30)
+    open_before = {pane["callsign"] for pane in trial.window()["panes"]}
+
+    print(f"going back to {version_of(old)}", flush=True)
+    trial.quit_app()
+    trial.put_in_place(old)
+    trial.start(daemon_version)
+    trial.wait("every pane to be back", lambda: open_before <= {pane["callsign"] for pane in trial.window()["panes"]}, 30)
+    # The shell prints the sum, so what was only typed does not count.
+    trial.zeno("pane", "send", "--pane", shell, "echo sum $((40 + 2))", "--enter")
+    trial.wait("a shell beside the file browser to answer", lambda: "sum 42" in text_of(trial, shell), 15)
+    trial.zeno("pane", "close", "--pane", browser)
+    trial.wait("the file browser to close",
+               lambda: browser not in {pane["callsign"] for pane in trial.window()["panes"]}, 15)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("old", nargs="?", help="the version to upgrade from (default: the stable release)")
@@ -453,6 +479,7 @@ def main():
             raise Problem(f"Zeno {versions[1]} is not newer than {versions[0]}, so it would not take over its panes")
         try:
             upgrade(trial, old, new)
+            go_back(trial, old)
         finally:
             trial.end()
     except Lost as lost:

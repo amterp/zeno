@@ -5,6 +5,7 @@ import copy
 import importlib.machinery
 import importlib.util
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -86,6 +87,19 @@ class Compared(unittest.TestCase):
     def test_a_restart_must_bring_back_the_agent_and_not_only_its_shell(self):
         self.after.processes["otter"] = {20: SHELL}
         self.assertEqual(self.restarted(), ["the agent in otter did not come back"])
+
+
+class InPlace(unittest.TestCase):
+    def test_an_app_moves_in_where_two_were_before(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            trial = tool.Trial(root / "trial")
+            for name in ("old", "new"):
+                (root / name / "Zeno.app").mkdir(parents=True)
+                (root / name / "Zeno.app/name").write_text(name)
+            for name in ("old", "new", "old"):
+                trial.put_in_place(root / name / "Zeno.app")
+                self.assertEqual((trial.app_path / "name").read_text(), name)
 
 
 class Versions(unittest.TestCase):
