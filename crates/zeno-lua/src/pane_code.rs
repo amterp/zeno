@@ -115,6 +115,15 @@ impl Queued {
         (*ended == Ended::Done).then_some(&self.input)
     }
 
+    /// Whether it is a key that is still to be done. Asking does not count as coming to it.
+    pub fn is_key(&self) -> bool {
+        *self.sent.ended() != Ended::NoText && matches!(self.input, RowsInput::Key(_))
+    }
+
+    pub fn is_drop(&self) -> bool {
+        matches!(self.input, RowsInput::Drop(_))
+    }
+
     /// Nothing in the pane took the input, and it changed nothing.
     pub fn ignored(&self) {
         if matches!(self.input, RowsInput::Text(_) | RowsInput::Paste(_)) {

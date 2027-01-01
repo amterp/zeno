@@ -155,7 +155,8 @@ own, beside `spans`, can be dragged out of the pane.
 
 **`left` and `right` hold spans that stay at the edges of a row**, such as a line's number. `spans` too
 long for the room between lose their end, or their start with `"cut": "start"`, which suits a path. In a
-list with `"wrap": true` they go on below instead, after `left`.
+list with `columns`, each column has a `cut` of its own and the row's is not used. In a list with
+`"wrap": true` the spans go on below instead, after `left`.
 
 **A list is bound to fields by name.** With `"selected": "selected"`, Zeno sets the field `selected` to
 the key of the item the person moves to and sends you `changed`. Set the field yourself, and the list
@@ -225,9 +226,10 @@ Messages come in the order things happened. A `changed` for a list that moved co
 was pressed after it, so your copy of the fields is right for each key. When a list with `asks` needs a
 `page` to know where a move ends, the `key`, `submit`, `input_canceled` or `drop` after the move waits for that
 page. A `call` or a `resize` does not wait, so it may come before such a key. When your `update` gives
-the keys to another piece meanwhile, the first of them still comes, and what was pressed after it is
-dropped. **A list that does not answer holds up nobody for long.** Once a key has waited for 2 seconds,
-the next one drops the move and everything that waited for it, and comes at once.
+the keys to another piece meanwhile, the first of them still comes, as do files that were dropped, and
+what was pressed or typed after it is lost. **A list that does not answer holds up nobody for long.**
+Once a key or a `drop` has waited for 2 seconds, the next key ends the move, comes at once, and
+everything that waited is lost.
 
 **A `drop` has the files that a person dropped on the pane**, when the type's `.toml` says `drops = true`.
 Each file is on the machine it was dragged from, and nothing has been copied. `list` and `item` name what

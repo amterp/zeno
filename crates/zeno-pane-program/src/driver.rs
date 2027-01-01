@@ -15,7 +15,7 @@ use zeno_lua::pane_run::INPUT_WAIT;
 use zeno_lua::program_type::CONTRACT;
 use zeno_rows::{
     Bindings, Board, Bound, Clusters, Dropped, JsonMap, Kept, ListOf, ListSource, MemoryList,
-    Outcome, Piece, Room, RowsInput, Size,
+    Outcome, Piece, Room, Size,
 };
 
 use crate::asking::{Answered, AskedList};
@@ -35,6 +35,13 @@ impl Debug for Wake {
     fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
         to.write_str("Wake")
     }
+}
+
+/// An input, and when it came on the clock.
+#[derive(Debug)]
+struct Came {
+    queued: Queued,
+    at: Duration,
 }
 
 /// The clock that waits are measured on.
@@ -111,11 +118,9 @@ pub struct Driver {
     under_way: UnderWay,
     /// What an input means to the program, which hears of it once the lists are where their moves
     /// take them.
-    due: Option<(Outcome, Queued)>,
+    due: Option<(Outcome, Came)>,
     /// The inputs after that one.
-    kept_inputs: VecDeque<Queued>,
-    /// When the first of them came, on the clock.
-    waiting_since: Option<Duration>,
+    kept_inputs: VecDeque<Came>,
     /// What is wrong with one of those, found as it was done.
     wrong_input: Option<String>,
     /// What the pane has yet to hear.
@@ -208,7 +213,6 @@ impl Driver {
             under_way: UnderWay::default(),
             due: None,
             kept_inputs: VecDeque::new(),
-            waiting_since: None,
             wrong_input: None,
             news: Update::default(),
             is_changed: false,
@@ -229,10 +233,11 @@ impl Driver {
     fn take(&mut self, told: Told) -> Result<(), String> {
         match told {
             Told::Input(queued) => {
-                if matches!(queued.input(), Some(RowsInput::Key(_))) {
+                if queued.is_key() {
                     self.end_a_long_wait();
                 }
-                return self.input(queued);
+                let at = self.clock.0.monotonic();
+                return self.input(Came { queued, at });
             }
             Told::Key { chord } => {
                 if let Some(name) = self.program.keys.get(&chord).cloned() {
@@ -282,8 +287,8 @@ impl Driver {
     /// Drops the move that the inputs have waited for too long, and them with it. Without the move
     /// they would act on the item that the person has left.
     fn end_a_long_wait(&mut self) {
-        let now = self.clock.0.monotonic();
-        if self.waiting_since.is_none_or(|since| now.saturating_sub(since) < INPUT_WAIT) {
+        let Some((_, first)) = &self.due else { return };
+        if self.clock.0.monotonic().saturating_sub(first.at) < INPUT_WAIT {
             return;
         }
         self.drop_inputs();
@@ -293,10 +298,9 @@ impl Driver {
     }
 
     fn drop_inputs(&mut self) {
-        self.waiting_since = None;
-        let due = self.due.take().map(|(_, queued)| queued);
-        for queued in due.into_iter().chain(std::mem::take(&mut self.kept_inputs)) {
-            queued.ignored();
+        let due = self.due.take().map(|(_, came)| came);
+        for came in due.into_iter().chain(std::mem::take(&mut self.kept_inputs)) {
+            came.queued.ignored();
         }
     }
 
@@ -305,18 +309,15 @@ impl Driver {
         if self.state.board.as_ref().is_some_and(Board::is_moving) {
             return;
         }
-        if let Some((outcome, queued)) = self.due.take() {
-            self.tell_of_input(outcome, queued);
+        if let Some((outcome, came)) = self.due.take() {
+            self.tell_of_input(outcome, came.queued);
         }
         while self.due.is_none()
-            && let Some(queued) = self.kept_inputs.pop_front()
+            && let Some(came) = self.kept_inputs.pop_front()
         {
-            if let Err(wrong) = self.input(queued) {
+            if let Err(wrong) = self.input(came) {
                 self.wrong_input.get_or_insert(wrong);
             }
-        }
-        if self.due.is_none() {
-            self.waiting_since = None;
         }
     }
 
@@ -327,12 +328,12 @@ impl Driver {
 
     /// Does what an input asks. One that the program is told of waits while a list moves, so that
     /// Down and then Return act on one row, and those after it wait in turn.
-    fn input(&mut self, queued: Queued) -> Result<(), String> {
+    fn input(&mut self, came: Came) -> Result<(), String> {
         if self.due.is_some() {
-            self.kept_inputs.push_back(queued);
+            self.kept_inputs.push_back(came);
             return Ok(());
         }
-        let Some(input) = queued.input().cloned() else { return Ok(()) };
+        let Some(input) = came.queued.input().cloned() else { return Ok(()) };
         let mut outcome = Outcome::Ignored;
         let mut waits = false;
         let bindings = self.bindings.clone();
@@ -352,14 +353,13 @@ impl Driver {
         });
         if let Err(wrong) = done {
             // So that a Return sent with a text that does not fit is not done either.
-            queued.ignored();
+            came.queued.ignored();
             return Err(wrong);
         }
         if waits {
-            self.due = Some((outcome, queued));
-            self.waiting_since.get_or_insert_with(|| self.clock.0.monotonic());
+            self.due = Some((outcome, came));
         } else {
-            self.tell_of_input(outcome, queued);
+            self.tell_of_input(outcome, came.queued);
         }
         Ok(())
     }
@@ -710,10 +710,15 @@ impl Driver {
         self.news.notice = update.notice.or(self.news.notice.take());
         self.tell_changed(&set, focus_known.as_deref());
         if self.state.takes_keys() != keys_went_to {
-            // They were meant for the piece that had the keys.
-            for queued in self.kept_inputs.drain(..) {
-                queued.ignored();
-            }
+            // They were meant for the piece that had the keys, except for files, which were dropped
+            // on what was under the pointer.
+            self.kept_inputs.retain(|came| {
+                let stays = came.queued.is_drop();
+                if !stays {
+                    came.queued.ignored();
+                }
+                stays
+            });
         }
         self.is_changed = true;
         Ok(())
