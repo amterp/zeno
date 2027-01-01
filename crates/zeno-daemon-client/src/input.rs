@@ -378,6 +378,7 @@ impl Writer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Write;
     use std::time::{Duration, Instant};
 
     fn typed(text: &str) -> proto::InputEvent {
@@ -477,6 +478,17 @@ mod tests {
     /// to this connection comes before what goes to the new daemon.
     #[test]
     fn what_was_queued_still_goes_to_a_daemon_that_ended_its_side() {
+        what_was_queued_goes_once_the_daemon_ends_its_side_after(&[]);
+    }
+
+    /// It ends its side without waiting for the thread that writes the receipts.
+    #[test]
+    fn what_was_queued_still_goes_to_a_daemon_that_ended_its_side_within_a_receipt() {
+        let length = [0, 0, 0, 9];
+        what_was_queued_goes_once_the_daemon_ends_its_side_after(&length);
+    }
+
+    fn what_was_queued_goes_once_the_daemon_ends_its_side_after(sent: &[u8]) {
         let (ours, mut daemon) = UnixStream::pair().unwrap();
         daemon.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
         let (closed, heard) = mpsc::channel();
@@ -486,6 +498,7 @@ mod tests {
         let paste = typed(&"x".repeat(3 << 20));
         input.send(paste.clone()).unwrap();
         input.send(typed("after")).unwrap();
+        daemon.write_all(sent).unwrap();
         daemon.shutdown(Shutdown::Write).unwrap();
         heard.recv_timeout(Duration::from_secs(5)).expect("the close was reported");
         let late = input.send(typed("late"));
