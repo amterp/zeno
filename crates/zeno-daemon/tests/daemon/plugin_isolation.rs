@@ -4,9 +4,15 @@
 
 use std::path::PathBuf;
 
-use proto::session_request::{DisablePlugin, EnablePlugin, Request as S};
+use proto::session_request::{DisablePlugin, EnablePlugin, ListPlugins, Request as S};
+use zeno_core::input::Key;
+use zeno_harness::Input;
 
-use crate::lua_types::{make_of_type, with_types};
+use crate::core_actions::app;
+use crate::lua_types::{make_of_type, press_in_rows, with_types};
+use crate::messaging::{join, messages, named, post, read};
+use crate::pane_questions::shown;
+use crate::persistence::record;
 use crate::plugins::{
     health, plugins, push_settings, run_action, said_json, saved_when, state_directory,
 };
@@ -338,4 +344,128 @@ fn a_store_that_cannot_be_written_during_a_handoff_leaves_the_daemon_answering()
 
     store.release();
     saved_when(&daemon, "user", "the store to be written", |saved| saved["global"]["kept"] == true);
+}
+
+/// Never rests, one short handler after another.
+const SPINNING_INIT: &str = r#"
+local function spin()
+  local from = zeno.now_ms()
+  repeat until zeno.now_ms() >= from + 20
+  zeno.after("1ms", spin)
+end
+zeno.after("1ms", spin)
+"#;
+
+/// Starts eight programs that each run for as long as the file `endless` is there.
+const RUNNING_INIT: &str = r#"
+zeno.on("pane.opened", function(ev)
+  if ev.pane ~= "stick" then return end
+  local endless = "echo started >> started; while [ -e endless ]; do sleep 0.1; done"
+  for _ = 1, 8 do
+    zeno.exec({ "/bin/sh", "-c", endless },
+      { cwd = zeno.machine.home, timeout_ms = 300000, on_exit = function() end })
+  end
+end)
+"#;
+
+const ASKING_TYPE: &str = r#"
+local rows = require("zeno.ui")
+return {
+  content = "rows",
+  keys = {
+    a = function(view) view:task("ask", function() ui.input({ title = "Anyone?" }) end) end,
+  },
+  draw = function() return { rows.line({ { "a asks" } }) } end,
+}
+"#;
+
+/// Counts its key, and runs a program for each.
+const COUNTING_TYPE: &str = r#"
+local ui = require("zeno.ui")
+return {
+  content = "rows",
+  fields = { pressed = { type = "int", default = 0 } },
+  keys = {
+    j = function(view)
+      view.fields.pressed = view.fields.pressed + 1
+      view:task("say", function()
+        local ran = zeno.exec({ "/bin/echo", tostring(view.fields.pressed) })
+        view.scratch.said = ran.stdout:match("%d+")
+      end)
+    end,
+  },
+  draw = function(view)
+    local said = view.scratch.said or "nothing"
+    return { ui.line({ { ("pressed %d, said %s"):format(view.fields.pressed, said) } }) }
+  end,
+}
+"#;
+
+/// A disk and a window that never answer, programs that never end, and code that never rests.
+#[test]
+fn plugins_stuck_in_four_ways_at_once_hold_up_nobody_else() {
+    let manifest = |name: &str| format!("name = \"{name}\"\nversion = \"1.0.0\"\napi = \"0.14\"\n");
+    let reading = STUCK_INIT.replace("NAME", "reading");
+    let plugins_files = [
+        ("spinning", "init.lua", SPINNING_INIT),
+        ("reading", "init.lua", reading.as_str()),
+        ("running", "init.lua", RUNNING_INIT),
+        ("asking", "panes/form.lua", ASKING_TYPE),
+        ("counting", "panes/keys.lua", COUNTING_TYPE),
+    ]
+    .map(|(name, path, text)| (name, manifest(name), path, text));
+    let files = plugins_files
+        .each_ref()
+        .map(|(_, manifest, path, text)| [("plugin.toml", manifest.as_str()), (*path, *text)]);
+    let built_in: Vec<(&str, &[(&str, &str)])> = plugins_files
+        .iter()
+        .zip(&files)
+        .map(|((name, ..), files)| (*name, files.as_slice()))
+        .collect();
+    let mut daemon = Daemon::start_with_plugins(env!("CARGO_BIN_EXE_zeno-daemon"), &built_in);
+
+    let disk = HeldFile::new(&daemon, "reading");
+    let home = daemon.root().join("home");
+    std::fs::write(home.join("endless"), "").unwrap();
+    let started =
+        || std::fs::read_to_string(home.join("started")).unwrap_or_default().lines().count();
+    let mut window = app(&daemon, true);
+    let mut control = daemon.connect();
+    make(&mut control, create("stick", in_new_tab("t1")));
+    disk.until_read();
+    // Two of the daemon's eight places for programs are kept for plugins that have none running.
+    until("the programs to start", || started() == 6, || started().to_string());
+    make_of_type(&mut control, "form", "asking.form");
+    until_text(&mut control, "form", "a asks");
+    press_in_rows(&mut Input::connect(daemon.socket_path()), "form", Key::KeyA, "a");
+    shown(&mut window);
+
+    make(&mut control, create("shell", in_new_tab("t2")));
+    make_of_type(&mut control, "counter", "counting.keys");
+    until_text(&mut control, "counter", "pressed 0");
+    let (writer, reader) = (named("writer"), named("reader"));
+    join(&mut control, &writer, "writer", "both");
+    join(&mut control, &reader, "reader", "both");
+    let others_go_on = |daemon: &Daemon, round: u32| {
+        let mut control = daemon.connect();
+        let mut input = Input::connect(daemon.socket_path());
+        press_in_rows(&mut input, "counter", Key::KeyJ, "j");
+        until_text(&mut control, "counter", &format!("pressed {round}, said {round}"));
+        daemon.type_into("shell", &format!("echo round-$((40 + {round}))"));
+        until_text(&mut control, "shell", &format!("round-{}", 40 + round));
+        let body = format!("round {round}");
+        expect(&mut control, post(&writer, &body), proto::Outcome::Done);
+        assert_eq!(messages(&control.ask(read(&reader))), [format!("writer: {body}")]);
+    };
+    others_go_on(&daemon, 1);
+
+    assert_eq!(started(), 6, "a program ended");
+    assert!(record(&snapshot(&mut control), "form").asks.is_some(), "the question was taken back");
+    let loaded = plugins(&mut control, S::ListPlugins(ListPlugins {}));
+    assert_eq!(health(&loaded, "spinning"), proto::PluginHealth::Running);
+
+    let answer = daemon.replace(None);
+    assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+    until_text(&mut daemon.connect(), "counter", "pressed 1");
+    others_go_on(&daemon, 2);
 }
