@@ -640,8 +640,9 @@ fn a_canvas_is_read_with_its_revision_and_a_pane_with_none_gives_a_reason() {
         "zeno.action('read', { title = 'Read' }, function()
            local doc = zeno.canvas.read('otter')
            local none, why = zeno.canvas.read('heron')
-           return table.concat({ doc.revision, doc.kind, doc.body, doc.title, tostring(none), why },
-             '|')
+           local _, gone = zeno.canvas.read('closed')
+           return table.concat({ doc.revision, doc.kind, doc.body, doc.title, tostring(none), why,
+             gone }, '|')
          end)",
     );
     let otter = bench.pane("otter");
@@ -659,7 +660,7 @@ fn a_canvas_is_read_with_its_revision_and_a_pane_with_none_gives_a_reason() {
         },
     );
     let outcome = bench.runtime.run_action("subject.read", &Call::from(Caller::Cli));
-    assert_eq!(outcome.stdout.trim(), "3|markdown|# Hi|Report|nil|no_pane", "{outcome:?}");
+    assert_eq!(outcome.stdout.trim(), "3|markdown|# Hi|Report|nil|cannot|no_pane", "{outcome:?}");
 }
 
 #[test]
