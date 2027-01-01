@@ -1332,21 +1332,41 @@ fn asked_of(
     ask(&control).wait(patience).map_err(|_| format!("{daemon} did not answer"))
 }
 
-/// The machine a new pane of a type opens on when nobody named one, as `daemon` knows the type.
-/// `None` is wherever a pane of no type would open.
+/// Whether `daemon` is connected and knows pane types.
+fn knows_types(daemon: &DaemonId) -> bool {
+    let connection = {
+        let session = poison::lock(&SESSION, "session");
+        session.backends.get(daemon).map(|backend| backend.follower.connection())
+    };
+    connection.and_then(|connection| connection.control()).is_some_and(|control| {
+        control.welcome().protocol.unwrap_or_default().minor
+            >= zeno_daemon_proto::version::PANE_TYPES
+    })
+}
+
+/// The machine a new pane of a type opens on when nobody named one and it is made from a pane of
+/// `from`. `None` is wherever a pane of no type would open.
 pub(crate) fn type_opens_on(
-    daemon: &DaemonId,
+    window: WindowId,
+    from: &DaemonId,
     asked: zeno_daemon_proto::TypeOpensOn,
 ) -> Result<Option<DaemonId>, String> {
     let name = asked.r#type.clone();
+    // This machine's daemon has a link to every other, which an SSH machine's may not.
+    let here = is_remote(from).then(|| first_local_daemon(window)).flatten();
+    let able = here.iter().chain([from]).find(|daemon| knows_types(daemon));
+    let Some(daemon) = able else { return Ok(None) };
     let answer = asked_of(daemon, |control| control.type_opens_on(asked))?;
     // A daemon that refuses to say has no such type, or does not know types. It says so again when
     // it is asked to make the pane.
     let Some(zeno_daemon_proto::answer::Detail::OpensOn(opens_on)) = answer.detail else {
         return Ok(None);
     };
-    if opens_on.is_this || opens_on.daemon.is_empty() {
+    if opens_on.daemon.is_empty() {
         return Ok(None);
+    }
+    if opens_on.is_this {
+        return Ok(Some(daemon.clone()));
     }
     super::overlays::attached_as(&opens_on.daemon).map(Some).ok_or_else(|| {
         format!(

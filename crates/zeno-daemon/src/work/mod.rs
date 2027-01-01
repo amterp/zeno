@@ -495,7 +495,10 @@ pub(crate) fn place_of(shared: &Shared, file: &FileRef) -> Place {
     match resolve(shared, file) {
         Ok(machine) if machine.is_this() => Place::this(shared),
         Ok(machine) => place_of_link(shared, &machine.link),
-        Err(_) => Place { daemon: file.daemon.clone(), name: file.machine.clone() },
+        Err(_) => {
+            let name = if file.machine.is_empty() { &file.daemon } else { &file.machine };
+            Place { daemon: file.daemon.clone(), name: name.clone() }
+        }
     }
 }
 

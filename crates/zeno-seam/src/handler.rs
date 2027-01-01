@@ -4381,7 +4381,7 @@ fn placed_by_type(
         r#type: split.r#type.clone(),
         args_json: split.args_json.clone(),
     };
-    let opens_on = session::type_opens_on(&from.daemon, asked)
+    let opens_on = session::type_opens_on(window, &from.daemon, asked)
         .map_err(|why| Box::new(Response::failure(why)))?;
     Ok(opens_on
         .map(|daemon| proto::SplitPane { new_pane_daemon_id: daemon.to_string(), ..split.clone() }))
