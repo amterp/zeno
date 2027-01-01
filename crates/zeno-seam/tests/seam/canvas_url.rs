@@ -269,6 +269,7 @@ fn a_canvas_on_this_machine_forwards_nothing() {
             daemon_id: "local".into(),
             pane_id: pane.into(),
             url: url.into(),
+            ..CanvasForward::default()
         })
     };
     for url in ["http://localhost:3000/app", "https://example.com/"] {
@@ -321,17 +322,33 @@ fn forwarded_port(canvas: &str, url: &str) -> u16 {
 /// The port here that reaches `url` of the canvas's page, or None for a page on this machine.
 fn forwarded_on(daemon: &str, canvas: &str, url: &str) -> Option<u16> {
     FORWARDED.lock().unwrap().clear();
-    let asked = CanvasForward { daemon_id: daemon.into(), pane_id: canvas.into(), url: url.into() };
-    let answered = answer(request::Payload::CanvasForward(asked), "");
-    let response::Payload::CanvasForwarding(answered) = answered else { panic!("{answered:?}") };
-    if !answered.forwarding {
+    if !starts_forwarding(daemon, canvas, url) {
         return None;
     }
-    let forwarded =
-        until_some("the canvas's forward", || FORWARDED.lock().unwrap().first().cloned());
+    let forwarded = next_forwarded();
     assert_eq!((forwarded.pane_id.as_str(), forwarded.error.as_str()), (canvas, ""));
+    assert_eq!(forwarded.page_id, PAGE_ID);
     let port = forwarded.url.strip_prefix("http://localhost:").expect("the host is kept");
     Some(port.trim_end_matches('/').parse().unwrap())
+}
+
+const PAGE_ID: u64 = 7;
+
+fn starts_forwarding(daemon: &str, canvas: &str, url: &str) -> bool {
+    let asked = CanvasForward {
+        daemon_id: daemon.into(),
+        pane_id: canvas.into(),
+        url: url.into(),
+        page_id: PAGE_ID,
+    };
+    match answer(request::Payload::CanvasForward(asked), "") {
+        response::Payload::CanvasForwarding(answered) => answered.forwarding,
+        other => panic!("{other:?}"),
+    }
+}
+
+fn next_forwarded() -> CanvasForwarded {
+    until_some("the canvas's forward", || FORWARDED.lock().unwrap().first().cloned())
 }
 
 fn listening(port: u16) -> bool {

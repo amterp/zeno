@@ -655,13 +655,14 @@ public enum Core {
   /// the machine's SSH connection.
   @MainActor
   static func canvasForward(
-    _ url: URL, from pane: PaneKey, window: String,
+    _ url: URL, from pane: PaneKey, pageID: UInt64, window: String,
     then: @escaping @MainActor @Sendable (CanvasForwardAnswer) -> Void
   ) {
     var forward = Zeno_CanvasForward()
     forward.daemonID = pane.daemon
     forward.paneID = pane.pane
     forward.url = url.absoluteString
+    forward.pageID = pageID
     var request = Zeno_Request()
     request.window = window
     request.canvasForward = forward
@@ -4320,8 +4321,8 @@ public enum Core {
       let pane = PaneKey(daemon: forwarded.daemonID, pane: forwarded.paneID)
       for window in Windows.all {
         (window as? CanvasWindow)?.forwarded(
-          canvas: pane, asked: forwarded.logicalURL, reached: forwarded.url,
-          error: forwarded.error)
+          canvas: pane, pageID: forwarded.pageID, asked: forwarded.logicalURL,
+          reached: forwarded.url, error: forwarded.error)
       }
     case .openURLRequested(let asked):
       let isVisible: (ShellWindow) -> Bool = {

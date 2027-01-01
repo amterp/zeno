@@ -438,5 +438,7 @@ extension StandIn: CanvasWindow {
   }
 
   func step(canvas pane: PaneKey, _ step: CanvasStep) {}
-  func forwarded(canvas pane: PaneKey, asked: String, reached: String, error: String) {}
+  func forwarded(
+    canvas pane: PaneKey, pageID: UInt64, asked: String, reached: String, error: String
+  ) {}
 }

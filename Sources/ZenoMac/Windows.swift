@@ -69,7 +69,8 @@ protocol CanvasWindow: AnyObject {
   /// A step asked of a URL canvas, for the window drawing it. Any other window ignores it.
   func step(canvas pane: PaneKey, _ step: CanvasStep)
   /// How a forward a URL canvas asked for went, for the window drawing it.
-  func forwarded(canvas pane: PaneKey, asked: String, reached: String, error: String)
+  func forwarded(
+    canvas pane: PaneKey, pageID: UInt64, asked: String, reached: String, error: String)
 }
 
 @MainActor

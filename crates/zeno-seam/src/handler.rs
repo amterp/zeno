@@ -5199,6 +5199,7 @@ fn canvas_forward(forward: proto::CanvasForward) -> Response {
                 logical_url: forward.url.clone(),
                 url,
                 error,
+                page_id: forward.page_id,
             },
         )));
     };

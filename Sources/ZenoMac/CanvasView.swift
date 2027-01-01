@@ -340,6 +340,11 @@ final class CanvasView: NSView, PaneContent {
   private var loadsLoopbackDirectly = false
   /// The `daemon` of the page that the forwards are for.
   private var pageDaemon = ""
+  /// Given with each ask for a forward, and back with its answer. It changes whenever the forwards
+  /// are forgotten, and no two canvases share one, so that an answer about an earlier page is
+  /// told apart.
+  private(set) var pageID = CanvasView.nextPageID()
+  private static var lastPageID: UInt64 = 0
   private var stopObserving: (@MainActor () -> Void)?
   private var work: Task<Void, Never>?
   private var loading = false
@@ -382,7 +387,7 @@ final class CanvasView: NSView, PaneContent {
   var requestStep: ((CanvasStep) -> Void)?
   /// Asks the core to forward a loopback address of a canvas on an SSH machine. With none set
   /// every address loads as it is.
-  var forward: ((URL, @escaping @MainActor (CanvasForwardAnswer) -> Void) -> Void)?
+  var forward: ((URL, UInt64, @escaping @MainActor (CanvasForwardAnswer) -> Void) -> Void)?
   /// What the header shows: the title the canvas was given, else the page's own, else its host.
   private(set) var title: String
   /// Whether `title` came from the page rather than from whoever opened the canvas.
@@ -746,11 +751,22 @@ final class CanvasView: NSView, PaneContent {
     generation &+= 1
     displayed = nil
     pendingEvents.removeAll()
-    forwards = [:]
-    released = [:]
+    forgetForwards()
     awaitingForward = nil
     unforwarded = nil
     hideBrowser()
+  }
+
+  private static func nextPageID() -> UInt64 {
+    lastPageID += 1
+    return lastPageID
+  }
+
+  private func forgetForwards() {
+    forwards = [:]
+    released = [:]
+    loadsLoopbackDirectly = false
+    pageID = Self.nextPageID()
   }
 
   private func fetchIfIdle() {
@@ -820,19 +836,18 @@ final class CanvasView: NSView, PaneContent {
       titled.title = title(for: page)
       let showsWeb = page.url != nil && page.policy.allowNavigation
       if showsWeb {
-        if pageDaemon != page.daemon {
-          // The core lets go of the forwards of the last page's machine, and the same port on
-          // this one's is another server.
+        // The core lets go of the forwards of the last page's machine, and the same port on
+        // this one's is another server. A revision that was never shown may have been on a
+        // machine of its own, and then the forwards are gone too.
+        let skipped = displayed.map { page.revision > $0.revision + 1 } ?? false
+        if pageDaemon != page.daemon || skipped {
           pageDaemon = page.daemon
-          forwards = [:]
-          released = [:]
-          loadsLoopbackDirectly = false
+          forgetForwards()
         }
         startWebPage(at: page.url.flatMap(URL.init(string:)))
       } else {
         // The core let go of the forwards when the canvas stopped being a URL canvas.
-        forwards = [:]
-        released = [:]
+        forgetForwards()
       }
       setStrip(shown: showsWeb)
       collectScriptErrors(of: page)
@@ -1131,8 +1146,10 @@ final class CanvasView: NSView, PaneContent {
     }
     awaitingForward = url
     show(notice: "Forwarding \(authority.description)…")
-    forward(url) { [weak self] answer in
-      guard let self, !self.closed, self.awaitingForward == url else { return }
+    let asked = pageID
+    forward(url, asked) { [weak self] answer in
+      guard let self, !self.closed, self.pageID == asked, self.awaitingForward == url
+      else { return }
       switch answer {
       case .forwarding:
         break
@@ -1169,14 +1186,15 @@ final class CanvasView: NSView, PaneContent {
     site.host = address.host(percentEncoded: false)
     site.port = address.port
     site.path = "/"
-    if let site = site.url { forward?(site) { _ in } }
+    if let site = site.url { forward?(site, pageID) { _ in } }
   }
 
   /// How a forward this canvas asked for went: `asked` is the address it asked about, and
   /// `reached` is that address as this Mac reaches it, or empty with `error` saying why not.
-  func forwarded(asked: String, reached: String, error: String) {
+  func forwarded(pageID: UInt64, asked: String, reached: String, error: String) {
     // With no web page shown, the core has given back or is giving back this canvas's forwards.
-    guard !closed, showsWebPage, let asked = URL(string: asked) else { return }
+    guard !closed, showsWebPage, pageID == self.pageID, let asked = URL(string: asked)
+    else { return }
     let waiting = awaitingForward == asked
     if waiting { awaitingForward = nil }
     guard error.isEmpty, let reached = URL(string: reached),
