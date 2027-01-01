@@ -262,9 +262,17 @@ pub(crate) fn new_pane(
     from_pane: Option<&str>,
     explicit_pane: bool,
 ) -> Result<Response, Trouble> {
-    let (mut stream, _) =
-        daemon::socket_or_refusal(environment).and_then(|socket| events::connect(&socket))?;
+    let socket = daemon::socket_or_refusal(environment)?;
+    let (mut stream, _) = events::connect(&socket)?;
     if let Some(reference) = from_pane {
+        // First, since the daemon takes the machine of the pane `reference` for one that the
+        // caller chose.
+        if request.machine.is_empty()
+            && let Some(r#type) = &request.r#type
+            && let Some(opens_on) = windowless::type_opens_on(&socket, r#type, &request.args_json)?
+        {
+            request.machine = opens_on.daemon;
+        }
         resolve_new_pane_context(&mut stream, &mut request, reference, explicit_pane)?;
     }
     if request.operation.is_empty() {

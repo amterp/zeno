@@ -1616,10 +1616,18 @@ fn opens_elsewhere(
     if split.r#type.is_empty() || !split.parent.is_empty() {
         return Ok(None);
     }
-    let asked = daemon_proto::TypeOpensOn {
-        r#type: split.r#type.clone(),
-        args_json: split.args_json.clone(),
-    };
+    let opens_on = type_opens_on(socket, &split.r#type, &split.args_json)?;
+    Ok(opens_on.and_then(|on| elsewhere(&split.r#type, &on)))
+}
+
+/// Where a pane of a type opens when nobody names a machine, if the type or its files say.
+pub(crate) fn type_opens_on(
+    socket: &Path,
+    r#type: &str,
+    args_json: &str,
+) -> Result<Option<daemon_proto::OpensOn>, Trouble> {
+    let asked =
+        daemon_proto::TypeOpensOn { r#type: r#type.to_string(), args_json: args_json.to_string() };
     let asked = daemon_proto::session_request::Request::TypeOpensOn(asked);
     let answer = asked_of_one_since(
         socket,
@@ -1630,7 +1638,7 @@ fn opens_elsewhere(
         "make a pane of a type",
     )?;
     Ok(match answer.detail {
-        Some(daemon_proto::answer::Detail::OpensOn(on)) => elsewhere(&split.r#type, &on),
+        Some(daemon_proto::answer::Detail::OpensOn(on)) if !on.daemon.is_empty() => Some(on),
         _ => None,
     })
 }
