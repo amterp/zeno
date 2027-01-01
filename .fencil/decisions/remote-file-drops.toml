@@ -348,3 +348,69 @@ Without the space, a second dropped file runs into the path of the first, and so
 typed next.
 '''
 change = "Four corrections to the revision before it, which was waiting: which paths a terminal refuses, when a pane refuses a drop and whether it says why, that the browser leaves out files already in the folder, and that only links on screen are dragged with a selection."
+
+[[revisions]]
+id = "p0b19tcc"
+base = "1pl2wan5"
+date = 2027-01-01
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+A drop on a terminal pane pastes the escaped path of each file where it landed, with a space after
+each one. A path that holds a line break or a control character other than a tab is refused. A pane
+of another type gets the files themselves when its type takes drops: each is named by its machine
+and path, nothing is copied first, and the type decides what to do. Zeno's file browser copies them
+into the folder under the pointer, or else into the one it shows, and leaves out any that are in
+that folder already. A shell whose type takes none, or whose type is gone or turned off, gets the
+paths typed as a terminal does. A pane that draws rows and whose type takes none is no place to
+drop: the pointer shows it, and nothing is said. A pane whose type takes drops refuses them while
+the type is stopped or starting, and one that draws rows also while the type is behind with what was
+pressed in it. The person is told why.
+
+The files come from the Finder or from another pane, by a cmd-drag of a file:// hyperlink (OSC 8)
+that names one, or by a plain drag of a row that stands for one in a pane that draws rows. A drag on
+such a row with a modifier held, or from a second click, selects text instead.
+
+Where paths are typed, a file on another machine than the pane's is copied to the pane's first, and
+the path of the copy is typed after the transfer succeeds. The coordinator's copy service
+(ssh-file-copy) puts each file or folder in daemon.drops/drop-<drawn id>/<original name> beside the
+pane's daemon socket. Each item has a fresh 0700 wrapper. The 0700 drops root must be a real
+directory owned by the user, and the parent cannot be writable by other users outside the user's
+group. The items of one drop share a 1 GiB cap on regular-file contents. A folder can contain files,
+directories and symlinks, which stay links, and the folders in it keep their permissions. A socket,
+pipe or device inside it refuses the drop. What is typed in the pane waits behind that copy, and
+Escape or Ctrl+C cancels it.
+
+A link's host is matched with what each attached machine calls itself. No host, or localhost, means
+the pane's own machine, and a host no attached machine has is refused by name. A link pressed inside
+the selection drags every file whose link is selected and on screen. A row drags its one file. A
+drag only ever copies. Dropped on the Finder, a file is copied into the folder from any machine,
+under a numbered name when its own is taken.
+
+Only the window can initiate a drop: the command socket refuses one, and a pane takes Zeno's own
+drag type from this app alone. The daemon sweeps private, owned drop directories older than seven
+days at startup and hourly. The sweep accepts regular files, directories, and symlinks owned by the
+daemon's user, and removes symlinks as links. A tree containing other entries is left in place.
+'''
+why = '''
+A private wrapper preserves names without a collision and keeps partial transfers away from
+the pane. SFTP over the panes' connection made typing wait behind the copy, dropped symlinks without
+an error, and took 11 times as long as tar on many small files. The aggregate cap bounds the file
+contents in both single-file and recursive drops. The seven-day retention matches the image paste
+cache.
+
+A hyperlink names a file exactly, where text on the screen would have to be guessed at. Cmd is held
+because a plain drag selects text. Guessing a machine for an unknown host could hand over a
+different file with the same path. The picture beside the pointer shows the file's real name and
+machine, since a program can print one name and link to another file.
+
+A type knows where a dropped file should go, such as the folder under the pointer, and a copy into
+daemon.drops first would move the bytes twice. A row in a list is an object to pick up, as in the
+Finder, more often than text to select, so it needs no modifier.
+
+Without the space, a second dropped file runs into the path of the first, and so does whatever is
+typed next.
+'''
+change = "Two corrections to the revision before it, which was waiting: a terminal takes a path with a tab in it, and typing waits only behind a copy whose path is to be typed."
