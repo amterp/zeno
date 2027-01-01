@@ -7208,6 +7208,9 @@ message TabPartReply {
   uint64 window_float_rev = 7;
   // Since 1.28.
   Reopened reopened = 12;
+  // Since 1.32. Why it was refused, in the word that a verb ends with, when there is a better one
+  // than `cannot`.
+  string refused_as = 13;
 }
 
 message PeerCall {

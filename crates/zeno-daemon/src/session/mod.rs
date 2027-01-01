@@ -750,14 +750,15 @@ impl Tab {
 pub(crate) struct Reply {
     pub(crate) outcome: Outcome,
     pub(crate) reason: String,
-    /// What a client of the API is told of a refusal besides its reason.
-    pub(crate) refusal: zeno_api::Refusal,
+    /// Why it was refused, in the word that a verb ends with. None when there is no better one than
+    /// `cannot`.
+    pub(crate) refused_as: Option<zeno_verbs::Reason>,
     pub(crate) detail: Option<Box<Detail>>,
 }
 
 impl Reply {
     fn with(outcome: Outcome, reason: String) -> Reply {
-        Reply { outcome, reason, refusal: zeno_api::Refusal::Unspecified, detail: None }
+        Reply { outcome, reason, refused_as: None, detail: None }
     }
 
     pub(crate) fn done() -> Reply {

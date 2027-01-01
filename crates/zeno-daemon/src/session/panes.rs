@@ -10,7 +10,6 @@ use proto::answer::Detail;
 use proto::event::Event as Payload;
 use proto::request::Service;
 use proto::{pane_request, session_request, tab_request};
-use zeno_api::Refusal;
 use zeno_core::color::parse_color;
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
@@ -320,7 +319,7 @@ fn check_what_starts(create: &pane_request::Create, content: Content) -> Result<
     {
         let name = create.r#type.as_deref().unwrap_or_default();
         return Err(Reply {
-            refusal: Refusal::Invalid,
+            refused_as: Some(zeno_verbs::Reason::Invalid),
             ..Reply::refused(format!(
                 "a {name} pane runs no program, so it takes no {what}; nothing was made"
             ))
@@ -514,18 +513,15 @@ impl Session {
         &self,
         create: &pane_request::Create,
     ) -> Result<(Option<persist::PaneType>, Content, Option<FirstCommand>), Reply> {
-        let refused = |refusal, why: String| Reply {
-            refusal,
+        let refused = |refused_as, why: String| Reply {
+            refused_as,
             ..Reply::refused(format!("{why}; nothing was made"))
         };
-        let invalid = |why: String| refused(Refusal::Invalid, why);
+        let invalid = |why: String| refused(Some(zeno_verbs::Reason::Invalid), why);
         let name = create.r#type.as_deref().unwrap_or(Types::unnamed());
         let known = self.types.usable(name).map_err(|why| {
-            let refusal = match self.types.refusal(name) {
-                Some(_) => Refusal::Unspecified,
-                None => Refusal::NotFound,
-            };
-            refused(refusal, why)
+            let is_known = self.types.refusal(name).is_some();
+            refused((!is_known).then_some(zeno_verbs::Reason::NoType), why)
         })?;
         let given = match create.args_json.as_str() {
             "" => serde_json::Map::new(),
@@ -542,7 +538,7 @@ impl Session {
                  `[plugins]` allows no more",
                 self.panes_with_code()
             );
-            return Err(refused(Refusal::Limit, why));
+            return Err(refused(Some(zeno_verbs::Reason::Limit), why));
         }
         let identity = known.identity.clone();
         let needs_what_it_shows =

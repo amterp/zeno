@@ -936,6 +936,8 @@ Reasons a verb can end with:
 | `cannot` | `refused` | send | the pane's agent is restarting, or its program has stopped reading and more input waits than the daemon holds |
 | `not_ready` | `refused` | send | the agent's prompt holds a draft, and `append` is not set |
 | `no_method` | `refused` | call | the pane's type has no method of that name; the message lists those it has |
+| `no_type` | `refused` | new | no type of pane has that name |
+| `limit` | `refused` | new | the machine has as many panes whose type runs code as `max_typed_panes` allows |
 | `failed` | `refused` | call | the method says that nothing happened, and its message says why |
 | `call_loop` | `refused` | call | a method of the pane led to this call, so it would wait for itself |
 | `cannot` | `refused` | call | the code of the pane's type does not run |

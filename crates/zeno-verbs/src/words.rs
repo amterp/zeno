@@ -167,6 +167,10 @@ words! {
         NoAnswer => "no_answer",
         /// The type of the pane has no method of that name.
         NoMethod => "no_method",
+        /// No type of pane has that name.
+        NoType => "no_type",
+        /// The machine has as many of it as its settings allow.
+        Limit => "limit",
         /// A method says that nothing happened.
         Failed => "failed",
         /// Methods of panes would call each other for ever.

@@ -543,13 +543,23 @@ fn answer(correlation: String, outcome: api::Outcome, standing: api::VerbStandin
 }
 
 pub(super) fn refusal_for(ending: &Ending) -> api::Refusal {
-    match ending.reason {
+    refusal_as(ending.reason)
+}
+
+pub(super) fn refusal_as(reason: Option<Reason>) -> api::Refusal {
+    match reason {
         Some(Reason::Unsupported | Reason::PeerTooOld) => api::Refusal::Unsupported,
         Some(
-            Reason::NoPane | Reason::NoTab | Reason::NoWindow | Reason::NoGroup | Reason::NotMember,
+            Reason::NoPane
+            | Reason::NoTab
+            | Reason::NoWindow
+            | Reason::NoGroup
+            | Reason::NotMember
+            | Reason::NoType,
         ) => api::Refusal::NotFound,
         Some(Reason::Policy) => api::Refusal::Policy,
         Some(Reason::Invalid | Reason::NoMethod) => api::Refusal::Invalid,
+        Some(Reason::Limit) => api::Refusal::Limit,
         Some(Reason::OperationReused) => api::Refusal::OperationReused,
         _ => api::Refusal::Unspecified,
     }

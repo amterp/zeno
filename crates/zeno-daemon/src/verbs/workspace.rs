@@ -667,7 +667,10 @@ impl Owner {
             proto::Outcome::Done | proto::Outcome::AlreadySo => Ok(got),
             proto::Outcome::NotThere => Err(refused(Reason::NoTab, got.reason)),
             proto::Outcome::Unspecified if writes => Err(uncertain(got.reason)),
-            _ => Err(refused(Reason::Cannot, got.reason)),
+            _ => {
+                let reason = Reason::parse(&got.refused_as).unwrap_or(Reason::Cannot);
+                Err(refused(reason, got.reason))
+            }
         }
     }
 }

@@ -490,7 +490,9 @@ fn make(verbs: &Arc<Verbs>, shared: &Arc<Shared>, use_id: &UseId, intent: &Inten
         Err(reply) if reply.outcome == proto::Outcome::NotThere => {
             return refused(Reason::NoPane, &reply.reason);
         }
-        Err(reply) => return refused(Reason::Cannot, &reply.reason),
+        Err(reply) => {
+            return refused(reply.refused_as.unwrap_or(Reason::Cannot), &reply.reason);
+        }
     };
     drop(session);
     // Shared with this thread so that a start no thread could be had for gives its pane's id,
