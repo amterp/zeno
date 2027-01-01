@@ -189,6 +189,12 @@ impl Queued {
         Queued { _place: Some(Arc::new(place)), ..self }
     }
 
+    /// The same input, when it came earlier than it was put in the queue.
+    #[must_use]
+    pub fn since(self, came: CameAt) -> Queued {
+        Queued { came, ..self }
+    }
+
     /// What to do now, which the code asks once for each. None when nothing took the text it was
     /// sent with, since a Return after a word that went nowhere would act on something else, or
     /// when one before it was dropped.

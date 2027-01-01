@@ -1013,8 +1013,11 @@ impl Instance {
     }
 
     fn take_input(&mut self, queued: Queued) {
-        let Some(input) = queued.input().cloned() else { return };
         let Some(run) = &mut self.pane else { return };
+        let Some(input) = queued.input().cloned() else {
+            run.key = None;
+            return;
+        };
         // Before the board takes the input, which is undone with whatever follows from it.
         let before = match Before::remember(run, &self.shared) {
             Ok(before) => before,
@@ -1050,7 +1053,11 @@ impl Instance {
         let of_input = |id: &str| run.made.get(id).cloned();
         let nothing = || Ok(MultiValue::new());
         let (handler, function, given) = match outcome {
-            Ok(Outcome::Ignored) => return queued.ignored(),
+            Ok(Outcome::Ignored) => {
+                // Nobody waits for a key that does nothing.
+                run.key = None;
+                return queued.ignored();
+            }
             Ok(Outcome::Done) => {
                 let Some(handler) = run.functions.draws() else { return };
                 if let Err(fault) =

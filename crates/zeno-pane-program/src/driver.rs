@@ -708,6 +708,7 @@ impl Driver {
     }
 
     fn update(&mut self, update: message::Update, kept: &mut KeptLists) -> Result<(), String> {
+        let received = Instant::now();
         let message::Update { handled, fields, focus, pieces, items, act, .. } = update;
         if handled > self.seq {
             return Err(format!("`handled` is {handled}, and the last message was {}", self.seq));
@@ -747,11 +748,10 @@ impl Driver {
         let answers = self.answers(update.answers)?;
 
         // Nothing past here can fail.
-        let now = Instant::now();
         while let Some(ToldKey { came, told, .. }) =
             self.told_keys.pop_front_if(|key| key.seq <= handled)
         {
-            self.time_handled(HandledKey { came, told, handled: now });
+            self.time_handled(HandledKey { came, told, handled: received });
         }
         self.news.events.extend(events);
         self.news.answers.extend(answers);

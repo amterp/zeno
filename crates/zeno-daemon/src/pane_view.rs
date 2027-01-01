@@ -200,6 +200,7 @@ struct Fault {
 #[derive(Debug)]
 struct Waiting {
     event: Event,
+    came: CameAt,
     over: Option<OnOver>,
 }
 
@@ -445,27 +446,34 @@ impl View {
         if presses(&event) {
             self.key_pressed();
         }
+        let came = CameAt::now();
         let mut held = self.held();
         self.follow_button(&mut held, &event);
         if let Some(waiting) = &mut held.waiting {
             let room = waiting.len() < rows_input::MOST;
             // These are of a place on the screen, which may show something else once the code runs.
             if room && !matches!(event, Event::Wheel(_) | Event::Mouse(_)) {
-                waiting.push(Waiting { event, over: over.map(OnOver) });
+                waiting.push(Waiting { event, came, over: over.map(OnOver) });
             }
             return if room { Ok(()) } else { Err(Dropped::Behind) };
         }
-        self.tell_input(&mut held, event, over)
+        self.tell_input(&mut held, event, came, over)
     }
 
-    fn tell_input(&self, held: &mut Held, event: Event, over: Option<Over>) -> Result<(), Dropped> {
+    fn tell_input(
+        &self,
+        held: &mut Held,
+        event: Event,
+        came: CameAt,
+        over: Option<Over>,
+    ) -> Result<(), Dropped> {
         if held.fault.is_some() && self.screen.is_some() {
             return self.broken_input(held, event);
         }
         let Some(code) = held.code.clone() else { return Err(Dropped::NotRunning) };
         let (event, screen) = match (event, &self.screen) {
             (Event::TypeKey(key), _) => {
-                code.tell(Told::Key { chord: key.chord, came: CameAt::now() });
+                code.tell(Told::Key { chord: key.chord, came });
                 return Ok(());
             }
             (Event::Focus(focus), Some(_)) => {
@@ -488,7 +496,7 @@ impl View {
             }
             return Ok(());
         }
-        self.enter(held, &*code, asked, over)
+        self.enter(held, &*code, asked, came, over)
     }
 
     /// Hands the code what an input asks of its pieces, or nothing while too much waits.
@@ -497,6 +505,7 @@ impl View {
         held: &mut Held,
         code: &dyn Behavior,
         asked: Vec<RowsInput>,
+        came: CameAt,
         over: Option<Over>,
     ) -> Result<(), Dropped> {
         if held.queue.catches_up() {
@@ -526,7 +535,7 @@ impl View {
             return Err(Dropped::Behind);
         };
         for queued in queued {
-            code.tell(Told::Input(queued));
+            code.tell(Told::Input(queued.since(came)));
         }
         Ok(())
     }
@@ -597,7 +606,7 @@ impl View {
             .dropped(files, at, screen.grid())
             .ok_or("the list has changed under the pointer, so drop them again")?;
         self.forget_notice(&mut held);
-        self.enter(&mut held, &*code, vec![RowsInput::Drop(dropped)], None)
+        self.enter(&mut held, &*code, vec![RowsInput::Drop(dropped)], CameAt::now(), None)
             .map_err(|_| "the pane's type is behind, so drop them again in a moment".into())
     }
 
@@ -641,7 +650,9 @@ impl View {
         }
         if let Some(waiting) = &mut held.waiting {
             let earlier = earlier.into_iter().filter_map(|event| event.input);
-            let earlier = earlier.map(|event| Waiting { event, over: None });
+            // What the other daemon kept does not say when it came.
+            let came = CameAt::now();
+            let earlier = earlier.map(|event| Waiting { event, came, over: None });
             waiting.splice(..0, earlier);
             if held.code.is_some() {
                 self.tell_waiting(&mut held);
@@ -650,8 +661,8 @@ impl View {
     }
 
     fn tell_waiting(&self, held: &mut Held) {
-        for Waiting { event, over } in held.waiting.take().into_iter().flatten() {
-            let _ = self.tell_input(held, event, over.map(|OnOver(over)| over));
+        for Waiting { event, came, over } in held.waiting.take().into_iter().flatten() {
+            let _ = self.tell_input(held, event, came, over.map(|OnOver(over)| over));
         }
     }
 
@@ -971,7 +982,7 @@ impl View {
         let mut held = self.held();
         let asked = vec![RowsInput::Reveal { list: list.to_string(), index }];
         let running = held.code.clone().filter(|_| held.waiting.is_none() && held.fault.is_none());
-        let entered = running.map(|code| self.enter(&mut held, &*code, asked, None));
+        let entered = running.map(|code| self.enter(&mut held, &*code, asked, CameAt::now(), None));
         match entered {
             Some(Ok(())) => Ok(()),
             Some(Err(_)) => Err("the pane's type is behind, so its list did not move".to_string()),

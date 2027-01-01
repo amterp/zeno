@@ -822,6 +822,7 @@ fn the_log_has_the_slow_step_of_a_key_and_not_the_key() {
           q = function(view) view.fields.pressed = 1 end,
           h = function(view) burn() view.fields.pressed = 2 end,
           d = function(view) view.fields.pressed = 3 end,
+          b = function(view) burn() end,
         } }";
     let shell = "return { content = 'shell',
         fields = { said = { type = 'string', default = 'nothing' } },
@@ -848,6 +849,16 @@ fn the_log_has_the_slow_step_of_a_key_and_not_the_key() {
     };
     slow_key(&daemon, "the slow handler", of_rows("handler_ms"));
     slow_key(&daemon, "the slow draw", of_rows("draw_ms"));
+
+    // `z` does nothing, so nobody waits for it, and `q` waits for the whole of `b`.
+    for (key, text) in [(Key::KeyB, "b"), (Key::KeyZ, "z"), (Key::KeyQ, "q")] {
+        press_in_rows(&mut input, "rows", key, text);
+    }
+    slow_key(&daemon, "the key that waited", |record| step_ms(record, "waiting_ms") >= 50);
+    let waited = logged_by(&daemon, None).into_iter().filter(|record| {
+        record["event"] == "daemon.type.slow_key" && step_ms(record, "waiting_ms") >= 50
+    });
+    assert_eq!(waited.count(), 1, "the key that does nothing was logged");
 
     let mut pane = Listening::of_type(&daemon, "user.shell", &serde_json::json!({}));
     pane.take("cmd+j");
