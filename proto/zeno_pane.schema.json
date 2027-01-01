@@ -368,7 +368,7 @@
               "$ref": "#/$defs/Fields"
             },
             "focus": {"description": "The piece that had the keys.", "$ref": "#/$defs/PieceId"},
-            "size": {"description": "Only in a pane of rows.", "$ref": "#/$defs/Size"},
+            "size": {"description": "Always there in a pane of rows, and in a shell once Zeno knows it.", "$ref": "#/$defs/Size"},
             "on_screen": {"type": "boolean", "description": "Whether some window shows the pane."}
           },
           "required": [

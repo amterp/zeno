@@ -1,6 +1,7 @@
 //! Pane types whose code is a program (`docs/cli/pane-programs.md`): what starts it, what it hears
 //! and what ends it. The messages themselves are tested in `zeno-pane-program`.
 
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
 use proto::Outcome;
@@ -15,7 +16,7 @@ use zeno_harness::{Input, write_script};
 use crate::core_actions::app;
 use crate::pane_calls::{call, called};
 use crate::pane_questions::{shown, withdrawn};
-use crate::pane_types::{TYPES, restart_type, taken_over_with};
+use crate::pane_types::{Listening, TYPES, keys_of, restart_type, taken_over_with, until_says};
 use crate::persistence::record;
 use crate::plugins::{confirm_prompt, logged_by};
 use crate::pushed_plugins::{file, init_lua, pushed};
@@ -428,4 +429,97 @@ fn a_program_opens_a_pane_beside_its_own_calls_it_and_closes() {
     let is_gone =
         |control: &mut Control| !snapshot(control).panes.iter().any(|pane| pane.pane == NAME);
     until("the pane to close", || is_gone(&mut counter.control), ());
+}
+
+/// Adds to a field of a shell, which is its pane's title, and draws rows when it is told to.
+const ADDER: &str = r#"
+field() { printf '%s' "$line" | sed "s/.*\"$1\":\([0-9]*\).*/\1/"; }
+update() {
+    printf '{"type": "update", "handled": %s, "fields": {"sum": %s}, "title": "sum %s"%s}\n' \
+        "$seq" "$sum" "$sum" "$1"
+}
+while IFS= read -r line; do
+    seq=$(field seq)
+    case $line in
+    *'"type":"open"'*)
+        sum=$(field sum); update ;;
+    *'"name":"more"'*) sum=$((sum + 1)); update ;;
+    *'"name":"draw"'*) update ', "pieces": []' ;;
+    *'"name":"crash"'*) exit 3 ;;
+    *'"type":"call"'*) sum=$((sum + $(field by))); update ', "answers": [{"call": '$seq', "result": null}]' ;;
+    esac
+done
+"#;
+
+#[test]
+fn a_program_adds_keys_fields_and_methods_to_a_shell() {
+    let daemon = daemon();
+    let directory = plugin_directory(&daemon);
+    write_script(&directory.join("adder"), ADDER);
+    let mut plugin = init_lua("");
+    let declares = "contract = '0.1'\ncontent = 'shell'\ncommand = ['./adder']\n\
+        run = 'echo first line'\n\
+        fields.sum = { type = 'int', default = 0 }\nmethods.add = { args = { by = 'int' } }\n\
+        keys = { 'cmd+j' = 'more', 'cmd+k' = 'draw', 'cmd+l' = 'crash' }\n";
+    plugin.files.push(file("panes/adder.toml", declares));
+    plugin.directory = directory.display().to_string();
+    let mut control = daemon.connect();
+    pushed(&mut control, vec![plugin], &Value::Null);
+    let first = create_request(Create {
+        r#type: Some("user.adder".into()),
+        ..create("first", in_new_tab("t0"))
+    });
+    until(
+        "a pane of the type",
+        || control.ask(first.clone()).answer.outcome() == Outcome::Done,
+        (),
+    );
+
+    let mut pane = Listening::of_type(&daemon, "user.adder", &json!({}));
+    let until_titled = |pane: &mut Listening, title: &str| {
+        let last = RefCell::new(String::new());
+        let is_titled = || {
+            let snapshot = snapshot(&mut pane.control);
+            let record = record(&snapshot, "keys");
+            last.replace(format!("{:?} {:?}", record.type_title, record.type_notice));
+            record.type_title == title
+        };
+        let what = format!("the pane to have the title {title}");
+        until(&what, is_titled, || last.borrow().clone());
+    };
+    until_titled(&mut pane, "sum 0");
+    until_text(&mut pane.control, "first", "first line");
+    assert_eq!(keys_of(&mut pane.control), ["cmd+j", "cmd+k", "cmd+l"]);
+    pane.take("cmd+j");
+    until_titled(&mut pane, "sum 1");
+    let asked = call("keys", "add", &json!({ "by": 10 }), "o1", 20_000);
+    assert_eq!(called(&mut daemon.api(), asked).0, zeno_api::Outcome::Done);
+    until_titled(&mut pane, "sum 11");
+
+    pane.take("cmd+k");
+    let wrong = || {
+        let notice = record(&snapshot(&mut pane.control), "keys").type_notice.clone();
+        notice.is_some_and(|said| !said.fault && said.text.contains("the pane is a shell"))
+    };
+    until("the header to say what is wrong", wrong, ());
+    pane.press('a', proto::KeyAction::Press);
+    pane.until_heard(b"a");
+    pane.take("cmd+l");
+    pane.until_says("./adder ended with exit status 3. It starts again in 1 s", true);
+    until_says(&mut pane.control, None);
+    pane.take("cmd+j");
+    until_titled(&mut pane, "sum 12");
+}
+
+#[test]
+fn a_program_that_is_not_on_the_path_says_on_which_machine() {
+    let daemon = daemon();
+    let mut plugin = init_lua("");
+    let least = "contract = '0.1'\ncontent = 'rows'\ncommand = ['no-such-fruit']\n";
+    plugin.files.push(file("panes/counter.toml", least));
+    let mut control = daemon.connect();
+    pushed(&mut control, vec![plugin], &Value::Null);
+    make_counter(&mut control);
+    let machine = daemon.api().welcome().machine.clone().unwrap().name;
+    until_text(&mut control, NAME, &format!("On {machine}: could not start `no-such-fruit`"));
 }

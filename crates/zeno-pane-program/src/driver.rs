@@ -5,6 +5,7 @@ use std::fmt::{self, Debug};
 use std::sync::Arc;
 
 use serde_json::{Value as Json, json};
+use zeno_core::pane_type::Content;
 use zeno_lua::command::ParamType;
 use zeno_lua::declaration::{Declaration, check_message};
 use zeno_lua::host::{IoFailure, OutputStream, SpawnBatch};
@@ -62,7 +63,7 @@ pub struct Opening {
     /// The fields as they were last saved, empty in a new pane.
     pub fields: JsonMap,
     pub focus: Option<String>,
-    /// Set for a pane that holds rows.
+    /// Always set for a pane that holds rows, and for a shell once it is known.
     pub size: Option<Size>,
     pub on_screen: bool,
 }
@@ -158,6 +159,7 @@ impl Driver {
             (chord.clone(), does)
         });
         let (bindings, _) = Bindings::read(keys);
+        let has_rows = program.declaration.content == Content::Rows;
         let (fields, dropped) = program.declaration.starting_fields(&opening.fields);
         let mut waiting = Waiting::default();
         waiting.push(ToProgram::Open(open_message(&program, &opening, &fields)));
@@ -168,7 +170,7 @@ impl Driver {
             room: Room::new(limits.lists_bytes),
             limits,
             state: Pane {
-                board: opening.size.map(|size| Board::new(size, clusters)),
+                board: opening.size.filter(|_| has_rows).map(|size| Board::new(size, clusters)),
                 fields,
                 sources: BTreeMap::new(),
             },

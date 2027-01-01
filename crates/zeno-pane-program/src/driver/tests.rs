@@ -5,7 +5,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use zeno_core::file_ref::FileRef;
 use zeno_core::input::Chord;
-use zeno_core::pane_type::Content;
 use zeno_lua::command::Param;
 use zeno_lua::declaration::Event;
 use zeno_rows::{Asked, From, Page, RowsInput};
@@ -491,8 +490,9 @@ fn a_list_drops_its_oldest_items_and_another_source_starts_at_its_top() {
 
 #[test]
 fn a_shell_has_keys_and_fields_and_no_pieces() {
-    let (mut run, _) = Run::of(Content::Shell, opening(json!({}), None));
-    assert_eq!(run.hears()[0].get("size"), None);
+    let size = Some(Size { cols: 80, rows: 24 });
+    let (mut run, _) = Run::of(Content::Shell, opening(json!({}), size));
+    assert_eq!(run.hears()[0]["size"], json!({ "cols": 80, "rows": 24 }));
     run.driver.tell(Told::Key { chord: "enter".into() }).unwrap();
     let key = json!({ "type": "key", "seq": 2, "name": "eat", "chord": "enter" });
     assert_eq!(run.hears(), [key]);

@@ -34,6 +34,7 @@ keys = { enter = "eat", J = "page_down" }
 | `contract` | The version of the messages. Zeno refuses one that it does not speak, and names those it does. |
 | `content` | `rows` for a pane that the program draws, or `shell` for a terminal to which it adds keys, fields and methods. |
 | `command` | The program and its arguments. |
+| `run` | In a `shell`, the line that a new pane's shell runs first, as in Lua. |
 | `args`, `fields`, `events`, `methods` | What the type declares, as a type in Lua does (`zeno docs plugins`). |
 | `keys` | A name for each key. One of a list's commands, such as `down` or `fruit.page_down`, is done by Zeno. Any other is sent to the program. |
 | `drops` | `true` for a program that takes files dropped on its pane. |
@@ -225,6 +226,27 @@ that reads `refused` may call again, so do not say it of a call that may have po
     Zeno: {"type": "call", "seq": 21, "method": "eat", "args": {"fruit": "fig"}}
     Zeno: {"type": "cancel", "seq": 22, "call": 21}
     Program: {"type": "update", "handled": 22, "answers": [{"call": 21, "refused": "the fig is eaten"}]}
+
+### A program beside a shell
+
+With `content = "shell"` the pane is a terminal, and the program adds keys, fields, methods, a title and
+notices to it. The shell is a process of its own, and goes on when the program crashes.
+
+```toml
+contract = "0.1"
+content = "shell"
+command = ["deploy-pane"]
+run = "ssh deploy@shop"
+fields.target = { type = "string", default = "staging" }
+keys = { "cmd+j" = "next_target" }
+```
+
+    Zeno: {"type": "key", "seq": 5, "name": "next_target", "chord": "cmd+j"}
+    Program: {"type": "update", "handled": 5, "fields": {"target": "production"}, "title": "deploy to production"}
+
+The messages are the same but for three things. A key in `keys` goes to the program in place of the shell,
+and every other key goes to the shell. An `update` with `pieces`, `items`, `focus` or `act` is not valid,
+since those are for rows. `open` may have no `size` in a new pane, and a `resize` says it then.
 
 ## What a program can ask for
 

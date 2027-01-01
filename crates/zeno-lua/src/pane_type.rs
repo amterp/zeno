@@ -162,12 +162,6 @@ pub(crate) fn type_path(path: &str) -> Option<(&str, &str)> {
     (!name.contains('/') && ["lua", "toml"].contains(&suffix)).then_some((name, suffix))
 }
 
-impl From<(Declaration, ProgramFile)> for TypeRead {
-    fn from((declaration, program): (Declaration, ProgramFile)) -> TypeRead {
-        TypeRead { declaration, runs_code: true, run: None, program: Some(Arc::new(program)) }
-    }
-}
-
 /// The whole name of a type that `plugin` calls `name`: `.viewer` is its own type `viewer`.
 pub(crate) fn whole_name(plugin: &PluginId, name: &str) -> String {
     match name.strip_prefix('.') {
@@ -193,9 +187,7 @@ pub(crate) fn read_all(plugin: &Shared, id: StateId) -> BTreeMap<String, Result<
         let path = file.path();
         let read = match file {
             TypeFile::Lua(path) => read_one(path),
-            TypeFile::Program(path) => {
-                program_type::read(path, &plugin.source.files[path]).map(TypeRead::from)
-            }
+            TypeFile::Program(path) => program_type::read(path, &plugin.source.files[path]),
             TypeFile::Both(_) => Err(format!(
                 "panes/{name}.lua and panes/{name}.toml both define the type `{name}`: remove one"
             )),
@@ -255,7 +247,7 @@ pub(crate) fn first_command(
     })
 }
 
-fn check_line(line: &str) -> Result<(), String> {
+pub(crate) fn check_line(line: &str) -> Result<(), String> {
     if line.trim().is_empty() || line.contains('\0') {
         return Err("`run` gives the shell a line, so it is not empty".to_string());
     }
