@@ -194,6 +194,17 @@ impl Called {
     }
 }
 
+/// What a call under a name will do.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Next {
+    /// It is refused or answered from the binding, and no daemon is sent anything.
+    Answer(Called),
+    /// It begins the use's next try, which goes to the daemon the use is bound to.
+    Try { use_id: UseId, acting: String },
+    /// It begins a use.
+    Use,
+}
+
 #[derive(Clone, Debug)]
 pub struct Bindings {
     rules: Rules,
@@ -237,17 +248,27 @@ impl Bindings {
         self.uses.get(use_id)
     }
 
-    /// The daemon that a call under this name has its next try or its answer from. `None` when the
-    /// call would begin a use.
-    pub fn acting(&self, caller: &Caller, operation: &str, now_ms: u64) -> Option<&str> {
-        let binding = self.named(caller, operation)?;
-        let goes_on = match &binding.standing {
-            Standing::Ended(ending) if !ending.is_last() => {
-                self.tries_end_at_ms(binding).is_none_or(|end| now_ms < end)
-            }
-            _ => true,
+    /// Rules 2 and 5. A call under a name that is free begins a use. Under a bound name it is
+    /// answered from the binding while a try is in flight or after an ending that says the use
+    /// acted or may have, and otherwise begins the use's next try.
+    pub fn next(&self, caller: &Caller, operation: &str, work: &Work, now_ms: u64) -> Next {
+        let bound = self.named(caller, operation).filter(|binding| !expired(binding, now_ms));
+        let Some(binding) = bound else { return Next::Use };
+        let (use_id, submission) = (binding.use_id.clone(), binding.submission);
+        if binding.work != *work {
+            return Next::Answer(Called::Reused);
+        }
+        let Standing::Ended(ending) = &binding.standing else {
+            return Next::Answer(Called::InFlight { use_id, submission });
         };
-        (goes_on && !expired(binding, now_ms)).then_some(binding.acting.as_str())
+        if ending.is_last() {
+            let ending = ending.clone().again();
+            return Next::Answer(Called::Answered { use_id, submission, ending });
+        }
+        if self.tries_end_at_ms(binding).is_some_and(|end| now_ms >= end) {
+            return Next::Use;
+        }
+        Next::Try { use_id, acting: binding.acting.clone() }
     }
 
     /// While an answer is owed, a later try's deadline stays within a day of the first owed
@@ -266,29 +287,14 @@ impl Bindings {
         self.next_submission
     }
 
-    /// Rules 2 and 5. A call under a name that is free begins a use. Under a bound name it is
-    /// answered from the binding while a try is in flight or after an ending that says the use
-    /// acted or may have, and otherwise begins the use's next try with the call's own deadline.
+    /// Does what [`Bindings::next`] says of the call, whose own deadline a try gets.
     pub fn call(&mut self, call: Call, now_ms: u64) -> (Called, Change) {
         let mut change = Change::default();
-        let name = (call.caller.clone(), call.operation.clone());
-        let bound = self.names.get(&name).and_then(|use_id| self.uses.get(use_id));
         let deadline_at_ms = now_ms.saturating_add(call.give_up_after_ms);
-
-        if let Some(binding) = bound.filter(|binding| !expired(binding, now_ms)) {
-            let (use_id, submission) = (binding.use_id.clone(), binding.submission);
-            if binding.work != call.work {
-                return (Called::Reused, change);
-            }
-            let Standing::Ended(ending) = &binding.standing else {
-                return (Called::InFlight { use_id, submission }, change);
-            };
-            if ending.is_last() {
-                let ending = ending.clone().again();
-                return (Called::Answered { use_id, submission, ending }, change);
-            }
-            let latest = self.tries_end_at_ms(binding);
-            if latest.is_none_or(|latest| now_ms < latest) {
+        match self.next(&call.caller, &call.operation, &call.work, now_ms) {
+            Next::Answer(called) => return (called, change),
+            Next::Try { use_id, .. } => {
+                let latest = self.uses.get(&use_id).and_then(|held| self.tries_end_at_ms(held));
                 let binding = self.uses.get_mut(&use_id).expect("the binding just read");
                 binding.try_number += 1;
                 binding.submission = self.next_submission;
@@ -305,7 +311,9 @@ impl Bindings {
                 };
                 return (called, change);
             }
+            Next::Use => {}
         }
+        let name = (call.caller.clone(), call.operation.clone());
         if let Some(over) = self.names.remove(&name) {
             self.uses.remove(&over);
             change.touched.push(over);

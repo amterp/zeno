@@ -1164,6 +1164,25 @@ impl Verbs {
         self.state().as_mut()?.causes.remove(use_id)
     }
 
+    /// The daemon that a call's try goes to, or this one for a call that sends none.
+    fn acting_for(
+        &self,
+        shared: &Shared,
+        caller: &Caller,
+        operation: &str,
+        work: &Work,
+        intent: &Intent,
+    ) -> Result<String, &'static str> {
+        let next = self.state().as_ref().map_or(asked::Next::Use, |state| {
+            state.bindings.next(caller, operation, work, now_ms())
+        });
+        match next {
+            asked::Next::Answer(_) => Ok(HERE.to_string()),
+            asked::Next::Try { acting, .. } => Ok(acting),
+            asked::Next::Use => carry::acting_daemon(shared, intent),
+        }
+    }
+
     fn bind(
         &self,
         caller: Caller,
@@ -1188,10 +1207,7 @@ impl Verbs {
         // What the caller asked for, so that a retry is known by it wherever the pane opens now.
         let work = intent.work();
         let intent = opens_on::placed(&shared, intent);
-        let bound_to = self.state().as_ref().and_then(|state| {
-            state.bindings.acting(&caller, operation, now_ms()).map(ToString::to_string)
-        });
-        let acting = match bound_to.map_or_else(|| carry::acting_daemon(&shared, &intent), Ok) {
+        let acting = match self.acting_for(&shared, &caller, operation, &work, &intent) {
             Ok(acting) => acting,
             Err(why) => {
                 log::info(
