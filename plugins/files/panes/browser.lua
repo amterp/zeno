@@ -28,6 +28,25 @@ local function enter(view)
   view:emit("opened", { file = entry.file })
 end
 
+local function is_same(one, other) return one.daemon == other.daemon and one.path == other.path end
+
+-- Into the directory under the pointer, or else the one the pane shows.
+local function take(view, files, target)
+  local into = target and target.directory and target.file or view.fields.root
+  local arriving = {}
+  for _, file in ipairs(files) do
+    local above = zeno.fs.parent(file)
+    if not (above and is_same(above, into)) then arriving[#arriving + 1] = file end
+  end
+  if #arriving == 0 then return end
+  view:task("copy", function()
+    local copied = zeno.fs.copy(arriving, into)
+    -- The list of a directory on another machine does not follow what changes there.
+    if is_same(into, view.fields.root) then list_root(view) end
+    if not copied.ok then view:fail(copied.error) end
+  end)
+end
+
 return {
   content = "rows",
 
@@ -64,6 +83,8 @@ return {
       },
     }
   end,
+
+  drop = take,
 
   keys = { h = go_up, left = go_up, l = enter, right = enter, enter = enter },
 
