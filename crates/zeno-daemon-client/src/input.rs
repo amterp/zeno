@@ -480,6 +480,52 @@ mod tests {
         drop(input);
     }
 
+    /// The daemon may end its side and then stall, with a write on its way.
+    #[test]
+    fn the_writer_does_not_wait_forever_for_a_daemon_that_ended_its_side() {
+        let (ours, daemon) = UnixStream::pair().unwrap();
+        let (closed, heard) = mpsc::channel();
+        let input = Input::over(ours, 1, Box::new(move || closed.send(()).unwrap())).unwrap();
+        input.hear_written(Box::new(|_| {})).unwrap();
+        input.send(typed(&"x".repeat(3 << 20))).unwrap();
+        // The writer has filled the socket by then.
+        std::thread::sleep(Duration::from_millis(50));
+        daemon.shutdown(Shutdown::Write).unwrap();
+        heard.recv_timeout(Duration::from_secs(5)).expect("the close was reported");
+        let queued = Arc::clone(&input.queued);
+        drop(input);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Arc::strong_count(&queued) > 1 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(Arc::strong_count(&queued), 1, "the writer thread is gone");
+    }
+
+    #[test]
+    fn dropping_it_before_it_hears_that_the_daemon_ended_its_side_ends_the_writer() {
+        let (ours, mut daemon) = UnixStream::pair().unwrap();
+        let mut input = Input::over(ours, 1, Box::new(|| {})).unwrap();
+        let (told, telling) = mpsc::channel();
+        let (go_on, waits) = mpsc::channel::<()>();
+        let on_written = move |_| {
+            told.send(()).unwrap();
+            let _ = waits.recv();
+        };
+        input.hear_written(Box::new(on_written)).unwrap();
+        input.send(typed(&"x".repeat(3 << 20))).unwrap();
+        connection::send(&mut daemon, &proto::InputWritten::default()).unwrap();
+        telling.recv_timeout(Duration::from_secs(5)).unwrap();
+        daemon.shutdown(Shutdown::Write).unwrap();
+        let queued = Arc::clone(&input.queued);
+        drop(input);
+        drop(go_on);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Arc::strong_count(&queued) > 1 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(Arc::strong_count(&queued), 1, "the writer thread is gone");
+    }
+
     /// Hanging up on purpose is not the daemon closing the connection, so nobody reopens it.
     #[test]
     fn dropping_it_is_not_reported_as_closed() {
