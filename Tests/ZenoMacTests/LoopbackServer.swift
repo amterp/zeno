@@ -304,18 +304,25 @@ final class LoopbackServer {
   }
 }
 
+/// Asks every 20 ms until `ready`, and gives up once `within` has passed on the clock and in asks.
+///
+/// Other tests can hold the main actor for longer than `within`. What is waited for often needs
+/// the main actor too, as each step of a page's load does, so time in which nothing ran there is
+/// no reason to give up. Twenty times `within` is the end of it however few asks there were.
 @MainActor
 func eventually(
   _ what: String, within: Duration = .seconds(15), _ ready: @MainActor () async -> Bool
 ) async throws {
-  let deadline = ContinuousClock.now + within
+  let interval = Duration.milliseconds(20)
+  let started = ContinuousClock.now
+  var asksLeft = Int(within / interval)
   while true {
-    // Other tests can hold the main actor past the deadline while the awaited thing happens, so
-    // the clock is read before asking, and only an ask made after the deadline can time out.
-    let expired = ContinuousClock.now >= deadline
+    // Read before asking, so that only an ask made after the deadline can time out.
+    let waited = ContinuousClock.now - started
     if await ready() { return }
-    if expired { break }
-    try await Task.sleep(for: .milliseconds(20))
+    if waited >= within * 20 || (waited >= within && asksLeft <= 0) { break }
+    asksLeft -= 1
+    try await Task.sleep(for: interval)
   }
   Issue.record("timed out after \(within) waiting for \(what)")
   throw CancellationError()
