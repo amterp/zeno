@@ -15,6 +15,9 @@ use zeno_rows::{
 use crate::read::{At, Parts, Unknown, any, cells, count, flag, many, map, seq, text, whole, word};
 use crate::request::{self, Asker, Request};
 
+/// Each is measured for every row on screen.
+const MOST_COLUMNS: usize = 64;
+
 #[derive(Debug)]
 pub(crate) enum FromProgram {
     Update(Box<Update>),
@@ -255,9 +258,17 @@ fn list(parts: &mut Parts<'_>) -> Result<DrawnList, String> {
         follow: parts.may("follow", text)?,
         height: parts.may("height", cells)?,
         wrap: parts.may("wrap", flag)?.unwrap_or_default(),
-        columns: parts.may("columns", many(column))?.unwrap_or_default(),
+        columns: parts.may("columns", columns)?.unwrap_or_default(),
         empty: parts.may("empty", text)?,
     })
+}
+
+fn columns(at: &At<'_>, value: Json) -> Result<Vec<Column>, String> {
+    let columns = many(column)(at, value)?;
+    if columns.len() > MOST_COLUMNS {
+        return Err(format!("`{at}` has {}, and the most is {MOST_COLUMNS}", columns.len()));
+    }
+    Ok(columns)
 }
 
 fn column(at: &At<'_>, value: Json) -> Result<Column, String> {

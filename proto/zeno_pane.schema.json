@@ -210,6 +210,7 @@
             "columns": {
               "type": "array",
               "items": {"$ref": "#/$defs/Column"},
+              "maxItems": 64,
               "description": "Lines the rows up."
             },
             "empty": {"type": "string", "description": "Shown when there is no item."}

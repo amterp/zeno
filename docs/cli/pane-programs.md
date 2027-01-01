@@ -166,7 +166,8 @@ its place. Under another name it starts at its top.
 
 A `key` is a string, a whole number or a file, and no two items of a list have the same. A filter
 searches `text`, or the key without one. `value` is what `zeno pane items` prints for the item. The
-lists of a pane may take 64 MiB in all, which `pane_lists_mib` under `[plugins]` changes.
+lists of a pane may take 64 MiB in all, which `pane_lists_mib` under `[plugins]` changes. A list may have
+64 `columns`.
 
 **A list with `"asks": true` leaves the items in the program**, which suits many of them. Zeno asks for
 the few that it needs, and the program answers with a `page`:
