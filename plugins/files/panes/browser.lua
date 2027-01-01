@@ -43,7 +43,8 @@ local function take(view, files, target)
     local copied = zeno.fs.copy(arriving, into)
     -- The list of a directory on another machine does not follow what changes there.
     if is_same(into, view.fields.root) then list_root(view) end
-    if not copied.ok then view:fail(copied.error) end
+    -- In a task of its own, since a failure undoes what its task did, such as the new list.
+    if not copied.ok then view:task("copy", function() view:fail(copied.error) end) end
   end)
 end
 
