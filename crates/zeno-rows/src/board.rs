@@ -39,6 +39,8 @@ struct Place {
     source: Option<Arc<dyn ListSource>>,
     /// The position of the item that the list's field names.
     at: Option<usize>,
+    /// How many items matched when the source last had them.
+    matching: usize,
     /// The position of the first item on screen.
     top: usize,
     /// Where a command moved the list, until the source has the item that is there.
@@ -377,7 +379,7 @@ impl Board {
     fn reveal(&mut self, id: &str, index: usize, fields: &mut JsonMap) -> Outcome {
         self.with_place(id, fields, |place, list, height, fields| {
             let height = place.rows_for_items(height);
-            let furthest = place.furthest(list, list.source.shown().page.matching, height);
+            let furthest = place.furthest(list, place.matching(list), height);
             place.go_to(list, Target::Index(index), furthest, fields);
         })
     }
@@ -693,6 +695,14 @@ fn said_under(list: &List) -> Option<Row> {
 }
 
 impl Place {
+    /// How many items a move has to choose from. A list that loads again has none for a moment,
+    /// and the move is then among those it had.
+    fn matching(&self, list: &List) -> usize {
+        let shown = list.source.shown();
+        let has_none_yet = shown.state == State::Loading && shown.page.total == 0;
+        if has_none_yet { self.matching } else { shown.page.matching }
+    }
+
     /// Moves the list, once its source has the item it moves to.
     fn go(&mut self, list: &List, step: Move, height: usize, fields: &mut JsonMap) {
         let shown = list.source.shown();
@@ -742,7 +752,7 @@ impl Place {
             return self.go(list, Move::By(rows), height, fields);
         }
         let height = self.rows_for_items(height).max(1);
-        let matching = list.source.shown().page.matching;
+        let matching = self.matching(list);
         self.top = self.top.saturating_add_signed(rows).min(matching.saturating_sub(height));
         let furthest = matching.saturating_sub(1);
         let was = self.at.unwrap_or(0);
@@ -856,7 +866,7 @@ impl Place {
                 let will_answer = match shown.state {
                     State::Ready => true,
                     // A list that begins to load again has no items for a moment.
-                    State::Loading => page.total > 0 || was_moving,
+                    State::Loading => page.total > 0 || was_moving || self.at.is_some(),
                     State::NotConnected(_) | State::Failed(_) => {
                         self.kept.clear();
                         false
@@ -866,6 +876,7 @@ impl Place {
                     || (will_answer && (self.moving.is_some() || !same_items));
                 return;
             }
+            self.matching = page.matching;
             let furthest = list.furthest(page.matching, height);
             let index = match (self.moving, page.at, &key) {
                 (Some(Target::Index(index)), ..) => index,

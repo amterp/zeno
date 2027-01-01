@@ -222,15 +222,24 @@ fn a_list_that_loads_again_moves_from_where_it_was() {
         page: Page::default(),
         generation: 0,
     };
-    let wheel = || RowsInput::Wheel { piece: "lines".into(), rows: 3 };
+    let wheel = || RowsInput::Wheel { piece: "lines".into(), rows: 10 };
     let moves = [
-        (vec![key("down")], 51),
-        (vec![key("up")], 49),
-        (vec![key("end")], 100),
-        (vec![key("end"), key("up")], 99),
-        (vec![wheel()], 52),
+        vec![key("down")],
+        vec![key("up")],
+        vec![key("end")],
+        vec![key("end"), key("up")],
+        vec![wheel()],
     ];
-    for (inputs, lands_on) in moves {
+    for inputs in moves {
+        let mut fields = map(json!({ "selected": 50 }));
+        let mut ready = board(vec![Piece::List(selecting("lines", &list))], &mut fields);
+        for input in inputs.clone() {
+            ready.input(input, &Bindings::default(), &mut fields).unwrap();
+            ready.settle(&mut fields);
+        }
+        let lands_on = fields["selected"].clone();
+        assert_ne!(lands_on, 50, "{inputs:?}");
+
         let slow = Arc::new(Slow { shown: Mutex::new(list.shown()), list: Arc::clone(&list) });
         let source: Arc<dyn ListSource> = Arc::clone(&slow) as _;
         let mut fields = map(json!({ "selected": 50 }));
@@ -249,11 +258,7 @@ fn a_list_that_loads_again_moves_from_where_it_was() {
         assert_eq!((&fields["selected"], board.is_moving()), (&json!(50), true), "{inputs:?}");
         slow.answer();
         board.settle(&mut fields);
-        assert_eq!(
-            (&fields["selected"], board.is_moving()),
-            (&json!(lands_on), false),
-            "{inputs:?}"
-        );
+        assert_eq!((&fields["selected"], board.is_moving()), (&lands_on, false), "{inputs:?}");
     }
 }
 
