@@ -65,7 +65,8 @@ pub(crate) enum Begun<R> {
     Done(R),
     /// The same operation, whose fate is not known.
     Uncertain,
-    /// The same operation, sent on to this daemon, which alone knows what it came to.
+    /// The same operation, sent on to this daemon, which alone knows what it came to. It is under
+    /// way again, and the caller asks that daemon.
     SentTo(String),
     /// The id named another operation.
     Reused,
@@ -120,7 +121,8 @@ impl<R: Clone> Operations<R> {
         self.begin_by(client, id, asked, None, now_ms)
     }
 
-    /// [`begin`](Self::begin) for an operation about to be sent on to the daemon `to`.
+    /// [`begin`](Self::begin) for an operation about to be sent on to the daemon `to`. One of
+    /// unknown fate can be sent again, to the daemon it went to first, by one caller at a time.
     pub(crate) fn send(
         &mut self,
         client: &str,
@@ -129,7 +131,15 @@ impl<R: Clone> Operations<R> {
         to: &str,
         now_ms: u64,
     ) -> Begun<R> {
-        self.begin_by(client, id, asked, Some(to.to_string()), now_ms)
+        let begun = self.begin_by(client, id, asked, Some(to.to_string()), now_ms);
+        let sent_to = self.find(client, id).and_then(|record| record.sent_to.clone());
+        match (begun, sent_to) {
+            (Begun::Uncertain, Some(daemon)) => {
+                self.settle(client, id, State::UnderWay);
+                Begun::SentTo(daemon)
+            }
+            (begun, _) => begun,
+        }
     }
 
     fn begin_by(
@@ -147,11 +157,10 @@ impl<R: Clone> Operations<R> {
             if record.asked != asked {
                 return Begun::Reused;
             }
-            return match (&record.state, &record.sent_to) {
-                (State::Done(result), _) => Begun::Done(result.clone()),
-                (_, Some(daemon)) => Begun::SentTo(daemon.clone()),
-                (State::UnderWay, None) => Begun::UnderWay,
-                (State::Uncertain, None) => Begun::Uncertain,
+            return match &record.state {
+                State::Done(result) => Begun::Done(result.clone()),
+                State::UnderWay => Begun::UnderWay,
+                State::Uncertain => Begun::Uncertain,
             };
         }
         if self.records.len() >= self.capacity {

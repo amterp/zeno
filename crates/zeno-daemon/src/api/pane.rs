@@ -130,6 +130,13 @@ fn sent(
             begun => {
                 let undone = "nothing was made";
                 answered(&mut session, operation, begun, undone, UNCERTAIN_STARTED_PANE)?;
+                // Nothing is saved until the panes are back, so a stop before then would forget it.
+                if session.restoring() {
+                    operation.forget(&mut session);
+                    let why = format!("the daemon is still restoring its panes; {undone}");
+                    return Err(Box::new(operation.refused(api::Refusal::Unavailable, why)));
+                }
+                session.state_changed();
                 (to, false)
             }
         }
@@ -147,24 +154,10 @@ fn sent(
     let answer = shared.api.linked.machine(&to).map(|reaching| {
         super::carrying::carry(connection, operation.client, request, "pane.new", &reaching)
     });
-    let mut session = shared.lock();
     let answer = match answer {
-        Some(answer) if answer.outcome() == api::Outcome::Unknown => {
-            session.pane_operations.uncertain(operation.client, operation.id);
-            answer
-        }
-        Some(answer) if answer.outcome() != api::Outcome::NotSent => {
-            match &answer.detail {
-                Some(api::answer::Detail::Made(made)) => {
-                    let made = Made { pane: made.pane.clone(), callsign: made.callsign.clone() };
-                    session.pane_operations.done(operation.client, operation.id, made);
-                }
-                _ if !repeats => operation.forget(&mut session),
-                _ => {}
-            }
-            answer
-        }
-        _ if repeats => unknown(
+        Some(answer) if !repeats || answer.outcome() != api::Outcome::NotSent => answer,
+        None if !repeats => operation.refused(api::Refusal::NotFound, no_such_machine(shared, &to)),
+        _ => unknown(
             operation.cause.correlation.clone(),
             &format!(
                 "an earlier request with this operation id was sent to the machine {to}, which \
@@ -172,13 +165,18 @@ fn sent(
                  same id once that machine is connected"
             ),
         ),
-        unsent => {
-            operation.forget(&mut session);
-            unsent.unwrap_or_else(|| {
-                operation.refused(api::Refusal::NotFound, no_such_machine(shared, &to))
-            })
-        }
     };
+    let mut session = shared.lock();
+    match &answer.detail {
+        _ if answer.outcome() == api::Outcome::Unknown => {
+            session.pane_operations.uncertain(operation.client, operation.id);
+        }
+        Some(api::answer::Detail::Made(made)) => {
+            let made = Made { pane: made.pane.clone(), callsign: made.callsign.clone() };
+            session.pane_operations.done(operation.client, operation.id, made);
+        }
+        _ => operation.forget(&mut session),
+    }
     session.state_changed();
     Ok(answer)
 }
@@ -316,7 +314,7 @@ fn answered(
             operation.refused(api::Refusal::Unavailable, format!("{why}; {undone}"))
         }
         Begun::Done(made) => made_answer(correlation, api::Outcome::AlreadySo, made),
-        // One sent on has only just been, since whoever asks here looked for it first.
+        // `sent` asks for one that was sent on, and never comes here with it.
         Begun::UnderWay | Begun::SentTo(_) => unknown(
             correlation,
             "a request with this operation id is still being carried out; ask again with the \
@@ -563,7 +561,7 @@ fn composed(asked: &api::NewPane) -> making::NewPane {
         cwd: said(&asked.directory),
         run: said(&asked.run),
         name: said(&asked.name),
-        env: asked.env.clone(),
+        env: asked.env.clone().into_iter().collect(),
         parent,
         pane_type: asked.r#type.clone(),
         args_json: asked.args_json.clone(),

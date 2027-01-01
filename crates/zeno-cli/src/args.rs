@@ -3495,7 +3495,7 @@ fn pane(
                         hidden: false,
                         quiet: (*quiet).then_some(true),
                         show_in_sidebar: no_sidebar.then_some(false),
-                        env: HashMap::new(),
+                        env: BTreeMap::new(),
                         tab: None,
                         window: None,
                         split: None,
