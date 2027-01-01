@@ -814,6 +814,10 @@ impl Session {
     /// Starts what the type of a pane runs, if anything, with what it saved or, to start `over`,
     /// without.
     pub(super) fn start_view(&mut self, index: usize, over: bool) -> Result<(), String> {
+        // The new daemon starts them all, and this one does if the handoff fails.
+        if self.views_stopped {
+            return Err(HANDING_OVER.to_string());
+        }
         self.describe_type(index);
         let pane = &self.panes[index];
         let Some((view, content)) = pane.view.clone().zip(pane.record.content()) else {
