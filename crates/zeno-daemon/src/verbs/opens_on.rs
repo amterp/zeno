@@ -72,6 +72,10 @@ pub(super) fn placed(shared: &Shared, mut intent: Intent) -> Intent {
 }
 
 pub(crate) fn answer(shared: &Shared, asked: proto::TypeOpensOn) -> Reply {
+    let unusable = shared.lock().why_no_pane_of(&asked.r#type);
+    if let Some(why) = unusable {
+        return Reply::refused(why);
+    }
     let typed = match NewPaneType::read(Some(asked.r#type), &asked.args_json) {
         Ok(typed) => typed,
         Err(why) => return Reply::refused(why),

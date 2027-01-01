@@ -1987,7 +1987,9 @@ message PanesOnScreen {
   repeated string panes = 1;
 }
 
-// Since 1.32.
+// Where a new pane of a type opens when nobody names a machine. Refused, with the words a pane would
+// be refused with, while none can be made of the type: this daemon does not have it or is still
+// reading it. Since 1.32.
 message TypeOpensOn {
   string type = 1;
   // The type's arguments as a JSON object, as `PaneRequest.Create.args_json`. Empty: none.
@@ -1995,8 +1997,8 @@ message TypeOpensOn {
 }
 
 // The workstation, for a type that asks for it, or the machine that every file among the arguments
-// is on. All of it empty when neither says, or when this daemon has no such type: the pane then
-// opens where one of no type would. Since 1.32.
+// is on. All of it empty when neither says: the pane then opens where one of no type would. Since
+// 1.32.
 message OpensOn {
   // The identity of the machine's daemon.
   string daemon = 1;

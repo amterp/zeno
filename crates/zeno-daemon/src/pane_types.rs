@@ -166,6 +166,17 @@ impl Types {
         refused.or_else(|| (!self.listed && name.contains('.')).then(|| STILL_LOADING.to_string()))
     }
 
+    /// The type `name`, or why no pane can be made of it now.
+    pub(crate) fn usable(&self, name: &str) -> Result<&PaneType, String> {
+        if let Some(why) = self.refusal(name) {
+            let why = why.trim_end_matches('.');
+            return Err(format!("the pane type {name} cannot be used: {why}"));
+        }
+        self.find(name).ok_or_else(|| {
+            format!("there is no pane type {name:?}: this daemon has {}", self.names().join(", "))
+        })
+    }
+
     fn known(&self) -> impl Iterator<Item = &PaneType> {
         self.own.iter().chain(&self.of_plugins)
     }

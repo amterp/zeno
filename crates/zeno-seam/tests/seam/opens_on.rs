@@ -88,6 +88,10 @@ fn the_workstation_says_where_a_type_opens_for_a_pane_on_an_ssh_machine_too() {
     let answered = answer(asked).payload;
     let Some(response::Payload::Made(home)) = answered else { panic!("{answered:?}") };
     assert!(holds(machines.laptop(), &home.pane_id));
+
+    let args_json = r#"{"text":"hello"}"#.to_string();
+    let row = SplitPane { args_json, ..split("p1devenv00", "test.row", None) };
+    assert!(holds(machines.far(), &made(&row)), "a type that only the SSH machine has");
 }
 
 /// As for a pane of no type, and the pane named need not be the one with the keyboard.

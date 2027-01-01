@@ -512,16 +512,7 @@ impl Session {
     ) -> Result<(Option<persist::PaneType>, Content, Option<FirstCommand>), Reply> {
         let nothing_made = |why: String| Reply::refused(format!("{why}; nothing was made"));
         let name = create.r#type.as_deref().unwrap_or(Types::unnamed());
-        if let Some(why) = self.types.refusal(name) {
-            let why = why.trim_end_matches('.');
-            return Err(nothing_made(format!("the pane type {name} cannot be used: {why}")));
-        }
-        let Some(known) = self.types.find(name) else {
-            return Err(nothing_made(format!(
-                "there is no pane type {name:?}: this daemon has {}",
-                self.types.names().join(", ")
-            )));
-        };
+        let known = self.types.usable(name).map_err(nothing_made)?;
         let given = match create.args_json.as_str() {
             "" => serde_json::Map::new(),
             json => serde_json::from_str(json).map_err(|error| {
@@ -787,6 +778,11 @@ impl Session {
             Err(why) => (None, view.is_some().then_some(why)),
         };
         Some(Typed { name, source, content, declaration, problem, view })
+    }
+
+    /// Why no pane can be made of the type `name` now. `None` when one can.
+    pub(crate) fn why_no_pane_of(&self, name: &str) -> Option<String> {
+        self.types.usable(name).err()
     }
 
     /// A type by its name, with no pane of it.

@@ -1363,28 +1363,36 @@ fn knows_types(daemon: &DaemonId) -> bool {
 pub(crate) fn type_opens_on(
     window: WindowId,
     from: &DaemonId,
-    asked: zeno_daemon_proto::TypeOpensOn,
+    asked: &zeno_daemon_proto::TypeOpensOn,
 ) -> Result<Option<DaemonId>, String> {
-    let name = asked.r#type.clone();
     // This machine's daemon has a link to every other, which an SSH machine's may not.
     let here = is_remote(from).then(|| first_local_daemon(window)).flatten();
-    let able = here.iter().chain([from]).find(|daemon| knows_types(daemon));
-    let Some(daemon) = able else { return Ok(None) };
-    let answer = asked_of(daemon, |control| control.type_opens_on(asked))?;
-    // A daemon that refuses to say has no such type, or does not know types. It says so again when
-    // it is asked to make the pane.
-    let Some(zeno_daemon_proto::answer::Detail::OpensOn(opens_on)) = answer.detail else {
-        return Ok(None);
-    };
+    let mut refused = None;
+    for daemon in here.iter().chain([from]).filter(|daemon| knows_types(daemon)) {
+        let answer = asked_of(daemon, |control| control.type_opens_on(asked.clone()))?;
+        if let Some(zeno_daemon_proto::answer::Detail::OpensOn(opens_on)) = answer.detail {
+            return attached_for(&asked.r#type, daemon, &opens_on);
+        }
+        refused.get_or_insert(answer.reason);
+    }
+    refused.map_or(Ok(None), |why| Err(format!("{why}; nothing was made")))
+}
+
+/// The machine `opens_on` names, as this window knows it. `said_by` is the daemon that named it.
+fn attached_for(
+    pane_type: &str,
+    said_by: &DaemonId,
+    opens_on: &zeno_daemon_proto::OpensOn,
+) -> Result<Option<DaemonId>, String> {
     if opens_on.daemon.is_empty() {
         return Ok(None);
     }
     if opens_on.is_this {
-        return Ok(Some(daemon.clone()));
+        return Ok(Some(said_by.clone()));
     }
     super::overlays::attached_as(&opens_on.daemon).map(Some).ok_or_else(|| {
         format!(
-            "a pane of the type {name} opens on {}, which this window is not attached to, so \
+            "a pane of the type {pane_type} opens on {}, which this window is not attached to, so \
              nothing was made. `--daemon` names another machine for it.",
             opens_on.machine
         )

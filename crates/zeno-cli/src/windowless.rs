@@ -1620,7 +1620,8 @@ fn opens_elsewhere(
     Ok(opens_on.and_then(|on| elsewhere(&split.r#type, &on)))
 }
 
-/// Where a pane of a type opens when nobody names a machine, if the type or its files say.
+/// Where a pane of a type opens when nobody names a machine, if the type or its files say. Refused
+/// when the daemon can make none of it.
 pub(crate) fn type_opens_on(
     socket: &Path,
     r#type: &str,
@@ -1637,10 +1638,12 @@ pub(crate) fn type_opens_on(
         daemon_proto::version::PANE_TYPES,
         "make a pane of a type",
     )?;
-    Ok(match answer.detail {
-        Some(daemon_proto::answer::Detail::OpensOn(on)) if !on.daemon.is_empty() => Some(on),
-        _ => None,
-    })
+    match answer.detail {
+        Some(daemon_proto::answer::Detail::OpensOn(on)) => {
+            Ok((!on.daemon.is_empty()).then_some(on))
+        }
+        _ => Err(Trouble::Refused(format!("{}; nothing was made", answer.reason))),
+    }
 }
 
 fn elsewhere(pane_type: &str, opens_on: &daemon_proto::OpensOn) -> Option<String> {

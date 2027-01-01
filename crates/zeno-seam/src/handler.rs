@@ -4387,7 +4387,7 @@ fn placed_by_type(
         r#type: split.r#type.clone(),
         args_json: split.args_json.clone(),
     };
-    let opens_on = session::type_opens_on(window, &from.daemon, asked)
+    let opens_on = session::type_opens_on(window, &from.daemon, &asked)
         .map_err(|why| Box::new(Response::failure(why)))?;
     // Naming the machine it would open on anyway would lose the directory of the pane it is from.
     Ok(opens_on
