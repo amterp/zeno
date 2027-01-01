@@ -69,6 +69,10 @@ type File struct {
 	SizeBytes *int64 `json:"size_bytes,omitempty"`
 }
 
+func (f File) is(other File) bool {
+	return f.Daemon == other.Daemon && f.Path == other.Path
+}
+
 // UnmarshalJSON starts from nothing. Go would otherwise decode a field that changed into the file it
 // had before, and keep the size of that one when the new one has none.
 func (f *File) UnmarshalJSON(given []byte) error {
@@ -264,22 +268,21 @@ func (b *browser) open(told Told) {
 
 // set takes the fields that Zeno changed. One that is null is not set any more.
 func (b *browser) set(changed json.RawMessage) {
-	var before string
+	var before File
 	if b.fields.Selected != nil {
-		before = b.fields.Selected.Path
+		before = *b.fields.Selected
 	}
 	if err := json.Unmarshal(changed, &b.fields); err != nil {
 		log.Printf("the fields could not be read: %v", err)
 	}
-	if after := b.fields.Selected; after != nil && after.Path != before {
+	if after := b.fields.Selected; after != nil && !after.is(before) {
 		b.show(*after, nil)
 	}
 }
 
 // goTo shows another directory, in one update with `more`.
 func (b *browser) goTo(root File, selected *File, filter string, more object) {
-	isSame := b.fields.Root != nil && b.entries != 0 &&
-		b.fields.Root.Daemon == root.Daemon && b.fields.Root.Path == root.Path
+	isSame := b.fields.Root != nil && b.entries != 0 && b.fields.Root.is(root)
 	b.fields.Root, b.fields.Selected, b.fields.Filter = &root, selected, filter
 	more["fields"] = object{"root": root, "selected": selected, "filter": filter}
 	more["title"] = path.Base(root.Path)
@@ -374,7 +377,7 @@ func (p Page) answers(ask int64) object {
 // what kind of file it is.
 func (p Page) entry(file File) File {
 	for _, item := range p.Items {
-		if item.Key.Path == file.Path {
+		if item.Key.is(file) {
 			return item.Key
 		}
 	}
@@ -425,7 +428,7 @@ func (b *browser) openViewer(file File) {
 		_ = json.Unmarshal(answer.Result, &made)
 		b.fields.Viewer = &made.Pane
 		b.update(object{"fields": object{"viewer": made.Pane}})
-		if now := b.fields.Selected; now != nil && now.Path != file.Path {
+		if now := b.fields.Selected; now != nil && !now.is(file) {
 			b.show(b.shown.entry(*now), nil)
 		}
 	})
