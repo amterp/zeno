@@ -241,8 +241,10 @@ func aLinkedConfigIsReadAgainOnceItsTargetComesBack(withItsDirectory: Bool) asyn
 }
 
 @MainActor
-@Test(arguments: ["panes", "plugins/mine/panes"])
-func aPaneTypeIsReadAgainWhenItIsAddedAndWhenItIsSaved(in place: String) async throws {
+@Test(arguments: ["panes", "plugins/mine/panes"], ["notes.lua", "notes.toml"])
+func aPaneTypeIsReadAgainWhenItIsAddedAndWhenItIsSaved(in place: String, as name: String)
+  async throws
+{
   let scratch = try Scratch()
   defer { scratch.remove() }
   let panes = scratch.directory.appendingPathComponent(place, isDirectory: true)
@@ -251,7 +253,7 @@ func aPaneTypeIsReadAgainWhenItIsAddedAndWhenItIsSaved(in place: String) async t
   let watcher = calls.watch(scratch.config)
   #expect(watcher.start())
 
-  let type = panes.appendingPathComponent("notes.lua")
+  let type = panes.appendingPathComponent(name)
   try Data("return {}\n".utf8).write(to: type)
   await until("a new type to be noticed") { calls.count >= 1 }
 

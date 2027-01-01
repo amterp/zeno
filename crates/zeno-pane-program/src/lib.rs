@@ -13,6 +13,3 @@ mod waiting;
 
 pub use driver::{Driver, Limits, Machine, Opening, Program, Wake};
 pub use waiting::CloseReason;
-
-/// The version of the messages that this Zeno speaks.
-pub const CONTRACT: &str = "0.1";

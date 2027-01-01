@@ -37,7 +37,7 @@ keys = { enter = "eat", J = "page_down" }
 | `args`, `fields`, `events`, `methods` | What the type declares, as a type in Lua does (`zeno docs plugins`). |
 | `keys` | A name for each key. One of a list's commands, such as `down` or `fruit.page_down`, is done by Zeno. Any other is sent to the program. |
 | `drops` | `true` for a program that takes files dropped on its pane. |
-| `run_on` | `"workstation"` has the pane open on your Mac always. |
+| `run_on` | `"workstation"` has the pane open on your Mac always. `"pane"`, the default, opens it where its files are. |
 
 Zeno reads this file without running the program, so `zeno pane describe` and `zeno plugin check` work
 while it is stopped or missing. `fruit.lua` and `fruit.toml` in one directory are an error.

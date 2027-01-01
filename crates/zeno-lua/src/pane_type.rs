@@ -23,6 +23,7 @@ use crate::host::{Json, JsonMap, PluginId};
 use crate::loader::PluginSource;
 use crate::pane_ui::{named, refuse_unknown};
 use crate::plugin::{self, HandlerWorld, Phase, Role, Shared, located};
+use crate::program_type::{self, ProgramFile};
 use crate::runtime::describe;
 
 /// What a type's table may hold.
@@ -55,6 +56,8 @@ pub struct TypeRead {
     pub declaration: Declaration,
     pub runs_code: bool,
     pub run: Option<Run>,
+    /// Set for a type whose code is a program.
+    pub program: Option<Arc<ProgramFile>>,
 }
 
 /// The first command of a type's shells, as its `run` gives it.
@@ -110,16 +113,55 @@ impl TypeTable {
             // has a value once the pane is open.
             runs_code: !self.functions.is_empty() || !self.declaration.fields.is_empty(),
             run: self.run.clone(),
+            program: None,
+        }
+    }
+}
+
+/// The path of a file that defines a type.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum TypeFile<'a> {
+    Lua(&'a str),
+    /// What a program powers.
+    Program(&'a str),
+    /// A file of each kind has the type's name. This is the first.
+    Both(&'a str),
+}
+
+impl<'a> TypeFile<'a> {
+    pub(crate) fn path(self) -> &'a str {
+        match self {
+            TypeFile::Lua(path) | TypeFile::Program(path) | TypeFile::Both(path) => path,
         }
     }
 }
 
 /// The files of `source` that each define a type, by the type's name within the plugin.
-pub(crate) fn files(source: &PluginSource) -> impl Iterator<Item = (&str, &str)> {
-    source.files.keys().filter_map(|path| {
-        let name = path.strip_prefix("panes/")?.strip_suffix(".lua")?;
-        (!name.contains('/')).then_some((name, path.as_str()))
-    })
+pub(crate) fn files(source: &PluginSource) -> BTreeMap<&str, TypeFile<'_>> {
+    let mut files = BTreeMap::new();
+    for path in source.files.keys() {
+        let Some((name, suffix)) = type_path(path) else { continue };
+        let file = if suffix == "lua" { TypeFile::Lua(path) } else { TypeFile::Program(path) };
+        files
+            .entry(name)
+            .and_modify(|first: &mut TypeFile<'_>| {
+                *first = TypeFile::Both(first.path());
+            })
+            .or_insert(file);
+    }
+    files
+}
+
+/// The type's name and the suffix, if a file at `path` in a plugin defines one.
+pub(crate) fn type_path(path: &str) -> Option<(&str, &str)> {
+    let (name, suffix) = path.strip_prefix("panes/")?.rsplit_once('.')?;
+    (!name.contains('/') && ["lua", "toml"].contains(&suffix)).then_some((name, suffix))
+}
+
+impl From<(Declaration, ProgramFile)> for TypeRead {
+    fn from((declaration, program): (Declaration, ProgramFile)) -> TypeRead {
+        TypeRead { declaration, runs_code: true, run: None, program: Some(Arc::new(program)) }
+    }
 }
 
 /// The whole name of a type that `plugin` calls `name`: `.viewer` is its own type `viewer`.
@@ -143,8 +185,17 @@ pub(crate) fn read_all(plugin: &Shared, id: StateId) -> BTreeMap<String, Result<
         read.map(|table| table.said())
     };
     let mut types = BTreeMap::new();
-    for (name, path) in files(&plugin.source) {
-        let read = read_one(path);
+    for (name, file) in files(&plugin.source) {
+        let path = file.path();
+        let read = match file {
+            TypeFile::Lua(path) => read_one(path),
+            TypeFile::Program(path) => {
+                program_type::read(path, &plugin.source.files[path]).map(TypeRead::from)
+            }
+            TypeFile::Both(_) => Err(format!(
+                "panes/{name}.lua and panes/{name}.toml both define the type `{name}`: remove one"
+            )),
+        };
         if let Err(error) = &read {
             plugin.state().counters.error(plugin.env.clock.now_ms(), path, error, None);
             plugin.env.log(
@@ -236,12 +287,7 @@ fn within_budget<T>(
 /// Runs the file at `path` and takes its table apart. The caller has begun a budget for it.
 fn read(lua: &Lua, source: &PluginSource, path: &str) -> Result<TypeTable, String> {
     let name = path.trim_start_matches("panes/").trim_end_matches(".lua");
-    PluginId::new(name).map_err(|_| {
-        format!(
-            "{path}: a pane type is named by its file, which starts with a lowercase letter and \
-             holds at most 32 lowercase letters, digits and underscores"
-        )
-    })?;
+    check_type_name(path, name)?;
     let text = source.files.get(path).map(String::as_str).unwrap_or_default();
     let given = lua
         .load(text)
@@ -256,6 +302,15 @@ fn read(lua: &Lua, source: &PluginSource, path: &str) -> Result<TypeTable, Strin
         ));
     };
     take_apart(&table).map_err(|wrong| format!("{path}: {wrong}"))
+}
+
+pub(crate) fn check_type_name(path: &str, name: &str) -> Result<(), String> {
+    PluginId::new(name).map(drop).map_err(|_| {
+        format!(
+            "{path}: a pane type is named by its file, which starts with a lowercase letter and \
+             holds at most 32 lowercase letters, digits and underscores"
+        )
+    })
 }
 
 fn take_apart(table: &Table) -> Result<TypeTable, String> {
@@ -438,7 +493,7 @@ fn params(given: Option<Value>, what: &str) -> Result<Vec<Param>, String> {
 }
 
 /// A field, an argument or a part of an event: a type's name, or a table with one.
-fn param(name: &str, spec: &Json, what: &str) -> Result<Param, String> {
+pub(crate) fn param(name: &str, spec: &Json, what: &str) -> Result<Param, String> {
     check_name(name, what)?;
     let short;
     let spec = match spec {
@@ -512,7 +567,7 @@ fn param(name: &str, spec: &Json, what: &str) -> Result<Param, String> {
     Ok(param)
 }
 
-fn check_name(name: &str, what: &str) -> Result<(), String> {
+pub(crate) fn check_name(name: &str, what: &str) -> Result<(), String> {
     if valid_name(name) {
         return Ok(());
     }

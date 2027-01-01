@@ -22,7 +22,7 @@ use zeno_core::fields;
 use zeno_daemon_proto as proto;
 use zeno_lua::host::PluginId;
 use zeno_lua::loader::{
-    ALL_FILES_BYTES, FILE_BYTES, Layer, PLUGIN_FILES, PluginSource, check_directory_name,
+    ALL_FILES_BYTES, FILE_BYTES, Layer, PLUGIN_FILES, PluginSource, check_directory_name, is_loaded,
 };
 
 use super::settings::Pushed as PushedSettings;
@@ -239,26 +239,26 @@ fn check_path(path: &str) -> Result<(), &'static str> {
 }
 
 impl Plugin {
-    /// The plugin as the runtime loads it: its manifest, or the user plugin's, and its Lua.
+    /// The plugin as the runtime loads it: its manifest, or the user plugin's, and the files it reads.
     fn source(&self) -> Result<PluginSource, String> {
         let name = &self.name;
-        let mut lua = Vec::new();
+        let mut files = Vec::new();
         for (path, bytes) in &self.files {
-            if Path::new(path).extension().is_some_and(|extension| extension == "lua") {
+            if is_loaded(path) {
                 let text = std::str::from_utf8(bytes)
                     .map_err(|_| format!("the plugin `{name}`'s {path} is not UTF-8"))?;
-                lua.push((path.as_str(), text));
+                files.push((path.as_str(), text));
             }
         }
         let built = if self.layer == Layer::User {
-            PluginSource::user(&lua)
+            PluginSource::user(&files)
         } else {
             let manifest = self.files.get("plugin.toml").ok_or_else(|| {
                 format!("the plugin `{name}` has no plugin.toml; only the user plugin may lack one")
             })?;
             let manifest = std::str::from_utf8(manifest)
                 .map_err(|_| format!("the plugin `{name}`'s plugin.toml is not UTF-8"))?;
-            PluginSource::in_memory(manifest, &lua, self.layer)
+            PluginSource::in_memory(manifest, &files, self.layer)
         };
         let mut source = built.map_err(|error| format!("the plugin `{name}`: {error}"))?;
         source.replaces.clone_from(&self.replaces);
@@ -712,6 +712,17 @@ mod tests {
         tampered.content.push(b' ');
         assert!(refused(vec![tampered]).contains("SHA-256"));
         assert!(refused(vec![file("helpers.lua", RULE)]).contains("init.lua"), "no init.lua");
+    }
+
+    #[test]
+    fn a_pushed_plugin_keeps_its_types_of_both_kinds() {
+        let paths = ["init.lua", "panes/fruit.toml", "panes/notes.lua", "readme.md", "notes.toml"];
+        let pushed = user(paths.iter().map(|path| file(path, "")).collect());
+        let (push, rejected) = check(set(vec![pushed])).unwrap();
+        assert_eq!(rejected, []);
+        let sources = push.sources();
+        let kept: Vec<_> = sources[0].files.keys().collect();
+        assert_eq!(kept, ["init.lua", "panes/fruit.toml", "panes/notes.lua"]);
     }
 
     #[test]

@@ -8,12 +8,12 @@ use serde_json::{Value as Json, json};
 use zeno_lua::command::ParamType;
 use zeno_lua::declaration::{Declaration, check_message};
 use zeno_lua::pane_code::{Answer, Call, CallEnd, Emitted, Queued, Told, Update};
+use zeno_lua::program_type::CONTRACT;
 use zeno_rows::{
     Bindings, Board, Bound, Clusters, JsonMap, Kept, ListOf, ListSource, MemoryList, Outcome,
     Piece, Room, Size,
 };
 
-use crate::CONTRACT;
 use crate::asking::{Answered, AskedList};
 use crate::message::{self, Drawn, DrawnList, FromProgram, ItemsChange, PageOf};
 use crate::read::Unknown;

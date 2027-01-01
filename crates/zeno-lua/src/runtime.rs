@@ -575,7 +575,7 @@ impl Slot {
 fn codes_of(plugin: Option<&Loaded>, types: &TypesRead) -> BTreeMap<String, Arc<TypeCode>> {
     let Some(Loaded { shared, .. }) = plugin else { return BTreeMap::new() };
     let runs = types.iter().filter_map(|(name, read)| {
-        let read = read.as_ref().ok().filter(|read| read.runs_code)?;
+        let read = read.as_ref().ok().filter(|read| read.runs_code && read.program.is_none())?;
         let code = TypeCode::new(shared, name, read.declaration.clone());
         Some((name.clone(), Arc::new(code)))
     });
@@ -1645,7 +1645,7 @@ impl Runtime {
     /// Has the pane types of a plugin read, in Lua states of their own that end with it: a file
     /// that takes long holds up neither the plugin nor the runtime.
     fn read_types(&self, plugin: &Arc<Shared>) {
-        if pane_type::files(&plugin.source).next().is_none() {
+        if pane_type::files(&plugin.source).is_empty() {
             return;
         }
         let id = self.env.next_state();
@@ -1660,7 +1660,7 @@ impl Runtime {
     }
 
     fn types_moved(&mut self, source: &PluginSource) {
-        if pane_type::files(source).next().is_some() {
+        if !pane_type::files(source).is_empty() {
             self.types_revision += 1;
         }
     }
@@ -1675,7 +1675,7 @@ impl Runtime {
         let mut types = Vec::new();
         for slot in &self.slots {
             let plugin = slot.source.id();
-            for (name, _) in pane_type::files(&slot.source) {
+            for name in pane_type::files(&slot.source).into_keys() {
                 let read = match (&slot.report.outcome, &slot.types) {
                     (LoadOutcome::Loaded { .. }, None) => return None,
                     (LoadOutcome::Loaded { .. }, Some(types)) => types.get(name)?.clone(),

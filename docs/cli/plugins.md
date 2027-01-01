@@ -366,7 +366,9 @@ It reads each pane type in `panes/` too, and lists it with what its panes hold:
         standup.board (shell) in panes/board.lua
 
 It warns about a `view.fields.<name>` that the type does not declare, and about a key that Zeno's
-default keymap takes first. A type that cannot be read is an `error:` line.
+default keymap takes first. For a type whose code is a program (`zeno docs pane-programs`), it warns
+when the program is in the plugin's directory, where only panes on your own Mac find it. It does not
+run the program. A type that cannot be read is an `error:` line.
 
 It exits 0 when the plugin loads and 1 when it does not, with an `error:` line for each problem:
 a syntax error in any file, an error `init.lua` raised, a `plugin.toml` key that is wrong.

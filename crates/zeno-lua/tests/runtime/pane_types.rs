@@ -56,6 +56,29 @@ fn a_type_is_read_from_its_file_and_named_after_its_plugin() {
 }
 
 #[test]
+fn a_type_whose_code_is_a_program_is_read_from_its_toml() {
+    let fruit =
+        "contract = '0.1'\ncontent = 'rows'\ncommand = ['fruit-pane']\nkeys.enter = 'eat'\n";
+    let plain = "return { content = 'shell' }";
+    let mut bench = Bench::new();
+    bench.load(&[with_types(&[
+        ("panes/fruit.toml", fruit),
+        ("panes/both.lua", plain),
+        ("panes/both.toml", fruit),
+        ("panes/lib/other.toml", fruit),
+    ])]);
+    let types = types_of(&bench);
+    let names: Vec<_> = types.iter().map(|found| found.name.as_str()).collect();
+    assert_eq!(names, ["shells.both", "shells.fruit"]);
+    let twice = types[0].read.as_ref().unwrap_err();
+    assert!(twice.contains("panes/both.lua and panes/both.toml both define"), "{twice}");
+    let TypeRead { declaration, program, .. } = types[1].read.clone().unwrap();
+    assert_eq!((declaration.content, declaration.keys), (Content::Rows, vec!["enter".to_string()]));
+    assert_eq!(program.unwrap().command, ["fruit-pane"]);
+    assert!(types[1].code.is_none(), "no Lua runs for it");
+}
+
+#[test]
 fn a_type_that_only_picks_its_content_runs_no_code() {
     let TypeRead { declaration, runs_code, .. } = read("return { content = 'shell' }").unwrap();
     assert!(!runs_code);

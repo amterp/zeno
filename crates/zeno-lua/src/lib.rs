@@ -32,6 +32,7 @@ mod plugin;
 mod plugin_io;
 mod plugin_json;
 mod plugin_process;
+pub mod program_type;
 pub mod prompt;
 mod records;
 pub mod reference;

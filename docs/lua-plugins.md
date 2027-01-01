@@ -491,6 +491,7 @@ compaction/
   init.lua         runs once at load; registers listeners, timers, actions, commands
   lib/*.lua        optional; reached with require("lib.name")
   panes/*.lua      optional; each defines a pane type (section 5.4)
+  panes/*.toml     the same for a type whose code is a program in any language
   tests/*.lua      optional; run by `zeno plugin test`
 ```
 
@@ -623,6 +624,10 @@ Since Lua API 0.14, a file in a plugin's `panes/` defines a type of pane (`docs/
 are there to be required. A person's own types go in the `panes/` beside `config.toml` and are named
 `user.<file>`. In `zeno.pane.new`, `view:open_pane` and `t.open_type` a dot in front stands for the plugin that asks:
 `type = ".viewer"` is `files.viewer` in the plugin `files`. A plugin with a type needs no `init.lua`.
+
+**A `.toml` in place of the `.lua` has a program power the type**, in any language (`zeno docs pane-programs`).
+Zeno reads what the type declares from that file and runs nothing to do so. A type has a file of one
+kind: with both, it is refused.
 
 **The file returns one table and does nothing else.** It runs in a Lua state of its own, where `init.lua` does
 not run, under the budgets of a load. It may `require` the plugin's other files, read `zeno.config`, and log.
@@ -2249,7 +2254,7 @@ or, for `--watch`, `LuaWatched`.
 | `~/.zeno/daemon/<install>.plugins/code/` | Pushed plugins and `manifest.json` (section 10.2). |
 | `~/.zeno/plugins/<name>/` | A person's own plugins, on the machine the app runs on. |
 | `~/.zeno/init.lua` | The `user` plugin. |
-| `~/.zeno/panes/*.lua` | The `user` plugin's pane types (section 5.4). |
+| `~/.zeno/panes/*.lua`, `*.toml` | The `user` plugin's pane types (section 5.4). |
 | `~/.zeno/state/plugin-commands.json` | The CLI's cache of command specs (section 14.2). |
 
 ## 18. The run log
