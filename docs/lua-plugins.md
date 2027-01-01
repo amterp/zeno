@@ -669,11 +669,11 @@ drop = function(view, files, target)
 end,
 ```
 
-In a pane of rows `target` is the item under the pointer, as its source gives it, and nil anywhere else. In a shell it
-is always nil. `drop` is a handler, so it may not wait itself.
+In a pane of rows `target` is the item under the pointer, as its source gives it, and nil anywhere else. In a shell and
+over a page it is always nil. `drop` is a handler, so it may not wait itself.
 
 A shell whose type has no `drop` gets the paths typed, as a shell of no type does, and a pane of rows without one takes
-no files. While a type with a `drop` is stopped, starting or behind with its input, a drop is refused and the person is
+no files. A page whose type has no `drop` gets the files itself, as in a browser. While a type with a `drop` is stopped, starting or behind with its input, a drop is refused and the person is
 told why. When no plugin provides the type any more, or its plugin is off, a shell gets the paths typed again.
 
 #### What a type does in its pane

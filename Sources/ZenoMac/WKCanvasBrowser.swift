@@ -146,19 +146,20 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     // the menu gets its shortcuts and any remaining key reaches KeyboardWindow.sendEvent.
     override func performKeyEquivalent(with event: NSEvent) -> Bool { false }
 
-    // WebKit claims every drag over a web view, whatever it carries, so the pane around this one
-    // never hears of a dragged pane. A pane is Zeno's to place and no page's to read.
+    // WebKit claims every drag over a web view, whatever it carries, so the views around this one
+    // never hear of it. A dragged pane is Zeno's to place and no page's to read, and files can be
+    // for the pane's type.
 
     override func draggingEntered(_ info: NSDraggingInfo) -> NSDragOperation {
-      paneTaking(info)?.draggingEntered(info) ?? super.draggingEntered(info)
+      ownerTaking(info)?.draggingEntered(info) ?? super.draggingEntered(info)
     }
 
     override func draggingUpdated(_ info: NSDraggingInfo) -> NSDragOperation {
-      paneTaking(info)?.draggingUpdated(info) ?? super.draggingUpdated(info)
+      ownerTaking(info)?.draggingUpdated(info) ?? super.draggingUpdated(info)
     }
 
     override func draggingExited(_ info: NSDraggingInfo?) {
-      if let info, let pane = paneTaking(info) {
+      if let info, let pane = ownerTaking(info) {
         pane.draggingExited(info)
       } else {
         super.draggingExited(info)
@@ -166,18 +167,19 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     }
 
     override func prepareForDragOperation(_ info: NSDraggingInfo) -> Bool {
-      paneTaking(info)?.prepareForDragOperation(info) ?? super.prepareForDragOperation(info)
+      ownerTaking(info)?.prepareForDragOperation(info) ?? super.prepareForDragOperation(info)
     }
 
     override func performDragOperation(_ info: NSDraggingInfo) -> Bool {
-      paneTaking(info)?.performDragOperation(info) ?? super.performDragOperation(info)
+      ownerTaking(info)?.performDragOperation(info) ?? super.performDragOperation(info)
     }
 
-    /// The pane this view is drawn in, when what is dragged is a pane.
-    private func paneTaking(_ info: NSDraggingInfo) -> PaneChrome? {
-      guard info.draggingPasteboard.types?.contains(PaneDrop.type) == true else { return nil }
-      return sequence(first: self as NSView, next: \.superview).lazy
-        .compactMap { $0 as? PaneChrome }.first
+    /// The view around this one that what is dragged is for, rather than the page.
+    private func ownerTaking(_ info: NSDraggingInfo) -> NSView? {
+      let isPane = info.draggingPasteboard.types?.contains(PaneDrop.type) == true
+      return sequence(first: self as NSView, next: \.superview).first { view in
+        isPane ? view is PaneChrome : (view as? CanvasView)?.takesDrag(info) == true
+      }
     }
 
     /// WebKit's own menu, which a page allowed the network gets, offers downloads that pass

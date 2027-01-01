@@ -955,6 +955,31 @@ struct CanvasViewTests {
     await until("the page to show") { canvas.title == "Page 1" }
   }
 
+  @Test("files dropped on a canvas go to its type, when that takes files")
+  func aTypeTakesFilesDroppedOnItsCanvas() {
+    let canvas = makeCanvas(TestCanvasSource(), TestCanvasBrowser(), revision: 0)
+    defer { canvas.tearDown() }
+    var paths: [[String]] = []
+    var files: [[PaneFile]] = []
+    canvas.onFilesDropped = { paths.append($0) }
+    canvas.onPaneFilesDropped = { files.append($0) }
+    let fromFinder = FakeDrop(pasteboard: board([NSURL(fileURLWithPath: "/tmp/a b.txt")]))
+    let file = PaneFile(machine: "devenv", path: "/srv/log", isFolder: false, link: "")
+    let carried = board([FileDrag.writer(for: file)])
+    let fromAPane = FakeDrop(pasteboard: carried, from: NSView())
+    #expect(canvas.draggingEntered(fromFinder) == [])
+    #expect(!canvas.performDragOperation(fromFinder))
+
+    canvas.takesDrops = true
+    #expect(canvas.draggingEntered(fromFinder) == .copy)
+    #expect(canvas.performDragOperation(fromFinder))
+    #expect(canvas.performDragOperation(fromAPane))
+    #expect(!canvas.performDragOperation(FakeDrop(pasteboard: carried)), "another app's")
+    #expect(!canvas.performDragOperation(FakeDrop(pasteboard: board(["text" as NSString]))))
+    #expect(paths == [["/tmp/a b.txt"]])
+    #expect(files == [[file]])
+  }
+
   @Test("a type's notice stands in its canvas until the first page shows")
   func anEmptyCanvasSaysWhatItsTypeSays() async throws {
     let source = TestCanvasSource()
@@ -1835,6 +1860,13 @@ struct CanvasViewTests {
       #expect(!ZenoWindow.isAvailable(action))
       #expect(ZenoWindow.isAvailable(action, urlCanvasFocused: true))
     }
+  }
+
+  private func board(_ items: [any NSPasteboardWriting]) -> NSPasteboard {
+    let board = NSPasteboard.withUniqueName()
+    board.clearContents()
+    board.writeObjects(items)
+    return board
   }
 
   private func makeCanvas(

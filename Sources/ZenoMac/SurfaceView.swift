@@ -1340,11 +1340,6 @@ extension SurfaceView {
     else { return nil }
     return Cell(row: max(0, Int(cell.y)), column: max(0, Int(cell.x)))
   }
-
-  /// Only from this app: another one could write the same type and name any file.
-  private func paneFiles(_ info: NSDraggingInfo) -> [PaneFile] {
-    cameFromThisApp(info) ? FileDrag.files(on: info.draggingPasteboard) : []
-  }
 }
 
 // Files dragged out of a pane by the links that name them.

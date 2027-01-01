@@ -863,6 +863,8 @@ selects text, and ⌘-click still opens. **Out of rows:** a plain drag on a row 
 it is elsewhere, as a Finder drop is today. A type that wants drops has `drop = function(view, files,
 target)`, and `target` is the item under the pointer. `zeno.fs.copy(files, directory)` waits, and has
 the copy service bring them there from any machine. A pane of rows whose type has no `drop` takes none.
+Over a page the type's `drop` gets the files with no `target`, and a page whose type has none gets them
+itself.
 
 - **A drag on a row with a modifier held, or from a second click, selects text.** So does one on a row
   with no `file`.

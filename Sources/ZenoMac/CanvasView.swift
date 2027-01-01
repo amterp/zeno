@@ -294,6 +294,10 @@ final class CanvasView: NSView, PaneContent {
   private let now: () -> ContinuousClock.Instant
   var openLink: (URL) -> Void
   let errorLabel = NSTextField(wrappingLabelWithString: "")
+  /// Whether files dropped on the pane are for its type, rather than for the page.
+  var takesDrops = false
+  var onFilesDropped: (@MainActor ([String]) -> Void)?
+  var onPaneFilesDropped: (@MainActor ([PaneFile]) -> Void)?
   /// What the pane's type says. The pane's header shows it over any page, cut to what fits, and
   /// this view shows it whole for as long as there is no page.
   var typeNotice: TypeNotice? {
@@ -448,6 +452,7 @@ final class CanvasView: NSView, PaneContent {
       self?.scriptFailed(error, revision: revision)
     }
 
+    registerForDraggedTypes([.fileURL, FileDrag.type])
     setPageSource(source)
     request(revision)
   }
@@ -480,6 +485,33 @@ final class CanvasView: NSView, PaneContent {
     browser.view.frame = NSRect(
       x: 0, y: 0, width: bounds.width, height: bounds.height - stripHeight - bannerHeight)
     errorLabel.frame = bounds.insetBy(dx: min(16, bounds.width / 4), dy: 0)
+  }
+
+  // Files dropped for the pane's type. The page's own view passes on the drags this one takes.
+
+  /// Whether what is dragged is files that the pane's type gets.
+  func takesDrag(_ info: NSDraggingInfo) -> Bool {
+    guard !closed, takesDrops else { return false }
+    return !paneFiles(info).isEmpty || !SurfaceView.droppedPaths(info.draggingPasteboard).isEmpty
+  }
+
+  override func draggingEntered(_ info: NSDraggingInfo) -> NSDragOperation {
+    takesDrag(info) ? .copy : []
+  }
+
+  override func draggingUpdated(_ info: NSDraggingInfo) -> NSDragOperation {
+    takesDrag(info) ? .copy : []
+  }
+
+  override func performDragOperation(_ info: NSDraggingInfo) -> Bool {
+    guard takesDrag(info) else { return false }
+    let files = paneFiles(info)
+    if files.isEmpty {
+      onFilesDropped?(SurfaceView.droppedPaths(info.draggingPasteboard))
+    } else {
+      onPaneFilesDropped?(files)
+    }
+    return true
   }
 
   /// The view inside a canvas's page that `responder` is, or is inside of. Nil for anything
