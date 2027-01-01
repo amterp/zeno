@@ -874,3 +874,43 @@ fn files_dropped_on_an_item_that_has_just_gone_are_nobody_s() {
     let item = on_row(&drawn, 1).expect("b.rs is still there").item.expect("an item");
     assert_eq!(item.key().to_json(), "b.rs");
 }
+
+#[test]
+fn a_row_that_wraps_goes_on_under_its_text() {
+    let long = "x".repeat(100);
+    let text = format!(
+        "local ui, list = require('zeno.ui'), nil
+         return {{ content = 'rows',
+           open = function() list = zeno.list() list:set({{ {{ text = '{long}' }} }}) end,
+           draw = function() return {{ ui.list({{ id = 'text', source = list, wrap = true,
+             row = function(item)
+               return {{ left = {{ {{ '   1 ', dim = true }} }}, {{ item.text }} }}
+             end }}) }} end }}"
+    );
+    let typed = Typed::new(&text);
+    assert_eq!(typed.fault(), None);
+    let under = format!("     {}", "x".repeat(25));
+    assert_eq!(typed.rows(), [format!("   1 {}", "x".repeat(75)), under]);
+}
+
+#[test]
+fn a_line_can_lose_its_beginning_rather_than_its_end() {
+    let path = format!("/home/{}/file.rs", "directory/".repeat(10));
+    let drawn = |more: &str| {
+        let line = format!("ui.line({{ {{ '{path}' }}, {more} }})");
+        let text = format!(
+            "local ui = require('zeno.ui')
+             return {{ content = 'rows', draw = function() return {{ {line} }} end }}"
+        );
+        let typed = Typed::new(&text);
+        typed.fault().map_or_else(|| typed.rows()[0].clone(), |why| why)
+    };
+    assert_eq!(drawn("cut = 'start'"), format!("…{}", &path[path.len() - 79..]));
+    let right = drawn("cut = 'start', right = { { '9 files' } }");
+    assert_eq!(right, format!("…{} 9 files", &path[path.len() - 71..]));
+    assert_eq!(
+        drawn("left = { { 'in ' } }, cut = 'start'"),
+        format!("in …{}", &path[path.len() - 76..])
+    );
+    assert!(drawn("cut = 'middle'").contains("`cut` is"), "{}", drawn("cut = 'middle'"));
+}

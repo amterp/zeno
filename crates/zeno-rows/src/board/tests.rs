@@ -605,3 +605,85 @@ fn a_list_goes_to_an_item_without_taking_the_keys() {
     assert_eq!(fields["selected"], 9, "the list may have become shorter");
     assert_eq!(go(reveal("gone", 1), &mut fields).0, Outcome::Ignored);
 }
+
+/// Lines that take two rows each in a pane of [`SIZE`], and a last one that takes one.
+fn long_lines(count: usize) -> Arc<MemoryList> {
+    let log = lines(0);
+    log.set((1..=count).map(|line| long_line(line, line == count)).collect()).unwrap();
+    log
+}
+
+fn long_line(line: usize, is_short: bool) -> JsonMap {
+    let more = if is_short { "" } else { ", which needs two rows" };
+    map(json!({ "text": format!("line {line}{more}") }))
+}
+
+#[test]
+fn the_end_of_a_list_that_wraps_can_be_reached() {
+    let mut fields = map(json!({ "top": 1 }));
+    let source: Arc<dyn ListSource> = long_lines(9);
+    let list = List { top: Some("top".into()), wrap: true, ..List::new("text", source) };
+    let mut board = board(vec![Piece::List(list)], &mut fields);
+    press(&mut board, "shift+g", &mut fields);
+    let end = ["line 8, which needs ", "two rows", "line 9", ""];
+    assert_eq!(screen(&mut board, &mut fields), end);
+    assert_eq!(fields["top"], 8, "the first item on screen");
+    press(&mut board, "j", &mut fields);
+    assert_eq!(screen(&mut board, &mut fields), end);
+    assert_eq!(fields["top"], 8);
+    press(&mut board, "k", &mut fields);
+    assert_eq!(screen(&mut board, &mut fields)[0], "line 7, which needs ");
+    assert_eq!(fields["top"], 7);
+    for _ in 0..3 {
+        press(&mut board, "j", &mut fields);
+        screen(&mut board, &mut fields);
+    }
+    assert_eq!(fields["top"], 8, "an item at a time gets there too");
+}
+
+#[test]
+fn a_list_that_wraps_follows_to_its_last_row() {
+    let log = long_lines(9);
+    let mut fields = map(json!({ "following": true }));
+    let source: Arc<dyn ListSource> = Arc::clone(&log) as _;
+    let list = List { follow: Some("following".into()), wrap: true, ..List::new("log", source) };
+    let mut board = board(vec![Piece::List(list)], &mut fields);
+    assert_eq!(screen(&mut board, &mut fields)[2], "line 9");
+    log.append(vec![long_line(10, false)]).unwrap();
+    board.settle(&mut fields);
+    assert_eq!(screen(&mut board, &mut fields)[..2], ["line 9", "line 10, which needs"]);
+    press(&mut board, "j", &mut fields);
+    assert_eq!(fields["following"], true, "it is at its end already");
+    press(&mut board, "k", &mut fields);
+    assert_eq!(fields["following"], false);
+    assert_eq!(screen(&mut board, &mut fields)[0], "line 8, which needs ");
+}
+
+#[test]
+fn a_page_of_a_list_that_wraps_leaves_out_no_item() {
+    let mut fields = map(json!({ "top": 1 }));
+    let source: Arc<dyn ListSource> = long_lines(30);
+    let list = List { top: Some("top".into()), wrap: true, ..List::new("text", source) };
+    let mut board = board(vec![Piece::List(list)], &mut fields);
+    screen(&mut board, &mut fields);
+    press(&mut board, "pagedown", &mut fields);
+    assert_eq!(screen(&mut board, &mut fields)[0], "line 3, which needs ", "two of them fit");
+}
+
+#[test]
+fn what_a_list_says_is_whole_in_a_narrow_pane() {
+    let mut fields = JsonMap::new();
+    let list =
+        List { empty: Some("Nobody has printed anything".into()), ..List::new("log", lines(0)) };
+    let mut empty = board(vec![Piece::List(list)], &mut fields);
+    let said = ["Nobody has printed a", "nything", "", ""];
+    assert_eq!(screen(&mut empty, &mut fields), said);
+
+    let list = lines(9);
+    let failed = State::Failed("The file is not there any more".into());
+    let shown = Arc::new(Shown { state: failed, ..(*list.shown()).clone() });
+    let source: Arc<dyn ListSource> = Arc::new(Slow { shown: Mutex::new(shown), list });
+    let mut failed = board(vec![Piece::List(List::new("log", source))], &mut fields);
+    let said = ["line 1", "line 2", "The file is not ther", "e any more"];
+    assert_eq!(screen(&mut failed, &mut fields), said, "below the items there were");
+}
