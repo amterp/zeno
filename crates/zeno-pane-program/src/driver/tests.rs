@@ -2,11 +2,13 @@
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use zeno_core::file_ref::FileRef;
 use zeno_core::input::Chord;
 use zeno_lua::command::Param;
 use zeno_lua::declaration::Event;
+use zeno_lua::host::FakeClock;
 use zeno_lua::pane_code::Ended;
 use zeno_rows::{Asked, From, Page, RowsInput};
 
@@ -15,6 +17,7 @@ use super::*;
 /// One run, and how often it was woken.
 struct Run {
     driver: Driver,
+    clock: Arc<FakeClock>,
     woken: Arc<AtomicUsize>,
 }
 
@@ -78,9 +81,11 @@ impl Run {
         let wake = Wake(Arc::new(move || {
             count.fetch_add(1, Ordering::Relaxed);
         }));
+        let clock = Arc::new(FakeClock::new());
+        let time = Arc::clone(&clock) as Arc<dyn Clock>;
         let (driver, dropped) =
-            Driver::new(fruit(content), LIMITS, wake, zeno_vt::clusters, opening);
-        (Run { driver, woken }, dropped)
+            Driver::new(fruit(content), LIMITS, wake, time, zeno_vt::clusters, opening);
+        (Run { driver, clock, woken }, dropped)
     }
 
     /// A pane of 6 rows whose program has read `open`.
@@ -922,8 +927,10 @@ fn an_empty_list_cannot_take_the_value_of_a_field_that_has_to_have_one() {
     Arc::make_mut(&mut program.declaration).fields[0].required = true;
     let opening = opening(json!({}), Some(Size { cols: 20, rows: 6 }));
     let wake = Wake(Arc::new(|| ()));
-    let (driver, _) = Driver::new(program, LIMITS, wake, zeno_vt::clusters, opening);
-    let mut run = Run { driver, woken: Arc::default() };
+    let clock = Arc::new(FakeClock::new());
+    let time = Arc::clone(&clock) as Arc<dyn Clock>;
+    let (driver, _) = Driver::new(program, LIMITS, wake, time, zeno_vt::clusters, opening);
+    let mut run = Run { driver, clock, woken: Arc::default() };
     run.hears();
     let said = run.says_wrong(showing(1, &[]));
     assert!(said.starts_with("`fields.selected` is missing"), "{said}");
@@ -1065,6 +1072,49 @@ fn a_key_waits_for_a_move_in_a_list_that_loads_again() {
             "{moves}"
         );
     }
+}
+
+#[test]
+fn a_move_in_a_list_that_has_yet_to_load_begins_at_the_saved_item() {
+    let size = Some(Size { cols: 20, rows: 6 });
+    let (mut run, _) = Run::of(Content::Rows, opening(json!({ "selected": "n50" }), size));
+    run.hears();
+    run.says(json!({ "type": "update", "handled": 1, "pieces": [list(json!({ "asks": true }))] }));
+    let ask = run.hears().pop().unwrap();
+    run.presses("down");
+    run.presses("enter");
+    assert_eq!(run.hears(), [] as [Json; 0]);
+    let heard = run.loads(&ask);
+    assert_eq!(
+        (&heard[0]["fields"]["selected"], &heard[1]["name"]),
+        (&json!("n51"), &json!("eat"))
+    );
+}
+
+#[test]
+fn a_key_gets_through_when_the_one_before_it_has_waited_long() {
+    let mut run = at_the_first_of_many();
+    run.presses("end");
+    run.presses("enter");
+    let ask = run.hears().pop().unwrap();
+    run.clock.advance(Duration::from_millis(1_900));
+    run.presses("ctrl+e");
+    assert_eq!(run.hears(), [] as [Json; 0]);
+    run.clock.advance(Duration::from_millis(100));
+    run.presses("ctrl+e");
+    let heard = run.hears();
+    let told: Vec<_> = heard.iter().map(|told| &told["name"]).filter(|it| !it.is_null()).collect();
+    assert_eq!(told, ["edit"], "those that waited are dropped: {heard:?}");
+
+    run.says(page(&ask, 982));
+    let heard = run.hears();
+    assert!(heard.iter().all(|told| told["type"] == "ask"), "and so is the move: {heard:?}");
+    assert_eq!(run.loads(heard.last().unwrap()), [] as [Json; 0]);
+    for chord in ["end", "enter"] {
+        run.presses(chord);
+    }
+    let ask = run.hears().pop().unwrap();
+    assert_eq!(run.loads(&ask)[1]["name"], "eat", "the next wait is counted from its own start");
 }
 
 #[test]

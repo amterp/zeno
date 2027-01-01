@@ -8,7 +8,7 @@ use serde_json::{Value as Json, json};
 use zeno_core::pane_type::Content;
 use zeno_lua::command::ParamType;
 use zeno_lua::declaration::{Declaration, check_message};
-use zeno_lua::host::{IoFailure, OutputStream, SpawnBatch};
+use zeno_lua::host::{Clock, IoFailure, OutputStream, SpawnBatch};
 use zeno_lua::pane_code::{Answer, Call, CallEnd, Emitted, Queued, Told, Update};
 use zeno_lua::program_type::CONTRACT;
 use zeno_rows::{
@@ -32,6 +32,15 @@ pub struct Wake(pub Arc<dyn Fn() + Send + Sync>);
 impl Debug for Wake {
     fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
         to.write_str("Wake")
+    }
+}
+
+/// The clock that waits are measured on.
+struct Waits(Arc<dyn Clock>);
+
+impl Debug for Waits {
+    fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
+        to.write_str("Waits")
     }
 }
 
@@ -84,6 +93,8 @@ pub struct Driver {
     limits: Limits,
     bindings: Bindings,
     wake: Wake,
+    #[expect(dead_code, reason = "the next commit reads it")]
+    clock: Waits,
     room: Room,
     state: Pane,
     /// The piece that had the keys before the program first drew.
@@ -159,6 +170,7 @@ impl Driver {
         program: Program,
         limits: Limits,
         wake: Wake,
+        clock: Arc<dyn Clock>,
         clusters: Clusters,
         opening: Opening,
     ) -> (Driver, Vec<String>) {
@@ -176,6 +188,7 @@ impl Driver {
             asker: Asker::new(opening.pane, opening.machine),
             bindings,
             wake,
+            clock: Waits(clock),
             room: Room::new(limits.lists_bytes),
             limits,
             state: Pane {

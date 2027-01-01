@@ -422,6 +422,17 @@ fn a_key_after_a_move_waits_until_the_list_has_loaded() {
 }
 
 #[test]
+fn a_move_in_a_list_that_has_yet_to_load_begins_at_the_saved_item() {
+    let mut typed = Typed::with(SLOW, json!({}), json!({ "file": "b" }));
+    for key in ["j", "enter"] {
+        typed.press(key);
+    }
+    assert_eq!((&typed.fields()["file"], &typed.fields()["said"]), (&json!("b"), &json!("")));
+    typed.bench.advance(Duration::from_secs(5));
+    assert_eq!((&typed.fields()["file"], &typed.fields()["said"]), (&json!("c"), &json!("c;")));
+}
+
+#[test]
 fn a_key_gets_through_when_the_one_before_it_has_waited_long() {
     let mut typed = Typed::new(SLOW);
     typed.press("j");

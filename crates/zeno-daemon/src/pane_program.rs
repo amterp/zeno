@@ -22,6 +22,7 @@ use zeno_rows::{JsonMap, Size};
 
 use crate::clock;
 use crate::pane_view::{Code, Sink as _, ViewHandle};
+use crate::plugins::PluginClock;
 use crate::programs::{Environment, wait_pipes};
 use crate::session::Shared;
 use crate::spawn;
@@ -359,7 +360,9 @@ impl Keeper {
             on_screen: between.on_screen,
         };
         let program = self.code.program.clone();
-        let (driver, dropped) = Driver::new(program, limits, wake, zeno_vt::clusters, opening);
+        let clock = Arc::new(PluginClock::new());
+        let (driver, dropped) =
+            Driver::new(program, limits, wake, clock, zeno_vt::clusters, opening);
         if !dropped.is_empty() {
             log::warn(
                 "plugin.pane_fields.dropped",
