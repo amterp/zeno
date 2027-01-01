@@ -249,6 +249,30 @@ mod tests {
 
     use super::*;
 
+    /// The code may keep some of them until a list has loaded, and the next key ends that.
+    #[test]
+    fn a_full_queue_takes_input_again_once_half_of_it_is_done() {
+        let queue = Arc::new(Queue::default());
+        let told = Arc::new(AtomicUsize::new(0));
+        let enter = || {
+            let told = Arc::clone(&told);
+            let key = RowsInput::Key(KeyEvent::press(Key::Enter));
+            queue.enter(vec![key], None, move || {
+                told.fetch_add(1, Ordering::Relaxed);
+            })
+        };
+        let mut sent: Vec<_> = (0..MOST).map(|_| enter().unwrap()).collect();
+        assert!(enter().is_none());
+        queue.fall_behind();
+        sent.truncate(MOST / 2 + 1);
+        assert!(!queue.catches_up() && enter().is_none());
+        sent.truncate(MOST / 2);
+        assert_eq!(told.load(Ordering::Relaxed), 1);
+        assert!(queue.catches_up() && enter().is_some());
+        drop(sent);
+        assert_eq!(told.load(Ordering::Relaxed), 1);
+    }
+
     #[test]
     fn a_chord_that_edits_a_line_is_that_chord_and_not_the_code_a_shell_reads() {
         let press = Chord::parse("cmd+left").unwrap().pressed();

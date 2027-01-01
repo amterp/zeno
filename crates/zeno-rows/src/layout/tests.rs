@@ -117,6 +117,22 @@ fn of_a_long_text_only_what_may_show_is_laid_out() {
     }
 }
 
+/// A letter and the accents on it are one cell.
+fn accented(text: &str) -> Vec<(&str, u8)> {
+    let starts = text.char_indices().filter(|(_, c)| *c != '\u{301}').map(|(at, _)| at);
+    let starts: Vec<usize> = starts.chain([text.len()]).collect();
+    starts.windows(2).map(|ends| (&text[ends[0]..ends[1]], 1)).collect()
+}
+
+#[test]
+fn a_letter_with_many_accents_leaves_room_for_the_next() {
+    let text = format!("a{}bc", "\u{301}".repeat(1000));
+    for wrap in [true, false] {
+        let laid = frame(vec![listing(&[&text], 0, wrap)]).laid_out(size(2, 1), accented);
+        assert!(laid.rows[0].text().ends_with('b'), "{wrap}");
+    }
+}
+
 #[test]
 fn text_is_cut_and_wrapped_between_clusters_and_loses_control_characters() {
     fn two_each(text: &str) -> Vec<(&str, u8)> {

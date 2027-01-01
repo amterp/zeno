@@ -265,5 +265,10 @@ mod tests {
 
         drop(send());
         assert_eq!(heard.try_recv(), Ok(Ended::Unread));
+
+        let (first, after) = send();
+        assert!(first.input().is_some());
+        drop((first, after));
+        assert_eq!(heard.try_recv(), Ok(Ended::Unread), "the code stopped before the second");
     }
 }

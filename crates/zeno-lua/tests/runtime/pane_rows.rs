@@ -356,6 +356,35 @@ fn a_filter_that_is_undone_hides_no_item_from_the_next_handler() {
     assert_eq!(typed.fields()["said"], "3 items");
 }
 
+#[test]
+fn a_filter_that_is_undone_is_taken_off_a_list_that_was_not_shown() {
+    let typed = Typed::new(
+        "local ui = require('zeno.ui')
+         return { content = 'rows',
+           fields = {
+             filter = { type = 'string', default = '' },
+             said = { type = 'string', default = '' },
+           },
+           open = function(view)
+             view.scratch.names = zeno.list({ key = 'name' })
+             view.scratch.names:set({ { name = 'a' }, { name = 'b' } })
+           end,
+           title = function(view) if view.fields.filter == 'b' then error('boom', 0) end end,
+           keys = {
+             b = function(view) view.fields.filter = 'b' end,
+             n = function(view) view.fields.said = #view.scratch.names:items() .. ' items' end,
+           },
+           draw = function(view)
+             if view.fields.filter == '' then return { ui.line({ { 'no list' } }) } end
+             return { ui.list({ id = 'names', source = view.scratch.names, filter = 'filter',
+               row = function(item) return { { item.name } } end }) }
+           end }",
+    );
+    assert_eq!(typed.press("b").as_deref(), Some("boom"));
+    assert_eq!(typed.press("n"), None);
+    assert_eq!(typed.fields()["said"], "2 items");
+}
+
 /// Two lists, and above them a line with the one that has the keys.
 #[test]
 fn what_is_drawn_has_the_focus_there_is() {
@@ -924,6 +953,35 @@ fn a_new_size_is_drawn_for() {
     assert_eq!(typed.rows(), [">a.rs", "b.rs", "c.md"]);
 }
 
+/// A type hears of the item that the wheel ends on and of none on the way, since it may load each.
+#[test]
+fn one_turn_of_the_wheel_changes_the_selection_once() {
+    let typed = Typed::new(
+        "local ui, heard = require('zeno.ui'), ''
+         return { content = 'rows',
+           fields = {
+             at = { type = 'int', default = 40 },
+             said = { type = 'string', default = '' },
+           },
+           open = function(view)
+             view.scratch.lines = zeno.list()
+             local lines = {}
+             for at = 1, 40 do lines[at] = { text = ('x'):rep(300) } end
+             view.scratch.lines:set(lines)
+           end,
+           changed = { at = function(view) heard = heard .. view.fields.at .. ' ' end },
+           keys = { n = function(view) view.fields.said = heard end },
+           draw = function(view)
+             return { ui.list({ id = 'lines', source = view.scratch.lines, selected = 'at',
+               wrap = true, row = function(item) return { { item.text } } end }) }
+           end }",
+    );
+    typed.input(RowsInput::Wheel { piece: "lines".into(), rows: -20 });
+    let at = typed.fields()["at"].to_string();
+    typed.press("n");
+    assert_eq!(typed.fields()["said"], format!("{at} "));
+}
+
 #[test]
 fn what_a_type_s_lists_hold_is_limited() {
     let limits = Limits { pane_lists_bytes: 2_000, ..Limits::default() };
@@ -953,6 +1011,12 @@ fn what_is_given_many_times_over_counts_each_time() {
              s = function(view) view.scratch.list:set(many({ text = long })) end,
              a = function(view) view.scratch.list:append(many({ text = long })) end,
              l = function(view) view.fields.shows = 'lines' end,
+             i = function(view) view.fields.shows = 'inputs' end,
+             p = function(view) view.fields.shows = 'parts' end,
+             m = function(view)
+               local made = {}
+               for at = 1, 1000 do made[at] = ui.line({ { long } }) end
+             end,
              r = function(view)
                view.fields.shows = 'rows'
                view.scratch.list:set({ { text = 'one' } })
@@ -960,6 +1024,14 @@ fn what_is_given_many_times_over_counts_each_time() {
            },
            draw = function(view)
              if view.fields.shows == 'lines' then return many(ui.line({ { long } })) end
+             if view.fields.shows == 'inputs' then
+               return many(ui.input({ id = long, field = 'shows' }))
+             end
+             if view.fields.shows == 'parts' then
+               local parts = many({ long })
+               parts[1000] = 1
+               return { ui.line(parts) }
+             end
              return { ui.list({ id = 'list', source = view.scratch.list, empty = 'Nothing',
                row = function() return many({ long }) end }) }
            end }",
@@ -968,7 +1040,10 @@ fn what_is_given_many_times_over_counts_each_time() {
         ("s", "source:set: these items take more than the 64 MiB"),
         ("a", "source:append: these items take more than the 64 MiB"),
         ("l", "`draw` returned more than 16 MiB"),
-        ("r", "the rows on screen take more than 16 MiB"),
+        ("i", "`draw` returned more than 16 MiB"),
+        ("p", "a row takes more than 16 MiB"),
+        ("m", "ui.line: all that this made takes more than 16 MiB"),
+        ("r", "a row takes more than 16 MiB"),
     ] {
         let said = typed.press(key).unwrap_or_else(|| panic!("`{key}` is too much"));
         assert!(said.contains(says), "{key}: {said}");
