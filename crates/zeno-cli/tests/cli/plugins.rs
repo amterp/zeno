@@ -521,6 +521,18 @@ fn disk_reload_exits_nonzero_with_the_source_line_of_a_failed_plugin() {
     assert!(error.contains("init.lua:1:") && error.contains("disk plugin failure"), "{error}");
 }
 
+/// Runs a command with the plugins beside `config` as the person's own.
+fn own(daemon: &zeno_harness::Daemon, config: &Path, args: &[&str]) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_zeno"))
+        .args(args)
+        .env_clear()
+        .env("HOME", daemon.root().join("home"))
+        .env("ZENO_CONFIG", config)
+        .env("ZENO_DAEMON_SOCKET", daemon.socket_path())
+        .output()
+        .unwrap()
+}
+
 /// The files reach the daemon as the app sends them, so a module that is left out shows here.
 #[test]
 fn a_persons_own_pane_type_reaches_the_daemon_with_the_modules_it_requires() {
@@ -541,14 +553,7 @@ fn a_persons_own_pane_type_reaches_the_daemon_with_the_modules_it_requires() {
         std::fs::write(home.join(path), text).unwrap();
     }
     let run = |args: &[&str]| {
-        let output = Command::new(env!("CARGO_BIN_EXE_zeno"))
-            .args(args)
-            .env_clear()
-            .env("HOME", daemon.root().join("home"))
-            .env("ZENO_CONFIG", &config)
-            .env("ZENO_DAEMON_SOCKET", daemon.socket_path())
-            .output()
-            .unwrap();
+        let output = own(&daemon, &config, args);
         (output.status.success(), format!("{output:?}"))
     };
     let (is_ok, said) = run(&["plugin", "check", home.to_str().unwrap()]);
@@ -564,6 +569,58 @@ fn a_persons_own_pane_type_reaches_the_daemon_with_the_modules_it_requires() {
         },
         (),
     );
+}
+
+#[test]
+fn a_type_is_described_with_what_a_caller_may_leave_out() {
+    use serde_json::Value;
+
+    let daemon = zeno_harness::Daemon::start_with_plugins(zeno_harness::built_daemon(), &[]);
+    let config = daemon.zeno_config();
+    let types = config.with_file_name("panes");
+    std::fs::create_dir_all(&types).unwrap();
+    let counter = "return { content = 'shell',
+        args = { from = { type = 'int', default = 0 }, label = 'string' },
+        fields = { count = { type = 'int', default = 0 }, note = 'string' },
+        open = function(view, args) view.fields.note = args.label end,
+        methods = { add = {
+          args = {
+            by = { type = 'int', default = 1 }, why = 'string',
+            at = { type = 'time', optional = true },
+          },
+          run = function(view, args) view.fields.count = view.fields.count + args.by end,
+        } } }";
+    std::fs::write(types.join("counter.lua"), counter).unwrap();
+    let run = |args: &[&str]| own(&daemon, &config, args);
+    let said = run(&["plugin", "reload", "--from-disk"]);
+    assert!(said.status.success(), "{said:?}");
+    let pane = zeno_harness::until_some("a pane of the type", || {
+        let new = ["pane", "new", "--no-window", "--type", "user.counter", "label=a", "--json"];
+        let made = run(&new);
+        let made: Value = serde_json::from_slice(&made.stdout).ok()?;
+        made["pane"].as_str().map(str::to_string)
+    });
+
+    let described = run(&["pane", "describe", &pane]);
+    let described = String::from_utf8(described.stdout).unwrap();
+    assert!(described.contains("add [at=time] [by=int] why=string"), "{described}");
+
+    let described = run(&["pane", "describe", &pane, "--json"]);
+    let described: Value = serde_json::from_slice(&described.stdout).unwrap();
+    let required = |params: &Value| -> Vec<(String, bool)> {
+        let params = params.as_array().unwrap().iter();
+        let required = |param: &Value| param["required"].as_bool().unwrap_or_default();
+        params.map(|param| (param["name"].as_str().unwrap().into(), required(param))).collect()
+    };
+    let named = |name: &str, is_required| (name.to_string(), is_required);
+    assert_eq!(required(&described["args"]), [named("from", false), named("label", true)]);
+    assert_eq!(required(&described["fields"]), [named("count", false), named("note", true)]);
+
+    let refused = run(&["pane", "call", &pane, "add"]);
+    let refused = String::from_utf8(refused.stderr).unwrap();
+    assert!(refused.contains("`add` takes [at=time] [by=int] why=string"), "{refused}");
+    let called = run(&["pane", "call", &pane, "add", "why=so"]);
+    assert!(called.status.success(), "{called:?}");
 }
 
 #[test]
