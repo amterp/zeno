@@ -8,19 +8,41 @@ use zeno_daemon_proto as proto;
 use zeno_harness::requests::{expect, session, snapshot};
 use zeno_harness::{Daemon, built_daemon, until};
 
+/// Each plugin's name and files.
+type Plugins<'a> = &'a [(&'a str, &'a [(&'a str, &'a str)])];
+
+const VIEWER: &[(&str, &str)] = &[
+    ("plugin.toml", "name = \"test\"\napi = \"0.3\"\n"),
+    ("init.lua", ""),
+    (
+        "panes/viewer.lua",
+        "return { content = 'shell', args = { file = { type = 'file', optional = true } } }",
+    ),
+];
+
 struct Linked {
     near: Daemon,
     far: Daemon,
     path: String,
 }
 
+fn panes(daemon: &Daemon) -> Vec<String> {
+    let held = snapshot(&mut daemon.connect()).panes;
+    held.into_iter().map(|held| held.pane).collect()
+}
+
 impl Linked {
     fn reaching(host: &str) -> Linked {
-        Linked::with_plugins(host, &[])
+        Linked::with_plugins(host, &[], &[])
     }
 
-    fn with_plugins(host: &str, plugins: &[(&str, &[(&str, &str)])]) -> Linked {
-        let far = Daemon::start_with_plugins(built_daemon(), plugins);
+    fn succeeds(&self, arguments: &[&str]) {
+        let output = self.zeno(arguments);
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    }
+
+    fn with_plugins(host: &str, near: Plugins, far: Plugins) -> Linked {
+        let far = Daemon::start_with_plugins(built_daemon(), far);
         std::os::unix::fs::symlink(
             concat!(env!("CARGO_MANIFEST_DIR"), "/../zeno-daemon/tests/fixtures/ssh-link"),
             far.root().join("ssh"),
@@ -29,8 +51,7 @@ impl Linked {
         let path = format!("{}:/usr/bin:/bin", far.root().display());
         let log = far.root().join("ssh-calls").display().to_string();
         let environment = [("PATH", path.as_str()), ("ZENO_TEST_SSH_LOG", log.as_str())];
-        let near =
-            Daemon::start_with_plugins_and_environment(built_daemon(), plugins, &environment);
+        let near = Daemon::start_with_plugins_and_environment(built_daemon(), near, &environment);
         let machine = proto::SshMachine {
             name: "devenv".to_string(),
             host: host.to_string(),
@@ -106,23 +127,14 @@ fn a_connected_machine_is_timed_and_can_be_reconnected() {
 /// that pane's machine for a type that opens somewhere else.
 #[test]
 fn a_floating_pane_of_a_type_opens_where_its_file_is() {
-    let viewer =
-        "return { content = 'shell', args = { file = { type = 'file', optional = true } } }";
-    let plugin = [
-        ("plugin.toml", "name = \"test\"\napi = \"0.3\"\n"),
-        ("init.lua", ""),
-        ("panes/viewer.lua", viewer),
-    ];
-    let linked = Linked::with_plugins("devenv", &[("test", &plugin)]);
+    let plugins: Plugins = &[("test", VIEWER)];
+    let linked = Linked::with_plugins("devenv", plugins, plugins);
     linked.once("connected");
-    let ok = |arguments: &[&str]| {
-        let output = linked.zeno(arguments);
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    };
+    let ok = |arguments: &[&str]| linked.succeeds(arguments);
     ok(&["window", "new"]);
-    let first = snapshot(&mut linked.near.connect()).panes[0].pane.clone();
+    let first = panes(&linked.near).remove(0);
 
-    let held = |daemon: &Daemon| snapshot(&mut daemon.connect()).panes.len();
+    let held = |daemon: &Daemon| panes(daemon).len();
     let before = (held(&linked.near), held(&linked.far));
     let placed = ["--pane", &first, "--floating", "--scope", "window"];
     let new = [&["pane", "new"], &placed[..], &["--type", "test.viewer"]].concat();
@@ -130,6 +142,23 @@ fn a_floating_pane_of_a_type_opens_where_its_file_is() {
     assert_eq!((held(&linked.near), held(&linked.far)), (before.0, before.1 + 1));
     ok(&new);
     assert_eq!((held(&linked.near), held(&linked.far)), (before.0 + 1, before.1 + 1));
+}
+
+#[test]
+fn a_floating_pane_can_be_of_a_type_that_only_the_machine_of_its_pane_has() {
+    let linked = Linked::with_plugins("devenv", &[], &[("test", VIEWER)]);
+    linked.once("connected");
+    linked.succeeds(&["window", "new"]);
+    let first = panes(&linked.near).remove(0);
+    let new = ["pane", "new", "--floating", "--scope", "window", "--pane"];
+    linked.succeeds(&[&new[..], &[&first, "--daemon", "devenv"]].concat());
+    let on_far = panes(&linked.far).remove(0);
+
+    linked.succeeds(&[&new[..], &[&on_far, "--type", "test.viewer"]].concat());
+    assert_eq!(panes(&linked.far).len(), 2);
+    let refused = linked.zeno(&[&new[..], &[&first, "--type", "test.viewer"]].concat());
+    let why = String::from_utf8_lossy(&refused.stderr);
+    assert!(!refused.status.success() && why.contains("test.viewer"), "{why}");
 }
 
 #[test]
