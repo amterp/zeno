@@ -149,7 +149,13 @@ fn a_canvas_is_announced_before_its_split_and_writes_publish_the_revision() {
     let Some(Detail::Created(created)) = opened.answer.detail else {
         panic!("expected a callsign");
     };
-    let events: Vec<_> = opened.events.iter().filter_map(|event| event.event.as_ref()).collect();
+    // A plugin may finish loading meanwhile, which is an event too.
+    let events: Vec<_> = opened
+        .events
+        .iter()
+        .filter_map(|event| event.event.as_ref())
+        .filter(|event| !matches!(event, Event::PluginActionsChanged(_)))
+        .collect();
     let [Event::PaneOpened(open), Event::TabChanged(_)] = events.as_slice() else {
         panic!("pane must open before its tab names it: {events:?}");
     };
