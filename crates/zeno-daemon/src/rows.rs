@@ -385,6 +385,17 @@ mod tests {
         assert!(frame.contains("\x1b[2;1H") && !frame.contains("one"), "{frame:?}");
     }
 
+    /// It is laid out again with each draw, while the screen is held.
+    #[test]
+    fn of_a_very_long_error_only_what_may_show_is_kept() {
+        let mut drawing = Drawing::default();
+        drawing.set_notice(Some(saying(Row::plain("é".repeat(1 << 20)))));
+        let kept = drawing.notice.as_ref().unwrap().said.spans[0].text.len();
+        assert!(kept <= 16 * 1024, "{kept} bytes");
+        let size = Size { cols: 20, rows: 10 };
+        assert_eq!(drawing.notice_laid(size).len(), 5);
+    }
+
     #[test]
     fn a_row_keeps_to_its_own_line_and_width() {
         let mut screen = Screen::for_tests(GRID);

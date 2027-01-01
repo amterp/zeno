@@ -96,6 +96,27 @@ fn a_long_row_goes_on_below_when_its_list_wraps() {
     assert_eq!(texts(&laid), ["abc", "def", "gh", "xy", "las", "t"]);
 }
 
+thread_local! {
+    static MOST_BYTES_READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn watched(text: &str) -> Vec<(&str, u8)> {
+    MOST_BYTES_READ.with(|most| most.set(most.get().max(text.len())));
+    one_cell_each(text)
+}
+
+#[test]
+fn of_a_long_text_only_what_may_show_is_laid_out() {
+    let long = "x".repeat(1 << 20);
+    for wrap in [true, false] {
+        let laid = frame(vec![listing(&[&long, "next"], 0, wrap)]).laid_out(size(20, 4), watched);
+        assert_eq!(laid.rows[0].text(), "x".repeat(20));
+        assert_eq!(laid.rows[3].text(), if wrap { "x".repeat(20) } else { String::new() });
+        let most = MOST_BYTES_READ.with(std::cell::Cell::take);
+        assert!(most < 20_000, "{most} bytes were cut into clusters for four short rows");
+    }
+}
+
 #[test]
 fn text_is_cut_and_wrapped_between_clusters_and_loses_control_characters() {
     fn two_each(text: &str) -> Vec<(&str, u8)> {

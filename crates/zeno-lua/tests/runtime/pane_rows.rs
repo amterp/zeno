@@ -936,6 +936,45 @@ fn what_a_type_s_lists_hold_is_limited() {
     assert_eq!(typed.rows(), [">a.rs", "b.rs", "c.md"]);
 }
 
+/// A table that is given many times takes little of Lua's memory, and would be copied each time.
+#[test]
+fn what_is_given_many_times_over_counts_each_time() {
+    let typed = Typed::new(
+        "local ui, long = require('zeno.ui'), ('x'):rep(128 * 1024)
+         local function many(what)
+           local all = {}
+           for at = 1, 1000 do all[at] = what end
+           return all
+         end
+         return { content = 'rows',
+           fields = { shows = { type = 'string', default = '' } },
+           open = function(view) view.scratch.list = zeno.list({ max_items = 1 }) end,
+           keys = {
+             s = function(view) view.scratch.list:set(many({ text = long })) end,
+             a = function(view) view.scratch.list:append(many({ text = long })) end,
+             l = function(view) view.fields.shows = 'lines' end,
+             r = function(view)
+               view.fields.shows = 'rows'
+               view.scratch.list:set({ { text = 'one' } })
+             end,
+           },
+           draw = function(view)
+             if view.fields.shows == 'lines' then return many(ui.line({ { long } })) end
+             return { ui.list({ id = 'list', source = view.scratch.list, empty = 'Nothing',
+               row = function() return many({ long }) end }) }
+           end }",
+    );
+    for (key, says) in [
+        ("s", "source:set: these items take more than the 64 MiB"),
+        ("a", "source:append: these items take more than the 64 MiB"),
+        ("l", "`draw` returned more than 16 MiB"),
+        ("r", "the rows on screen take more than 16 MiB"),
+    ] {
+        let said = typed.press(key).unwrap_or_else(|| panic!("`{key}` is too much"));
+        assert!(said.contains(says), "{key}: {said}");
+    }
+}
+
 /// The guide's example of a type that draws rows.
 #[test]
 fn the_type_in_the_guide_goes_through_directories() {
