@@ -1257,6 +1257,7 @@ fn window_actions(
         Ok((_, zeno_proto::Response { payload: Some(Payload::Failure(f)) })) => {
             Err(Trouble::Refused(f.reason))
         }
+        Err(trouble @ Trouble::Refused(_)) => Err(trouble),
         Ok(_) | Err(_) if socket.is_none() => Ok(None),
         Ok(_) => Err(Trouble::Unanswered("the window sent the wrong action list".to_string())),
         Err(trouble) => Err(trouble),

@@ -206,6 +206,14 @@ fn run_command<W: Write>(
         return report(&trouble, json, errors);
     }
 
+    if named.is_none()
+        && !no_window
+        && invocation.asking.may_pass_its_window_by()
+        && let Err(trouble) = dial::refuse_two_zenos(environment)
+    {
+        return report(&trouble, json, errors);
+    }
+
     let of_the_named;
     let daemons_environment = match &named {
         Some(socket) if invocation.asking.asks_a_pane_type() => {
@@ -662,6 +670,13 @@ fn run_command<W: Write>(
         }
     }
 
+    if named.is_none()
+        && !no_window
+        && workspace::verb(&request, false).is_some()
+        && let Err(trouble) = dial::refuse_two_zenos(environment)
+    {
+        return report(&trouble, json, errors);
+    }
     if (no_window || named.is_none())
         && let Some(answer) = workspace::answer(
             environment,

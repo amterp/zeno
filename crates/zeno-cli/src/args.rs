@@ -3242,6 +3242,25 @@ impl Asking {
         )
     }
 
+    /// Whether it asks a daemon without first finding its window, so that an environment naming two
+    /// Zenos has to be looked for.
+    pub(crate) fn may_pass_its_window_by(&self) -> bool {
+        self.asks_a_pane_type()
+            || (self.chosen_without_a_window().is_none()
+                && matches!(
+                    self,
+                    Asking::Action(_)
+                        | Asking::ChangeWindow { .. }
+                        | Asking::CloseWindow(_)
+                        | Asking::Lua(_)
+                        | Asking::MakeWindow(_)
+                        | Asking::Plugin(_)
+                        | Asking::ReopenWindow(_)
+                        | Asking::Schedule(_)
+                        | Asking::WorkspaceVerb { .. }
+                ))
+    }
+
     /// The command and the variable that says which Zeno it acts on, for one that acts on a daemon
     /// or a home without asking a window. `--socket` would otherwise be ignored, and the command
     /// carried out on the Zeno this runs in.
