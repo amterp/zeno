@@ -83,23 +83,38 @@ public final class KeyboardWindow: NSWindow {
     onModifiersChanged?(event.modifierFlags)
   }
 
-  private var isHandlingEvent = false
+  private var handled: NSEvent?
   fileprivate var isGivingKeyboard = false
 
   /// Refuses the keyboard to a web page that asks for it by itself, which WebKit does when the
   /// page focuses a field: somebody may be typing in another pane. A page that still loads behind
   /// the one it replaces asks too, and AppKit would take the keyboard from its holder before that
-  /// page's view refused it. Only a click or a key in this window and Zeno itself, by
+  /// page's view refused it. Only a click on the page, a key in this window and Zeno itself, by
   /// `giveKeyboard(to:)`, put it in a page. So may VoiceOver, whose request looks like the page's.
   public override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
     if let page = responder as? WKWebView,
       (firstResponder as? NSView)?.isDescendant(of: page) != true
     {
       let isMeant =
-        isHandlingEvent || isGivingKeyboard || NSWorkspace.shared.isVoiceOverEnabled
+        isGivingKeyboard || isHandlingInput(for: page) || NSWorkspace.shared.isVoiceOverEnabled
       guard page.acceptsFirstResponder, isMeant else { return false }
     }
     return super.makeFirstResponder(responder)
+  }
+
+  private func isHandlingInput(for page: WKWebView) -> Bool {
+    switch handled?.type {
+    case .keyDown, .keyUp: true
+    case .leftMouseDown, .rightMouseDown, .otherMouseDown:
+      handled.flatMap(view(under:))?.isDescendant(of: page) == true
+    default: false
+    }
+  }
+
+  private func view(under event: NSEvent) -> NSView? {
+    guard let root = contentView else { return nil }
+    let point = root.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow
+    return root.hitTest(point)
   }
 
   /// Takes the two buttons even over a program that asked for the mouse. No program in a pane
@@ -108,9 +123,9 @@ public final class KeyboardWindow: NSWindow {
   ///
   /// On the press, and the release is swallowed with it, so no view sees half a click.
   public override func sendEvent(_ event: NSEvent) {
-    let wasHandlingEvent = isHandlingEvent
-    isHandlingEvent = true
-    defer { isHandlingEvent = wasHandlingEvent }
+    let outer = handled
+    handled = event
+    defer { handled = outer }
     if event.type == .keyDown, onKeyDown?(event) == true { return }
     if event.type == .keyDown || event.type == .keyUp,
       let canvas = Self.canvas(containing: firstResponder as? NSView),
@@ -129,10 +144,8 @@ public final class KeyboardWindow: NSWindow {
   }
 
   private func takeDocumentClick(_ event: NSEvent) -> Bool {
-    guard event.type == .leftMouseDown || event.type == .rightMouseDown, let root = contentView
-    else { return false }
-    let point = root.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow
-    var current = root.hitTest(point)
+    guard event.type == .leftMouseDown || event.type == .rightMouseDown else { return false }
+    var current = view(under: event)
     while let view = current {
       if view is CanvasView || view is ConversationPaneView, let content = view as? PaneContent {
         content.onClick?()
