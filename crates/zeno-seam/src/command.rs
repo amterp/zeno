@@ -531,6 +531,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_relay_carries_what_running_a_plugins_action_asks_and_little_else() {
+        use daemon::session_request::Request as Asked;
+
+        let of_plugins =
+            zeno_proto::relay_daemon_control::Target::PluginDaemonId("devenv".to_string());
+        let allows = |asked| {
+            let session = daemon::SessionRequest { request: Some(asked) };
+            let service = Some(daemon::request::Service::Session(session));
+            relay_allows(&of_plugins, &daemon::Request { service, ..Default::default() })
+        };
+        let run = |caller: daemon::PluginCaller| {
+            Asked::RunPluginAction(daemon::RunPluginAction {
+                caller: caller.into(),
+                ..Default::default()
+            })
+        };
+        assert!(allows(Asked::ListPluginActions(daemon::ListPluginActions {})));
+        assert!(allows(run(daemon::PluginCaller::Cli)));
+        assert!(!allows(run(daemon::PluginCaller::Unspecified)));
+        assert!(!allows(Asked::PanesOnScreen(daemon::PanesOnScreen::default())));
+    }
+
+    #[test]
     fn a_request_is_named_by_its_kind_and_nothing_it_carries() {
         let read = Request::new(request::Payload::ReadPane(ReadPane {
             pane_id: "p1".to_string(),
