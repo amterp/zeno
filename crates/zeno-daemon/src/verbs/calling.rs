@@ -75,20 +75,21 @@ pub(crate) fn latest(
     call: Call,
     is_current: &dyn Fn() -> bool,
 ) -> Result<(), Reason> {
-    // The code of a pane is started and stopped under this lock, so a call that waited for it while
-    // that was done is an old one.
-    let session = shared.lock();
+    let calls = &shared.plugins.verbs().latest;
+    // Held until the call is kept or sent. Otherwise the code could be replaced just after it was
+    // looked at, and its call then take the place of a newer one from the code that followed.
+    let _turn = poison::lock(&calls.turn, "daemon.verbs.latest_turn");
     if !is_current() {
         return Err(Reason::Cannot);
     }
-    drop(session);
-    let verbs = shared.plugins.verbs();
-    verbs.latest.keep_or_run(pane, call, |call| latest_in(shared, pane, call))
+    calls.keep_or_run(pane, call, |call| latest_in(shared, pane, call))
 }
 
 /// What the daemon keeps of the calls that [`latest`] is asked for.
 #[derive(Debug, Default)]
 pub(super) struct LatestCalls {
+    /// Held by the one call that is being taken in. It is taken before any other lock.
+    turn: Mutex<()>,
     /// By the id that the caller drew for the pane.
     opening: Mutex<BTreeMap<String, Opening>>,
     /// The panes, methods and reasons that a dropped call was logged for.
