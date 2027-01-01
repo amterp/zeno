@@ -1,6 +1,7 @@
 //! Where a list's items come from.
 
 use std::any::Any;
+use std::borrow::Cow;
 use std::fmt::Debug;
 use std::sync::Arc;
 
@@ -8,6 +9,7 @@ use serde_json::{Value as Json, json};
 use zeno_core::file_ref::FileRef;
 
 use crate::JsonMap;
+use crate::row::Row;
 
 /// The items of one list, wherever they are. The source keeps them in order and filters them, and
 /// only the few that are asked for leave it.
@@ -182,6 +184,15 @@ impl Key {
             Key::File(file) => serde_json::to_value(file).unwrap_or_default(),
         }
     }
+
+    /// The key as a filter reads it, which for a file is its path.
+    pub(crate) fn text(&self) -> Cow<'_, str> {
+        match self {
+            Key::Number(number) => number.to_string().into(),
+            Key::Text(text) => text.into(),
+            Key::File(file) => file.path.as_str().into(),
+        }
+    }
 }
 
 /// One item of a list.
@@ -193,6 +204,26 @@ pub enum Item {
     Line { number: i64, text: String, cut: bool },
     /// What a type gave.
     Given { key: Key, value: Arc<JsonMap> },
+    /// What a type gave with its row.
+    Made(Arc<Made>),
+}
+
+/// An item whose row its type made already.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Made {
+    pub key: Key,
+    pub row: Row,
+    /// What a filter searches. Without it, the key.
+    pub text: Option<String>,
+    /// The item as other panes see it. Without it, its key and its text.
+    pub value: Option<Arc<JsonMap>>,
+}
+
+impl Made {
+    /// What a filter searches.
+    pub(crate) fn text(&self) -> Cow<'_, str> {
+        self.text.as_deref().map_or_else(|| self.key.text(), Cow::Borrowed)
+    }
 }
 
 impl Item {
@@ -201,6 +232,15 @@ impl Item {
             Item::Entry { file, .. } => Key::File(file.clone()),
             Item::Line { number, .. } => Key::Number(*number),
             Item::Given { key, .. } => key.clone(),
+            Item::Made(made) => made.key.clone(),
+        }
+    }
+
+    /// The row that came with the item.
+    pub fn made_row(&self) -> Option<&Row> {
+        match self {
+            Item::Made(made) => Some(&made.row),
+            Item::Entry { .. } | Item::Line { .. } | Item::Given { .. } => None,
         }
     }
 
@@ -218,6 +258,10 @@ impl Item {
                 json!({ "number": number, "text": text, "cut": cut })
             }
             Item::Given { value, .. } => Json::Object(JsonMap::clone(value)),
+            Item::Made(made) => match &made.value {
+                Some(value) => Json::Object(JsonMap::clone(value)),
+                None => json!({ "key": made.key.to_json(), "text": made.text() }),
+            },
         }
     }
 }

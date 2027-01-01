@@ -32,7 +32,7 @@ pub use layout::{Clusters, Laid, LaidRow, Placed, Under, one_cell_each};
 pub use memory::{Kept, ListOf, MemoryList, Room};
 pub use piece::{Align, Column, Cut, Input, List, Piece};
 pub use row::{Color, NamedColor, Row, Span, Style};
-pub use source::{Asked, At, From, Item, Key, ListSource, Page, Paged, Shown, State, Ticket};
+pub use source::{Asked, At, From, Item, Key, ListSource, Made, Page, Paged, Shown, State, Ticket};
 
 /// A pane's fields, by name.
 pub type JsonMap = serde_json::Map<String, serde_json::Value>;

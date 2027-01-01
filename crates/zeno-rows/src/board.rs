@@ -270,6 +270,12 @@ impl Board {
         })
     }
 
+    /// Whether [`Board::command`] knows a command, whatever list it is for.
+    pub fn is_command(command: &str) -> bool {
+        let verb = command.split_once('.').map_or(command, |(_, verb)| verb);
+        Move::ALL.iter().any(|(_, name, _)| *name == verb)
+    }
+
     /// Runs a command: `down` for the list that has the keys, `files.down` for a list by its id.
     pub fn command(&mut self, command: &str, fields: &mut JsonMap) -> Result<(), String> {
         let (id, step) = read_command(command)?;

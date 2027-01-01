@@ -230,7 +230,7 @@ impl Given {
     ) -> Result<Option<String>, String> {
         let Some(field) = self.string(name)? else { return Ok(None) };
         if let Some(pane) = pane {
-            let checked = pane.field(&field).and_then(|field| holds.check(field));
+            let checked = pane.declaration.field(&field).and_then(|field| holds.check(field));
             checked.map_err(|why| self.at(&format!("`{name}`: {why}")))?;
         }
         Ok(Some(field))

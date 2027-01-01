@@ -152,7 +152,7 @@ fn page_of(items: &[Item], asked: &Asked) -> Result<Page, String> {
             Item::Entry { name: text, .. } | Item::Line { text, .. } => {
                 searches.iter().all(|search| search.is_in(text.as_bytes()))
             }
-            Item::Given { .. } => false,
+            Item::Given { .. } | Item::Made(_) => false,
         };
         let found = items.iter().enumerate().filter(|(_, item)| holds(item));
         Some(found.map(|(position, _)| position).collect::<Vec<_>>())
@@ -295,7 +295,7 @@ mod tests {
     fn text_of(item: &Item) -> String {
         match item {
             Item::Entry { name: text, .. } | Item::Line { text, .. } => text.clone(),
-            Item::Given { .. } => panic!("a list of files has {item:?}"),
+            Item::Given { .. } | Item::Made(_) => panic!("a list of files has {item:?}"),
         }
     }
 

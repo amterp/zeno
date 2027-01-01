@@ -17,10 +17,9 @@ use zeno_core::names::{Mint, Minter};
 use zeno_rows::{Board, Frame, List, Outcome, Piece, Room, Size};
 
 use crate::breaker::Breaker;
-use crate::command::Param;
 use crate::convert::{json_to_lua, lua_to_json, map_to_lua};
 use crate::crew::{Lane, Seat};
-use crate::declaration::{Declaration, check_message};
+use crate::declaration::Declaration;
 use crate::host::{Json, JsonMap};
 use crate::instance::{Fault, Handler, Instance, Task};
 use crate::pane_code::{Answer, Behavior, Call, CallEnd, Emitted, Queued, Sink, Told, Update};
@@ -182,7 +181,7 @@ pub(crate) struct PaneShared {
     pub(crate) pane: String,
     type_name: String,
     path: String,
-    declaration: Arc<Declaration>,
+    pub(crate) declaration: Arc<Declaration>,
     pub(crate) sink: Arc<dyn Sink>,
     held: Mutex<Held>,
     waits: Mutex<Waits>,
@@ -330,20 +329,8 @@ impl PaneShared {
         self.held().opened.iter().any(|opened| opened == pane)
     }
 
-    pub(crate) fn field(&self, name: &str) -> Result<&Param, String> {
-        let fields = &self.declaration.fields;
-        fields.iter().find(|field| field.name == name).ok_or_else(|| {
-            let known = fields.iter().map(|field| field.name.as_str()).collect::<Vec<_>>();
-            if known.is_empty() {
-                format!("the type declares no `{name}`: give it `fields = {{ {name} = ... }}`")
-            } else {
-                format!("the type declares no field `{name}`, only {}", known.join(", "))
-            }
-        })
-    }
-
     fn set_field(&self, name: &str, value: &Json) -> Result<(), String> {
-        let field = self.field(name)?;
+        let field = self.declaration.field(name)?;
         let value = match value {
             Json::Null => field.default.clone(),
             value => Some(field.fits(value)?),
@@ -375,45 +362,22 @@ impl PaneShared {
     }
 
     fn emit(&self, name: &str, value: &Json) -> Result<(), String> {
-        let events = &self.declaration.events;
-        let Some(event) = events.iter().find(|event| event.name == name) else {
-            return Err(format!(
-                "view:emit: the type declares no event `{name}`: add it to `events`"
-            ));
-        };
         let value = match value {
             Json::Null => JsonMap::new(),
             Json::Object(value) => value.clone(),
             _ => return Err(format!("view:emit: the value of `{name}` is a table of names")),
         };
-        let value = fit_all(&event.fields, value).map_err(|wrong| format!("view:emit: {wrong}"))?;
-        check_message(&format!("the event `{name}`"), &Json::Object(value.clone()))?;
-        self.changing()?.events.push(Emitted { name: name.to_string(), value });
+        let event = self.declaration.event(name, value);
+        let event = event.map_err(|wrong| format!("view:emit: {wrong}"))?;
+        self.changing()?.events.push(event);
         Ok(())
-    }
-
-    /// The fields a pane starts with: those it saved that still fit, and a default for the rest.
-    /// Also names those that did not fit or that the type no longer has.
-    fn starting_fields(&self, saved: &JsonMap) -> (JsonMap, Vec<String>) {
-        let mut fields = JsonMap::new();
-        let mut dropped: Vec<_> =
-            saved.keys().filter(|name| self.field(name).is_err()).cloned().collect();
-        for field in &self.declaration.fields {
-            let kept = saved.get(&field.name).and_then(|value| {
-                field.fits(value).inspect_err(|_| dropped.push(field.name.clone())).ok()
-            });
-            if let Some(value) = kept.or_else(|| field.default.clone()) {
-                fields.insert(field.name.clone(), value);
-            }
-        }
-        (fields, dropped)
     }
 
     /// Refuses a key that a list has put in a field that cannot hold it.
     fn check_keys(&self, list: &List, fields: &JsonMap) -> Result<(), String> {
         for name in [&list.selected, &list.top].into_iter().flatten() {
             if let Some(key) = fields.get(name) {
-                self.field(name)?.fits(key).map_err(|wrong| {
+                self.declaration.field(name)?.fits(key).map_err(|wrong| {
                     format!("the list `{}` puts the key of an item in a field: {wrong}", list.id)
                 })?;
             }
@@ -424,13 +388,10 @@ impl PaneShared {
     /// What is wrong with the fields a handler left.
     fn check(&self, handler: &str, most_bytes: usize) -> Result<(), String> {
         let held = self.held();
-        let missing =
-            |field: &&Param| field.required && !held.fields.contains_key(field.name.as_str());
-        if let Some(field) = self.declaration.fields.iter().find(missing) {
+        if let Some(field) = self.declaration.missing(&held.fields) {
             return Err(format!(
-                "the field `{}` has no value after `{handler}`: set it, give it a `default`, or \
-                 make it `optional`",
-                field.name
+                "the field `{field}` has no value after `{handler}`: set it, give it a `default`, \
+                 or make it `optional`"
             ));
         }
         let bytes = Json::Object(held.fields.clone()).to_string().len();
@@ -441,25 +402,6 @@ impl PaneShared {
             ));
         }
         Ok(())
-    }
-}
-
-/// `given` as `params` declare it, with each default filled in. Unlike words from a command line,
-/// a value has to be of its type already.
-fn fit_all(params: &[Param], mut given: JsonMap) -> Result<JsonMap, String> {
-    let mut fitting = JsonMap::new();
-    for param in params {
-        let value = given.remove(&param.name).filter(|value| !value.is_null());
-        let value = value.map(|value| param.fits(&value)).transpose()?;
-        match value.or_else(|| param.default.clone()) {
-            Some(value) => drop(fitting.insert(param.name.clone(), value)),
-            None if param.required => return Err(format!("`{}` is missing", param.name)),
-            None => {}
-        }
-    }
-    match given.keys().next() {
-        Some(unknown) => Err(format!("`{unknown}` is not declared")),
-        None => Ok(fitting),
     }
 }
 
@@ -501,7 +443,7 @@ pub(crate) fn register_view(lua: &Lua, raw: &Table, pane: &Arc<PaneShared>) -> m
     view.set(
         "field",
         located(lua, move |lua, name: String| {
-            this.field(&name).map_err(wrong)?;
+            this.declaration.field(&name).map_err(wrong)?;
             let value = this.held().fields.get(&name).cloned();
             value.map_or(Ok(Value::Nil), |value| json_to_lua(lua, &value))
         })?,
@@ -835,7 +777,7 @@ impl Instance {
         size: Option<Size>,
     ) {
         let Some(run) = &mut self.pane else { return };
-        let (fields, dropped) = run.shared.starting_fields(&saved);
+        let (fields, dropped) = run.shared.declaration.starting_fields(&saved);
         let board = run
             .functions
             .draw

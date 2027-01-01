@@ -20,6 +20,7 @@ members = [
     "crates/zeno-latency",
     "crates/zeno-lua",
     "crates/zeno-msg",
+    "crates/zeno-pane-program",
     "crates/zeno-perf",
     "crates/zeno-proto",
     "crates/zeno-rows",
@@ -53,6 +54,7 @@ zeno-frame = { path = "crates/zeno-frame" }
 zeno-harness = { path = "crates/zeno-harness" }
 zeno-lua = { path = "crates/zeno-lua" }
 zeno-msg = { path = "crates/zeno-msg" }
+zeno-pane-program = { path = "crates/zeno-pane-program" }
 zeno-proto = { path = "crates/zeno-proto" }
 zeno-rows = { path = "crates/zeno-rows" }
 zeno-seam = { path = "crates/zeno-seam" }
