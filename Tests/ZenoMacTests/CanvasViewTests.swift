@@ -933,6 +933,25 @@ struct CanvasViewTests {
     #expect(browser.screenshots == 3)
   }
 
+  @Test("a canvas with nothing written asks for no page until the first write")
+  func anEmptyCanvasAsksForNothing() async throws {
+    let source = TestCanvasSource()
+    let browser = TestCanvasBrowser()
+    let canvas = makeCanvas(source, browser, revision: 0)
+    defer { canvas.tearDown() }
+    source.notify(0, reset: true)
+    canvas.daemonReturned()
+    await #expect(throws: CanvasRefusal(reason: "nothing is written to the canvas yet")) {
+      try await canvas.screenshot(fullPage: false)
+    }
+
+    source.notify(1)
+    await until("the fetch") { !source.requested.isEmpty }
+    #expect(source.requested == [1])
+    try source.answer(1, with: page(1, kind: .html))
+    await until("the page to show") { canvas.title == "Page 1" }
+  }
+
   @Test("a scroll is refused until the page shows, then says where the browser's page is")
   func scrollWaitsForThePage() async throws {
     let source = TestCanvasSource()
@@ -1794,11 +1813,11 @@ struct CanvasViewTests {
   private func makeCanvas(
     _ source: TestCanvasSource, _ browser: TestCanvasBrowser,
     now: @escaping () -> ContinuousClock.Instant = { .now },
-    title: String = "Opening",
+    title: String = "Opening", revision: UInt64 = 1,
     open: @escaping (URL) -> Void = { _ in }
   ) -> CanvasView {
     CanvasView(
-      pane: canvasPane, revision: 1, title: title, source: source,
+      pane: canvasPane, revision: revision, title: title, source: source,
       terminalAppearance: Appearance(), browser: browser, now: now, openLink: open)
   }
 }

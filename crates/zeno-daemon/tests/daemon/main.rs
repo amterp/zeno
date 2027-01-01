@@ -111,6 +111,7 @@ mod verbs;
 mod verbs_cases;
 mod waits;
 mod watch;
+mod web_types;
 mod window_asks;
 mod window_float;
 mod work;

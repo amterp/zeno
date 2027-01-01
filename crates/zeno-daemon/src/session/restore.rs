@@ -10,7 +10,7 @@ use zeno_core::fields;
 use zeno_core::telemetry::event::{ErrorCode, Subsystem};
 use zeno_daemon_proto as proto;
 
-use crate::canvas::{Document, Store};
+use crate::canvas::{self, Document, Store};
 use crate::clock;
 use crate::pane::{Pane, PaneBody};
 use crate::persist::{self, Tab};
@@ -344,10 +344,10 @@ pub(super) fn saved_pane(pane: &Pane, keep_post_history: bool) -> persist::Pane 
         callsign: pane.record.callsign.clone(),
         cwd: PathBuf::from(&pane.record.directory),
         grid: terminal.map(|terminal| terminal.io.grid()),
-        canvas: pane
-            .record
-            .canvas()
-            .map(|canvas| persist::Canvas { opened_by: canvas.opened_by.clone() }),
+        canvas: pane.record.canvas().map(|canvas| persist::Canvas {
+            opened_by: canvas.opened_by.clone(),
+            is_empty: canvas.revision == 0,
+        }),
         conversation: pane.record.conversation().cloned(),
         rows: match &pane.body {
             PaneBody::Rows(screen) => Some(persist::Rows { grid: screen.grid() }),
@@ -375,19 +375,22 @@ pub(super) fn saved_pane(pane: &Pane, keep_post_history: bool) -> persist::Pane 
 }
 
 impl Programless {
-    /// A saved pane that runs no program, showing `document` when it is a canvas.
+    /// A saved pane that runs no program, showing `document` when it is a canvas with one.
     pub(crate) fn saved(saved: &persist::Pane, document: Option<&Document>) -> Programless {
         use proto::pane::Kind;
-        let kind =
-            if let Some(conversation) = &saved.conversation {
-                Some(Kind::Conversation(conversation.clone()))
-            } else if saved.rows.is_some() {
-                Some(Kind::Rows(proto::Rows {}))
-            } else {
-                saved.canvas.as_ref().zip(document).map(|(canvas, document)| {
-                    Kind::Canvas(document.metadata(canvas.opened_by.clone()))
+        let kind = if let Some(conversation) = &saved.conversation {
+            Some(Kind::Conversation(conversation.clone()))
+        } else if saved.rows.is_some() {
+            Some(Kind::Rows(proto::Rows {}))
+        } else {
+            saved.canvas.as_ref().map(|canvas| {
+                let opened_by = canvas.opened_by.clone();
+                Kind::Canvas(match document {
+                    Some(document) => document.metadata(opened_by),
+                    None => canvas::nothing_written(opened_by),
                 })
-            };
+            })
+        };
         let title = saved.conversation.as_ref().map(|conversation| conversation.group.clone());
         let record = proto::Pane {
             pane: saved.name.clone(),
@@ -419,7 +422,11 @@ pub(crate) fn saved_document(
     saved: &persist::Pane,
     canvases: &Store,
 ) -> std::io::Result<Option<Document>> {
-    saved.canvas.is_some().then(|| canvases.read(&saved.name)).transpose()
+    let Some(canvas) = &saved.canvas else { return Ok(None) };
+    match canvases.read(&saved.name) {
+        Err(error) if canvas.is_empty && error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        read => read.map(Some),
+    }
 }
 
 /// How long a restore holding a resume waits for the first manifests, which take tens of

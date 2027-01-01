@@ -293,7 +293,8 @@ One entry per pane every followed daemon holds, on screen or not, whichever wind
   and such a pane refuses terminal commands. Read `content` to learn whether you can type into a
   pane, and `type` to find the panes of one type. `zeno docs pane-types` says how to use one.
 - `canvas` - a canvas pane's document metadata, with `kind`, `title`, and `revision`. Use
-  `zeno canvas read` to get its document.
+  `zeno canvas read` to get its document. Before the first write to a pane whose type holds a page,
+  `revision` is 0 and `kind` is null.
 - `subtitle` - what its agent is working on, empty when there is nothing worth a second line.
 - `state` - `working`, `blocked`, `stuck`, `waiting`, `idle`, `done`, `crashed`, `unknown`, or
   `unreachable`. On a recognized agent pane, `zeno pane wait --until` follows this detector state.

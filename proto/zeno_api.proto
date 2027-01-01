@@ -2599,7 +2599,8 @@ message SessionTranscript {
 
 // A canvas's metadata. Use ReadCanvas for its document.
 message Canvas {
-  // Revision 1 is the original document. Each replacement advances it by one.
+  // Revision 1 is the original document. Each replacement advances it by one. Since 0.18 it is 0,
+  // with no kind, for a pane made from its type before anything is written to it.
   uint64 revision = 1;
   CanvasKind kind = 2;
   string title = 3;

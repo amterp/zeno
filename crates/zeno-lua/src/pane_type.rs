@@ -331,10 +331,16 @@ fn take_apart(table: &Table) -> Result<TypeTable, String> {
             "`draw` gives rows, and only a type with `content = \"rows\"` holds them".into()
         );
     }
-    if holds_rows && given.contains_key("run") {
-        return Err(
-            "`run` is the first command of a shell, and a type that holds rows has none".into()
-        );
+    if content != Content::Shell && given.contains_key("run") {
+        return Err(format!(
+            "`run` is the first command of a shell, and a type that holds {} has none",
+            content.as_str()
+        ));
+    }
+    if content == Content::Web && functions.resized.is_some() {
+        return Err("`resized` runs for new columns and rows, and a type that holds web has \
+                    neither: its page is told of its own size"
+            .into());
     }
     let run = match given.remove("run") {
         None => None,
@@ -459,17 +465,12 @@ fn bind(keys: BTreeMap<String, Value>, functions: &mut Functions) -> Result<(), 
     Ok(())
 }
 
-/// The one place that says which contents a type in Lua may have.
 fn content_of(given: Option<Value>) -> Result<Content, String> {
     let wanted = "`content` says what the type's panes hold: \"shell\", \"rows\" or \"web\"";
     let Some(Value::String(word)) = given else { return Err(wanted.to_string()) };
     let word = word.to_string_lossy();
     match Content::parse(&word) {
-        Some(content @ (Content::Shell | Content::Rows)) => Ok(content),
-        Some(Content::Web) => Err(format!(
-            "this version has no pane types that hold {word} yet: `content` can be \"shell\" or \
-             \"rows\""
-        )),
+        Some(content @ (Content::Shell | Content::Rows | Content::Web)) => Ok(content),
         Some(Content::Conversation) | None => Err(format!("{wanted}, and is {word:?}")),
     }
 }

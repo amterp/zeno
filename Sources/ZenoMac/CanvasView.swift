@@ -329,6 +329,7 @@ final class CanvasView: NSView, PaneContent {
   private var stopObserving: (@MainActor () -> Void)?
   private var work: Task<Void, Never>?
   private var loading = false
+  /// The newest revision this view was told of, which is 0 before the canvas's first write.
   private var latest: UInt64?
   /// Whether the newest page could not be read from its daemon, which leaves the error on
   /// screen: no later revision is coming to replace it.
@@ -629,6 +630,9 @@ final class CanvasView: NSView, PaneContent {
     _ ask: () async throws -> Answer
   ) async throws -> Answer {
     guard !closed else { throw CanvasRefusal(reason: "the canvas closed") }
+    guard latest != 0 else {
+      throw CanvasRefusal(reason: "nothing is written to the canvas yet")
+    }
     guard displayed != nil else {
       throw CanvasRefusal(
         reason: readFailed
@@ -698,7 +702,7 @@ final class CanvasView: NSView, PaneContent {
   }
 
   private func fetchIfIdle() {
-    guard !closed, work == nil, let revision = latest else { return }
+    guard !closed, work == nil, let revision = latest, revision > 0 else { return }
     if let processRecovery, processRecovery.revision == revision, processRecovery.exhausted {
       return
     }

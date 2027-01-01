@@ -2218,7 +2218,7 @@ fn with_pane(
         Some(Kind::Rows(_)) => Content::Rows.as_str().into(),
         Some(Kind::Canvas(canvas)) => {
             row["canvas"] = json!({
-                "kind": canvas_kind(canvas.kind()),
+                "kind": (canvas.revision > 0).then(|| canvas_kind(canvas.kind())),
                 "title": canvas.title,
                 "revision": canvas.revision,
             });

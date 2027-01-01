@@ -509,6 +509,7 @@ return {
 - **A type writes its page with the canvas calls that plugins have today.** The document store, the
   revisions, the navigation strip, `localhost` forwarding from an SSH machine and screenshots come with the
   content. The pane is empty until the first write, and a write that is refused leaves what was there.
+- **It has no `draw`, `run` or `resized`**, and `view.size` is nil: a page has no rows, no shell and no columns.
 - **Zeno knows nothing about the server.** A handoff ends what `zeno.spawn` started, and `open` starts it
   again. A server that must outlast an upgrade belongs in an ordinary terminal pane.
 - **`canvas_policy` applies to every load.** Starting a server gives its page no exemption.

@@ -645,8 +645,8 @@ the file is right again, open panes keep what they hold and the keys that the ty
 keys do not fall through to the shell. When the plugin is off, does not load or is gone, its types go
 with it, and the keys are the shell's again.
 
-`content` is `"shell"` for a terminal and `"rows"` for rows that the type draws. A type that asks for `web` is
-refused by that name so far.
+`content` is `"shell"` for a terminal, `"rows"` for rows that the type draws and `"web"` for a page that it
+writes, as `zeno canvas write` does.
 
 **A pane opens on the machine its files are on.** When whoever opens it names no machine, that is the one
 machine that all its `file` arguments are on, so its programs work beside them. A pane with no files, or
@@ -927,6 +927,42 @@ returned that piece. The handler fails when `draw` then does not return it.
 **A mistake in a piece is an error at the line that made it**, and one in `row` names the list and the item's key.
 `draw` and `row` share one circuit breaker. When it opens, the type stops: the pane keeps its last rows and says why
 until its code starts again. A handler that fails takes back what it put in the type's lists too.
+
+#### A type on a page
+
+**With `content = "web"` the type writes its page with `zeno.canvas.write(view.pane, document)`**, which takes any
+document a canvas takes. This one shows a server that somebody else runs, and its method sends it to another path:
+
+```lua
+return {
+  content = "web",
+  args = { url = "string" },
+  fields = { url = { type = "string", default = "" } },
+  open = function(view, args)
+    if view.fields.url == "" then view.fields.url = args.url end
+    if not zeno.pane(view.pane).canvas then
+      zeno.canvas.write(view.pane, { kind = "url", url = view.fields.url })
+    end
+  end,
+  title = function(view) return view.fields.url end,
+  methods = {
+    go = { args = { path = "string" }, run = function(view, args)
+      local url = view.fields.url:match("^%a+://[^/]+") .. args.path
+      local written = zeno.canvas.write(view.pane, { kind = "url", url = url, await = true })
+      if written.outcome ~= "done" then view:fail("The page was not changed.") end
+    end },
+  },
+}
+```
+
+- **The pane is empty until the first write.** `zeno.pane(view.pane).canvas` is nil until then, so `open` can tell a new
+  pane from one that a restart brought back with its page. `zeno canvas read` and `screenshot` refuse an empty pane.
+- **The page stays up while the type's code stops, starts again or fails.** A write that is refused leaves it too.
+- **A type on a page has no `draw` and no `run`**, which are for rows and a shell. It has no `resized` and its
+  `view.size` is nil, since a page is told its own size and has no columns.
+- Such a pane is made from its type by `zeno pane new --type`, `zeno.pane.new`, `view:open_pane` and the API. It runs no
+  program, so it takes no directory, command, first prompt or parent.
+- The page itself cannot call the type's methods.
 
 ## HTML canvas events
 

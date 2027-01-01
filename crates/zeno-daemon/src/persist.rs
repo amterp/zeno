@@ -609,6 +609,9 @@ fn empty_path(path: &Path) -> bool {
 pub(crate) struct Canvas {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) opened_by: Option<String>,
+    /// Whether nothing was written to it when this was saved, so that it may have no file.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) is_empty: bool,
 }
 
 /// The command that starts a pane's agent session again after a restart: the agent's manifest's

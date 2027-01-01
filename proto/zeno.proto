@@ -2032,6 +2032,7 @@ enum CanvasKind {
 }
 
 message CanvasInfo {
+  // 0, with no kind, before the first write to a pane made from its type.
   uint64 revision = 1;
   CanvasKind kind = 2;
   string title = 3;
