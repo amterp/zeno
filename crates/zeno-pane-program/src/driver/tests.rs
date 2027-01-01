@@ -742,6 +742,36 @@ fn a_program_hears_of_dropped_files_and_the_item_under_them() {
 }
 
 #[test]
+fn the_person_can_be_asked_about_what_they_dropped() {
+    let mut run = Run::opened();
+    run.says(showing(1, &["fig", "plum"]));
+    run.takes_a_file_on(1);
+    let (mut shell, _) = Run::of(Content::Shell, opening(json!({}), None));
+    shell.driver.tell(Told::Drop { files: a_file() }).unwrap();
+    for mut run in [run, shell] {
+        let drop = run.hears().pop().unwrap();
+        assert_eq!(drop["type"], "drop");
+        let asks = json!({
+            "type": "confirm", "id": 1, "during": drop["seq"], "title": "Replace it?", "confirm": "Replace",
+        });
+        assert!(matches!(run.asks(asks), Work::Ask(_)));
+    }
+}
+
+#[test]
+fn a_drop_waits_for_the_list_to_move() {
+    let mut run = at_the_first_of_many();
+    run.presses("end");
+    run.takes_a_file_on(1);
+    let heard = run.hears();
+    let [ask] = &heard[..] else { panic!("{heard:?}") };
+    run.says(page(ask, 982));
+    let heard = run.hears();
+    assert_eq!((&heard[0]["type"], &heard[1]["type"]), (&json!("changed"), &json!("drop")));
+    assert_eq!(heard[1]["item"], "n1", "the one that it was dropped on");
+}
+
+#[test]
 fn a_program_hears_where_the_rows_of_a_list_put_its_end() {
     let mut run = Run::opened();
     let keys: Vec<String> =
