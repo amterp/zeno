@@ -323,6 +323,7 @@ const UI: &[Item] = items![
     V14 "ui.line" "(row)" "One row: a list of parts, each a table with its text first and any of `fg`, `bg`, `bold`, `dim`, `link` and `file`, such as `{ { \"M \", fg = \"yellow\" }, { path } }`. A color is one of the theme's, such as `red` or `bright_red`, or `#a42e80`. The row also takes `right`, a list of parts at the right edge, and `file` and `link` for all of it. A part that is nil or false is empty.";
     V14 "ui.input" "(options)" "One line of text that a person edits. Options are `id`, `field`, the name of a `string` field, `prompt`, text or a list of parts, `submit`, a `function(view, text)` for Return, and `cancel`, a `function(view)` for Esc.";
     V14 "ui.list" "(options)" "A row for each item of a list.";
+    V14 "ui.printable" "(text)" "The text with each control character written out, a line break as `\\n`, and bytes that are not UTF-8 as `\u{FFFD}`. Rows and titles leave control characters out, so use it for text that may hold one and has to show it, such as a file's name.";
 ];
 
 const UI_LIST: &[Item] = items![
@@ -1059,10 +1060,14 @@ mod tests {
             let lines = text.lines().filter_map(move |line| line.trim().strip_prefix(before));
             lines.filter_map(|rest| Some(rest.split_once('"')?.0)).collect()
         };
-        let made = added(include_str!("pane_ui.rs"), "add(\"");
-        assert_eq!(made, ["line", "input", "list"]);
+        let made = include_str!("pane_ui.rs");
+        let (pieces, others) = (added(made, "add(\""), added(made, "ui.set(\""));
+        assert_eq!(
+            (&pieces[..], &others[..]),
+            (&["line", "input", "list"][..], &["printable"][..])
+        );
         let described = UI.iter().filter_map(|row| row.name.strip_prefix("ui."));
-        assert_eq!(made, described.collect::<Vec<_>>());
+        assert_eq!([pieces, others].concat(), described.collect::<Vec<_>>());
     }
 
     fn table_fields(reference: &str, record: &str) -> BTreeSet<String> {

@@ -258,11 +258,11 @@ return {
 
   changed = { root = list_root },
 
-  title = function(view) return view.fields.root.path:match("[^/]+$") or "/" end,
+  title = function(view) return ui.printable(view.fields.root.path:match("[^/]+$") or "/") end,
 
   draw = function(view)
     return {
-      ui.line { { view.fields.root.path, bold = true }, cut = "start" },
+      ui.line { { ui.printable(view.fields.root.path), bold = true }, cut = "start" },
       ui.list {
         id = "entries",
         source = view.scratch.entries,
@@ -270,7 +270,7 @@ return {
         filter = "filter",
         empty = "Nothing here",
         row = function(entry)
-          return { { entry.name, fg = entry.directory and "blue" }, file = entry.file }
+          return { { ui.printable(entry.name), fg = entry.directory and "blue" }, file = entry.file }
         end,
       },
     }
@@ -296,6 +296,7 @@ return {
   list of the new directory follows from that.
 - `row` gives the row of one item, as a list of parts that each have a text and perhaps a color. Its
   `file` says what the row stands for. With it, the row can be dragged to another pane or to the Finder.
+- A file's name may hold a line break, which a row leaves out. `ui.printable` writes it as `\n`.
 - A row that is too long loses its end. `cut = "start"` takes the start of the path instead, so the name of
   the directory stays.
 
@@ -329,7 +330,7 @@ return {
 
   changed = { file = open_file },
 
-  title = function(view) return view.fields.file.path:match("[^/]+$") end,
+  title = function(view) return ui.printable(view.fields.file.path:match("[^/]+$")) end,
 
   draw = function(view)
     return {
@@ -439,11 +440,11 @@ return {
 
   changed = { root = list_root, selected = show_selected },
 
-  title = function(view) return view.fields.root.path:match("[^/]+$") or "/" end,
+  title = function(view) return ui.printable(view.fields.root.path:match("[^/]+$") or "/") end,
 
   draw = function(view)
     return {
-      ui.line { { view.fields.root.path, bold = true }, cut = "start" },
+      ui.line { { ui.printable(view.fields.root.path), bold = true }, cut = "start" },
       ui.list {
         id = "entries",
         source = view.scratch.entries,
@@ -451,7 +452,7 @@ return {
         filter = "filter",
         empty = "Nothing here",
         row = function(entry)
-          return { { entry.name, fg = entry.directory and "blue" }, file = entry.file }
+          return { { ui.printable(entry.name), fg = entry.directory and "blue" }, file = entry.file }
         end,
       },
     }

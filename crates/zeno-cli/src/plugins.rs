@@ -21,6 +21,7 @@ use serde_json::{Value, json};
 use zeno_core::diagnostics::clock;
 use zeno_daemon_proto::{self as daemon_proto, ConnectionKind};
 use zeno_lua::loader::PluginSource;
+pub(crate) use zeno_lua::printable;
 
 use crate::args::{ActionTask, PluginSort, PluginTask};
 use crate::render::NAME;
@@ -818,19 +819,6 @@ fn diagnostic_lines(report: &daemon_proto::PluginReport, lines: &mut Vec<String>
             error.traceback.lines().map(|line| format!("    {}", printable(line.trim_start()))),
         );
     }
-}
-
-/// A plugin's words as they are, but with each control character escaped, since a terminal would
-/// act on one.
-pub(crate) fn printable(text: &str) -> String {
-    text.chars().fold(String::with_capacity(text.len()), |mut shown, character| {
-        if character.is_control() {
-            shown.extend(character.escape_debug());
-        } else {
-            shown.push(character);
-        }
-        shown
-    })
 }
 
 /// A moment by this machine's clock: the time, after the date when that is not today's.

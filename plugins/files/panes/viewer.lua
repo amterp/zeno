@@ -24,7 +24,7 @@ end
 return {
   content = "rows",
 
-  title = function(view) return view.fields.file.path:match("[^/]+$") or "/" end,
+  title = function(view) return ui.printable(view.fields.file.path:match("[^/]+$") or "/") end,
 
   args = { file = "file" },
 

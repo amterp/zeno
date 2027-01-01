@@ -54,7 +54,28 @@ pub(crate) fn module(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     add("line", |given, _| line(given))?;
     add("input", input)?;
     add("list", list)?;
+    let written_out = located(lua, |_, given: Value| match given {
+        Value::String(text) => Ok(printable(&text.to_string_lossy())),
+        other => {
+            let given = other.type_name();
+            Err(mlua::Error::runtime(format!("ui.printable takes a string, not {given}")))
+        }
+    })?;
+    ui.set("printable", written_out)?;
     Ok(ui)
+}
+
+/// The text with each control character written out, since a terminal would act on one and a row
+/// leaves it out.
+pub fn printable(text: &str) -> String {
+    text.chars().fold(String::with_capacity(text.len()), |mut shown, character| {
+        if character.is_control() {
+            shown.extend(character.escape_debug());
+        } else {
+            shown.push(character);
+        }
+        shown
+    })
 }
 
 fn line(given: Given) -> Result<Made, String> {

@@ -802,10 +802,10 @@ return {
     open_directory(view)
   end,
   changed = { directory = open_directory },
-  title = function(view) return view.fields.directory.path end,
+  title = function(view) return ui.printable(view.fields.directory.path) end,
   draw = function(view)
     return {
-      ui.line({ { view.fields.directory.path, bold = true } }),
+      ui.line({ { ui.printable(view.fields.directory.path), bold = true } }),
       ui.list({
         id = "entries",
         source = view.scratch.entries,
@@ -814,7 +814,7 @@ return {
         row = function(entry)
           local bytes = view.size.cols >= 40 and entry.file.size_bytes
           return {
-            { entry.name, fg = entry.directory and "blue" },
+            { ui.printable(entry.name), fg = entry.directory and "blue" },
             right = bytes and { { bytes .. " B", dim = true } },
             file = entry.file,
           }
@@ -860,6 +860,10 @@ left out. A part of a row that is `nil` or `false` is empty, so the parts after 
 which suits a path: `ui.line({ { path }, cut = "start" })`. In a list with `wrap = true` it goes on below, after the
 width of its `left`, so a line's number there has the text beside it and nothing under it:
 `{ left = { { "  12 ", dim = true } }, { line.text } }`.
+
+**Rows and titles leave out control characters**, so a file named `new<line break>line.txt` would read
+`newline.txt`. `ui.printable(text)` writes each one out, such as a line break as `\n`. Use it only for what is shown, and
+keep the name as it is for what opens the file.
 
 **A row with a `file` can be dragged by the mouse**: onto another pane, which takes it as it takes a file from the
 Finder, or to the Finder, which copies it from whatever machine it is on. The `file` has to be the row's own and not
