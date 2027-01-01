@@ -349,8 +349,11 @@ fn ending_of(end: CallEnd, revision: String) -> Ending {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
+
     use super::*;
     use crate::pane_view::JsonMap;
+    use crate::session::tests::{scratch, session};
 
     #[test]
     fn a_call_back_to_a_pane_that_waits_for_it_is_refused_however_many_are_between() {
@@ -398,6 +401,40 @@ mod tests {
         });
         assert_eq!(run, Err(Reason::NoPane));
         assert_eq!(ran, [shows(3), shows(4), shows(5)]);
+    }
+
+    #[test]
+    fn a_call_of_code_that_is_replaced_never_follows_one_of_the_next_code() {
+        let dir = scratch("replaced-caller");
+        let (shared, _events) = session(&dir.join("daemon.state.json"));
+        let calls = &shared.plugins.verbs().latest;
+        calls.opens("viewer", made_by("open"), None);
+        let shows = |shown: &str| Call {
+            method: "show".into(),
+            args: JsonMap::from_iter([("shown".to_string(), shown.into())]),
+            caller: None,
+            through: Vec::new(),
+        };
+        let call = |shown: &str, looked_at: &Sender<()>| {
+            let is_current = || looked_at.send(()).is_ok();
+            latest(&shared, "viewer", shows(shown), &is_current)
+        };
+        let (old_looked_at, old) = channel();
+        let (new_looked_at, new) = channel();
+        std::thread::scope(|threads| {
+            // Nothing can be kept for the pane while this is held.
+            let held = calls.opening();
+            let first = threads.spawn(|| call("old", &old_looked_at));
+            old.recv_timeout(Duration::from_secs(5)).unwrap();
+            let second = threads.spawn(|| call("new", &new_looked_at));
+            let overtakes = new.recv_timeout(Duration::from_millis(200));
+            drop(held);
+            assert_eq!(first.join().unwrap(), Ok(()));
+            assert_eq!(second.join().unwrap(), Ok(()));
+            assert_eq!(overtakes, Err(RecvTimeoutError::Timeout), "the old call is not kept yet");
+        });
+        assert_eq!(calls.waiting_for("viewer"), Some(shows("new")));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     fn made_by(operation: &str) -> (Caller, String) {
