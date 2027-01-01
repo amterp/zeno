@@ -556,7 +556,7 @@ end)
         command(daemon.socket_path(), home, &argv).current_dir("/usr").output().unwrap()
     };
     let shown = run("file=lib/../bin");
-    assert!(shown.status.success(), "{shown:?}");
+    assert!(shown.status.success(), "{shown:?}\n{}", plugins_and_log(&daemon));
     let shown: Value = serde_json::from_slice(&shown.stdout).unwrap();
     let file = &shown["json"]["file"];
     assert_eq!(file["path"], "/usr/bin", "{shown}");
@@ -565,7 +565,15 @@ end)
     let nowhere = run("file=nowhere:/etc/hosts");
     assert!(!nowhere.status.success(), "{nowhere:?}");
     let said = String::from_utf8_lossy(&nowhere.stderr);
-    assert!(said.contains("no machine called nowhere"), "{said}");
+    assert!(said.contains("no machine called nowhere"), "{said}\n{}", plugins_and_log(&daemon));
+}
+
+/// Which plugins a daemon runs and what it logged, for a test that failed for want of one.
+fn plugins_and_log(daemon: &Daemon) -> String {
+    let listed =
+        command(daemon.socket_path(), daemon.root(), &["plugin", "list", "--json"]).output();
+    let log = std::fs::read_to_string(daemon.root().join("daemon.log"));
+    format!("plugins: {listed:?}\nlog: {}", log.unwrap_or_default())
 }
 
 #[test]
