@@ -203,6 +203,8 @@ struct CopyModeTests {
     #expect(view.isCopyModeActive)
     #expect(chrome.copyModeOverlay.isShowing)
     #expect(chrome.copyModeOverlay.pillText.hasPrefix("COPY"))
+    #expect(
+      KeypadEnter.place(of: view) == .view(.init()), "the pane's chords take nothing meanwhile")
 
     // Move up twice to "alpha beta", enter visual char mode, advance word, yank.
     view.keyDown(with: key("k", keyCode: 0x28))

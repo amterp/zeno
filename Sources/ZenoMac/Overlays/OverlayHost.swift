@@ -347,6 +347,7 @@ final class OverlayHost {
         continue
       }
       let hosting = OverlayHostingView(rootView: card.view)
+      hosting.sendsReply = true
       hosting.onEscape = { [weak self] in self?.messages?.leaveMessageCard() }
       hosting.sizingOptions = [.intrinsicContentSize]
       hosting.layer?.backgroundColor = .clear
@@ -656,6 +657,7 @@ final class OverlayHost {
             existing.wholePt = nil
           }
           existing.hosting.rootView = content(model, card: card, heightPt: existing.cutPt)
+          existing.hosting.sendsReply = model.asks
           existing.chrome.setAccessibilityLabel(Self.label(model))
           drawn[card.id] = existing
         }
@@ -672,6 +674,7 @@ final class OverlayHost {
   /// A card's chrome and hosting view, hidden until the core places it.
   private func makeDrawn(_ model: OverlayCardModel) -> DrawnCard {
     let hosting = OverlayHostingView(rootView: AnyView(EmptyView()))
+    hosting.sendsReply = model.asks
     hosting.sizingOptions = [.intrinsicContentSize]
     hosting.layer?.backgroundColor = .clear
     hosting.onEscape = { [weak self] in self?.leaveCard() }

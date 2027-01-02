@@ -78,6 +78,9 @@ public final class KeyboardWindow: NSWindow {
   /// true: what a chord means in a whole view of Zeno's, wherever in it the keyboard is.
   public var onKeyDown: ((NSEvent) -> Bool)?
 
+  /// The actions whose chords `onKeyDown` takes now (`ReadsActions`).
+  var actionsRead: @MainActor () -> [String] = { [] }
+
   public override func flagsChanged(with event: NSEvent) {
     super.flagsChanged(with: event)
     onModifiersChanged?(event.modifierFlags)

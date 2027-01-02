@@ -328,6 +328,7 @@ public func menuKeyEquivalent(forKeyNamed name: String) -> String? {
   case "ArrowLeft": return "\u{F702}"
   case "ArrowRight": return "\u{F703}"
   case "Enter": return "\r"
+  case "NumpadEnter": return "\u{3}"
   case "Tab": return "\t"
   case "Space": return " "
   case "Escape": return "\u{1B}"

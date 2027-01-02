@@ -710,6 +710,17 @@ public enum Core {
     return PaneKey(daemon: target.daemonID, pane: target.paneID)
   }
 
+  /// Whether the keypad's Enter is Return at `place`. So it is when the core cannot say.
+  static func keypadEnterIsReturn(
+    _ key: Zeno_KeyEvent, at place: Zeno_ReadKeypadEnter.OneOf_Place
+  ) -> Bool {
+    var request = Zeno_Request()
+    request.readKeypadEnter.key = key
+    request.readKeypadEnter.place = place
+    guard case .keypadEnterRead(let read) = send(request) else { return true }
+    return read.isReturn
+  }
+
   static func prepareImagePaste(target: PaneKey?) throws -> UInt64 {
     var request = Zeno_Request()
     var prepare = Zeno_PrepareImagePaste()
@@ -3799,6 +3810,7 @@ public enum Core {
     case .fetchPaneFile: return "fetch_pane_file"
     case .cancelCopy: return "cancel_copy"
     case .readImagePasteTarget: return "read_image_paste_target"
+    case .readKeypadEnter: return "read_keypad_enter"
     case .prepareImagePaste: return "prepare_image_paste"
     case .pasteImage: return "paste_image"
     case .hidePane: return "hide_pane"

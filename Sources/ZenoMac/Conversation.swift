@@ -711,7 +711,9 @@ final class ConversationHost {
 }
 
 @MainActor
-final class ConversationPaneView: NSView, PaneContent {
+final class ConversationPaneView: NSView, PaneContent, ReadsActions {
+  let actionsRead = ["send_message", "close_conversation"]
+
   let group: ConversationGroup
   let host: ConversationHost
   var view: NSView { self }

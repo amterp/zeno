@@ -204,6 +204,13 @@ System Settings can move it again. A chord with `cmd` or `ctrl` works from the n
 well, on the keypad key that types the main-row key's character; the keypad's `+` stands for
 `=`, the key it is printed above, so `cmd` and the keypad's `+` is `increase_font_size`.
 
+The keypad's Enter is Enter everywhere Zeno reads it, with any modifiers or none: in every chord of
+this file and of a plugin's panes, and in Zeno's own views, where `cmd` and either Enter sends a
+message. To give it something else to do, bind `NumpadEnter`, as in `"cmd+NumpadEnter"`. Wherever that
+chord works, it goes before every chord on `enter`, whichever of them is in this file and which is a
+pane's. A program in a terminal and a web page still get the key that was pressed when nothing is bound
+to it. A shortcut in `[global_keymap]` or `[quick_terminal]` is for the one key it names.
+
 A quoted key names an action the same way a nested one does: `"core.split_right" = "cmd+d"` and
 `core.split_right = "cmd+d"` are one line written two ways. Write each action once; a file that
 names one both ways has its `[keymap]` refused, since only one of the two could win.

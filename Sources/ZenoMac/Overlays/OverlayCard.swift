@@ -481,7 +481,11 @@ extension View {
 ///
 /// A card appearing, a layout pass and a click on one of its buttons all leave the keyboard in
 /// the pane that had it: a card is something to read and press, not somewhere typing goes.
-final class OverlayHostingView<Content: View>: NSHostingView<Content> {
+final class OverlayHostingView<Content: View>: NSHostingView<Content>, ReadsActions {
+  /// Whether the card is answered, which the send chord does.
+  var sendsReply = false
+  var actionsRead: [String] { sendsReply ? ["send_message"] : [] }
+
   /// Whether the person entered the card from the keyboard, the one case it may hold it.
   var takesKeyboard = false
   /// Escape inside the card: the keyboard goes back where it was.
