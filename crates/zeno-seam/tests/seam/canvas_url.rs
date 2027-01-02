@@ -174,7 +174,8 @@ fn a_step_reaches_the_window_drawing_the_url_canvas_and_no_other_pane() {
     STEPS.lock().unwrap().clear();
     zeno::ffi::zeno_set_event_callback(Some(record_steps));
     let daemon = Daemon::start_built();
-    let opener = start(&daemon.zeno_config());
+    let config = daemon.zeno_config();
+    let opener = start(&config);
     let web = made(answer(open_url(&opener, DOCS, true), &opener)).pane_id;
     // Opened by the person, so that the URL canvas is the one canvas `opener` opened.
     let notes = made(answer(open(&opener, false), "")).pane_id;
@@ -206,12 +207,12 @@ fn a_step_reaches_the_window_drawing_the_url_canvas_and_no_other_pane() {
         assert_eq!(steps(), [(web.clone(), step)], "{action}");
     }
 
-    let command_l = |pane: &str| {
+    let chord = |modifier: &str, key: &str, pane: &str| {
         let down = KeyDown {
             key: Some(KeyEvent {
                 action: "press".into(),
-                key: "KeyL".into(),
-                modifiers: vec!["super".into()],
+                key: key.into(),
+                modifiers: vec![modifier.into()],
                 ..KeyEvent::default()
             }),
             canvas_target: Some(CanvasKeyTarget {
@@ -226,8 +227,32 @@ fn a_step_reaches_the_window_drawing_the_url_canvas_and_no_other_pane() {
             other => panic!("a canvas key answered {other:?}"),
         }
     };
-    assert!(!command_l(&web), "the core takes the chord, so the page never sees it");
+    assert!(!chord("super", "KeyL", &web), "the core takes the chord, so the page never sees it");
     assert_eq!(steps(), [(web.clone(), CanvasStep::FocusUrl)]);
+
+    let base = std::fs::read_to_string(&config).unwrap();
+    reload(&config, format!("{base}\n[keymap]\ncore.canvas_reload = \"ctrl+enter\"\n"));
+    assert!(!chord("control", "NumpadEnter", &web), "the keypad's Enter is Enter in a chord");
+    assert_eq!(steps(), [(web.clone(), CanvasStep::Reload)]);
+    reload(
+        &config,
+        format!(
+            "{base}\n[keymap]\ncore.canvas_reload = \"ctrl+enter\"\n\
+             [text]\n\"ctrl+NumpadEnter\" = \"x\"\n"
+        ),
+    );
+    assert!(!chord("control", "NumpadEnter", &web), "text bound to it has no program to go to");
+    assert_eq!(steps(), [(web.clone(), CanvasStep::Reload)]);
+    reload(
+        &config,
+        format!(
+            "{base}\n[keymap]\ncore.canvas_reload = \"ctrl+enter\"\n\
+             core.canvas_forward = \"ctrl+NumpadEnter\"\n"
+        ),
+    );
+    assert!(!chord("control", "NumpadEnter", &web));
+    assert_eq!(steps(), [(web.clone(), CanvasStep::Forward)], "a chord of its own wins");
+    reload(&config, base);
 
     // A URL canvas without the keyboard is stepped, and its address field left alone: taking
     // the keyboard there would take it from whatever somebody is typing into.

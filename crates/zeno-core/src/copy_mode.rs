@@ -1094,6 +1094,17 @@ mod tests {
     }
 
     #[test]
+    fn either_enter_copies() {
+        for key in [Key::Enter, Key::NumpadEnter] {
+            assert_eq!(
+                CopyKeymap.resolve(&KeyEvent::press(key)),
+                Some(CopyCommand::Copy),
+                "{key:?}"
+            );
+        }
+    }
+
+    #[test]
     fn hjkl_arrows_and_line_motions_clamp_and_scroll() {
         let mut grid = FakeGrid::new(20, 3, &["  foo bar  ", "second", "third", "fourth"]);
         grid.info.cursor_row = 3;

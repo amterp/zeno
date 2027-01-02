@@ -556,6 +556,38 @@ fn an_input_with_the_keys_takes_text_and_leaves_the_other_keys() {
     assert_eq!(screen(&mut board, &mut fields)[0], "> héone two");
 }
 
+/// Enter submits an input before the type hears of it, and the keypad's Enter does so only where the
+/// type has nothing on it.
+#[test]
+fn the_keypads_enter_is_enter_in_rows_unless_the_type_binds_it() {
+    let submitted = || Outcome::Submit { id: "box".into(), text: "hi".into() };
+    let run = |chord: &str| Outcome::Run { chord: chord.into() };
+    let cases: [(bool, &str, &[&str], Outcome); 9] = [
+        (true, "NumpadEnter", &[], submitted()),
+        (true, "NumpadEnter", &["enter"], submitted()),
+        (true, "NumpadEnter", &["NumpadEnter"], run("NumpadEnter")),
+        (true, "NumpadEnter", &["enter", "NumpadEnter"], run("NumpadEnter")),
+        (true, "cmd+NumpadEnter", &["cmd+enter"], run("cmd+enter")),
+        (false, "NumpadEnter", &[], Outcome::Ignored),
+        (false, "NumpadEnter", &["enter"], run("enter")),
+        (false, "NumpadEnter", &["enter", "NumpadEnter"], run("NumpadEnter")),
+        (false, "ctrl+shift+NumpadEnter", &["ctrl+shift+enter"], run("ctrl+shift+enter")),
+    ];
+    for (typing_text, pressed, chords, does) in cases {
+        let mut fields = map(json!({ "text": "hi" }));
+        let piece = if typing_text {
+            typing("box", "text")
+        } else {
+            Piece::List(selecting("list", &lines(3)))
+        };
+        let mut board = board(vec![piece], &mut fields);
+        let bound = chords.iter().map(|chord| ((*chord).to_string(), Bound::Function));
+        let (bindings, _) = Bindings::read(bound);
+        let done = board.input(key(pressed), &bindings, &mut fields).unwrap();
+        assert_eq!(done, does, "{pressed} in an input: {typing_text}, with {chords:?}");
+    }
+}
+
 #[test]
 fn the_cursor_moves_in_an_input_and_a_click_puts_it_there() {
     let mut fields = map(json!({ "text": "one two" }));

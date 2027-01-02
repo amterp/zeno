@@ -17,6 +17,7 @@ mod equalize;
 mod font_family;
 mod helpers;
 mod keymap;
+mod keypad_enter;
 mod log_record;
 mod markdown;
 mod mirror;
