@@ -605,6 +605,11 @@ after that part is not done, and the sender is told. Return would otherwise act 
 to leave. All this is decided once the send reaches the front of the pane's queue. When the type takes longer
 than two seconds to come to it, the answer says that the send is still queued.
 
+**The pane's record lists the chords a type binds on its rows, in `type_keys_in_rows`.** The app sends
+every key whether or not it is listed. It reads the list for the keypad's Enter, which stands for Return
+only where nothing is bound to `NumpadEnter` itself: a Return in Zeno's own menus must not take a key that
+the type binds. A record without the list, as an older daemon sends, leaves the keypad's Enter as Return.
+
 ### 9.2 In a pane that holds a shell or a page
 
 - **The app compares a key with the type's declared keys in Rust**, before the key is encoded for the

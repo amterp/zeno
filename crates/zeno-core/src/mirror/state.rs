@@ -23,6 +23,7 @@ use crate::mirror::backend::{
 use crate::mirror::event::{BackendEvent, Change};
 use crate::mirror::ordered::Ordered;
 use crate::mirror::restart::Restart;
+use crate::pane_type::TypeFacts;
 
 /// What the daemon says is true, as far as this mirror knows.
 ///
@@ -410,9 +411,10 @@ impl Mirror {
     }
 
     fn declare(&self, pane: &PaneId, to: &TypeKeys) {
-        let (keys, all) = self.declared_keys(pane);
-        to.declare(pane, keys);
-        to.take_all(all);
+        let record = self.panes.get(pane).or_else(|| self.unplaced.get(pane));
+        let none = TypeFacts::default();
+        let facts = record.map_or(&none, |pane| &pane.type_facts);
+        declare(pane, facts, to);
     }
 
     fn declare_type_keys(&self) {
@@ -428,14 +430,19 @@ impl Mirror {
         pane.map_or((&[], false), |pane| (&pane.type_facts.keys, pane.type_facts.takes_all_keys))
     }
 
+    fn keys_in_rows(&self, pane: &PaneId) -> &[String] {
+        let pane = self.panes.get(pane).or_else(|| self.unplaced.get(pane));
+        pane.map_or(&[], |pane| &pane.type_facts.keys_in_rows)
+    }
+
     fn upsert_pane(&mut self, mut pane: Pane) -> Vec<Change> {
         let id = pane.id.clone();
         let facts = &pane.type_facts;
-        if !self.declares(&id, &facts.keys, facts.takes_all_keys)
-            && let Some(keys) = self.type_keys.get(&id).and_then(Weak::upgrade)
+        if let Some(keys) = self.type_keys.get(&id).and_then(Weak::upgrade)
+            && !(self.declares(&id, &facts.keys, facts.takes_all_keys)
+                && self.keys_in_rows(&id) == facts.keys_in_rows)
         {
-            keys.declare(&id, &facts.keys);
-            keys.take_all(facts.takes_all_keys);
+            declare(&id, facts, &keys);
         }
         let Some(before) = self.panes.get(&id) else {
             // Placed only once a tree names it; until then it waits here, and a later record
@@ -743,6 +750,12 @@ fn described(before: &Pane, now: &Pane) -> bool {
         || before.compaction != now.compaction
         || before.thresholds != now.thresholds
         || before.episodes.closes_after_turn != now.episodes.closes_after_turn
+}
+
+fn declare(pane: &PaneId, facts: &TypeFacts, to: &TypeKeys) {
+    to.declare(pane, &facts.keys);
+    to.declare_in_rows(&facts.keys_in_rows);
+    to.take_all(facts.takes_all_keys);
 }
 
 /// Whether a tab's tree, its zoom or whether it is hidden has moved.

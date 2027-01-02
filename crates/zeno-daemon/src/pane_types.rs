@@ -240,6 +240,15 @@ impl Types {
         })
     }
 
+    /// The chords that a type which draws rows finds in the keys it gets. None as in
+    /// [`Types::keys_for`].
+    fn keys_in_rows_for(&self, identity: &TypeIdentity, content: Content) -> Option<Vec<String>> {
+        self.declared(identity, content, |declaration| match content {
+            Content::Rows => declaration.keys.clone(),
+            _ => Vec::new(),
+        })
+    }
+
     /// Whether files dropped on the pane are for its type, whose code may have stopped. None where
     /// nobody can say, as in [`Types::keys_for`].
     fn takes_drops(&self, identity: &TypeIdentity, content: Content) -> Option<bool> {
@@ -279,12 +288,17 @@ impl Types {
             return false;
         }
         let keys = self.keys_for(&identity, content).unwrap_or_else(|| record.type_keys.clone());
+        let keys_in_rows = self
+            .keys_in_rows_for(&identity, content)
+            .unwrap_or_else(|| record.type_keys_in_rows.clone());
         let restarts = matches!(self.code_for(&identity, content), Ok(Some(_)));
         let takes_drops = self.takes_drops(&identity, content).unwrap_or(record.takes_drops);
         let changed = record.type_keys != keys
+            || record.type_keys_in_rows != keys_in_rows
             || record.type_restarts != restarts
             || record.takes_drops != takes_drops;
         record.type_keys = keys;
+        record.type_keys_in_rows = keys_in_rows;
         record.takes_drops = takes_drops;
         record.type_restarts = restarts;
         changed
@@ -411,6 +425,9 @@ mod tests {
             keys(&identity("files.browser", "local"), Content::Rows).is_empty(),
             "every key goes to its rows, and a text there may take one that the type declares"
         );
+        let in_rows = |name, content| types.keys_in_rows_for(&identity(name, "local"), content);
+        assert_eq!(in_rows("files.browser", Content::Rows).unwrap(), ["cmd+j"]);
+        assert!(in_rows("notes.pad", Content::Shell).unwrap().is_empty());
         assert_eq!(keys(&identity("notes.pad", "local"), Content::Shell), ["cmd+j"]);
         assert!(keys(&identity("files.gone", "local"), Content::Rows).is_empty());
         assert!(keys(&identity("files.browser", "package:a/b"), Content::Rows).is_empty());

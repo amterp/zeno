@@ -404,6 +404,7 @@ pub(crate) fn takes_all_keys(record: &proto::Pane) -> bool {
 fn type_facts(record: &mut proto::Pane) -> TypeFacts {
     TypeFacts {
         keys: std::mem::take(&mut record.type_keys),
+        keys_in_rows: std::mem::take(&mut record.type_keys_in_rows),
         takes_all_keys: takes_all_keys(record),
         notice: record
             .type_notice
@@ -807,7 +808,27 @@ fn rgb(color: Rgb) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
+    use zeno_core::input::{
+        Bindings, InputEvent, InputSink, Key, KeyEvent, NotSent, PaneInput, PaneInputSettings,
+    };
+    use zeno_core::mirror::Mirror;
+
     use super::*;
+
+    #[derive(Debug)]
+    struct Unsent;
+
+    impl InputSink for Unsent {
+        fn send(&self, _: &PaneId, _: InputEvent) -> Result<(), NotSent> {
+            Ok(())
+        }
+
+        fn description(&self) -> &'static str {
+            "nothing"
+        }
+    }
 
     fn effect(effect: pane_effect::Effect) -> Option<BackendEvent> {
         event(proto::Event {
@@ -823,6 +844,33 @@ mod tests {
         let mut said = pane_effect::Progress { percent, ..Default::default() };
         said.set_state(state);
         effect(pane_effect::Effect::Progress(said))
+    }
+
+    /// A daemon that does not say which chords its rows have leaves the keypad's Enter as Return.
+    #[test]
+    fn a_record_says_whether_its_rows_keep_the_keypads_enter() {
+        let stands_for_enter = |record: &proto::Pane| {
+            let mut mirror = Mirror::new();
+            let snapshot = proto::Snapshot { panes: vec![record.clone()], ..Default::default() };
+            mirror.bootstrap(super::snapshot(snapshot).0);
+            let settings = PaneInputSettings::default();
+            let pane =
+                PaneInput::new(PaneId::new("p1"), Arc::new(Unsent), &settings, Arc::default());
+            mirror.keep_type_keys(&PaneId::new("p1"), pane.type_keys());
+            KeyEvent::press(Key::NumpadEnter).stands_for_enter(
+                &Bindings::default(),
+                |_| false,
+                Some(&pane),
+            )
+        };
+        let older = proto::Pane {
+            pane: "p1".into(),
+            kind: Some(proto::pane::Kind::Rows(proto::Rows::default())),
+            ..Default::default()
+        };
+        assert!(stands_for_enter(&older));
+        let bound = proto::Pane { type_keys_in_rows: vec!["NumpadEnter".into()], ..older };
+        assert!(!stands_for_enter(&bound));
     }
 
     #[test]

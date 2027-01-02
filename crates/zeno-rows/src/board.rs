@@ -513,6 +513,19 @@ impl Board {
         bindings: &Bindings,
         fields: &mut JsonMap,
     ) -> Result<Outcome, String> {
+        let done = key.bound(|key| match self.key_as(key, bindings, fields) {
+            Ok(Outcome::Ignored) => None,
+            done => Some(done),
+        });
+        done.unwrap_or(Ok(Outcome::Ignored))
+    }
+
+    fn key_as(
+        &mut self,
+        key: &KeyEvent,
+        bindings: &Bindings,
+        fields: &mut JsonMap,
+    ) -> Result<Outcome, String> {
         let editor = self.editor();
         if let Some(input) = &editor {
             if let Some(text) = bindings::typed(key) {

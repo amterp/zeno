@@ -189,7 +189,7 @@ impl CopyKeymap {
                 Key::End => Some(C::LineEnd),
                 Key::PageUp => Some(C::PageUp),
                 Key::PageDown => Some(C::PageDown),
-                Key::Enter => Some(C::Copy),
+                Key::Enter | Key::NumpadEnter => Some(C::Copy),
                 Key::Space => Some(C::SelectChar),
                 _ => None,
             };

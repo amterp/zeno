@@ -7,7 +7,7 @@ use std::sync::Mutex;
 use zeno_core::canvas::{self, CanvasKind};
 use zeno_core::composition::{DaemonId, PaneKey};
 use zeno_core::diagnostics::poison;
-use zeno_core::input::{Action, KeyAction, KeyEvent, Modifiers};
+use zeno_core::input::{Action, Chord, KeyAction, KeyEvent, Modifiers};
 use zeno_core::mirror::PaneId;
 
 use super::{SESSION, machine_links};
@@ -62,12 +62,11 @@ pub(crate) fn action_for_key(key: &KeyEvent) -> Option<Action> {
     }
     let held = key.modifiers.intersection(Modifiers::CHORD);
     let bindings = super::startup::bindings();
+    let pressed = Chord::new(key.key, held);
     Action::ALL.into_iter().filter(|action| action.in_url_canvas()).find(|action| {
-        bindings.chord(*action).is_some_and(|chord| chord.key == key.key && chord.modifiers == held)
+        bindings.chord(*action) == Some(pressed)
             || bindings.argument_bindings().iter().any(|binding| {
-                binding.chord.key == key.key
-                    && binding.chord.modifiers == held
-                    && Action::parse_catalog(&binding.action) == Some(*action)
+                binding.chord == pressed && Action::parse_catalog(&binding.action) == Some(*action)
             })
     })
 }

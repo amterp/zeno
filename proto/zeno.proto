@@ -112,6 +112,7 @@ message Request {
     ReopenPane reopen_pane = 103;
     ReadClosedPanes read_closed_panes = 104;
     ReadImagePasteTarget read_image_paste_target = 105;
+    ReadKeypadEnter read_keypad_enter = 422;
     PasteImage paste_image = 106;
     PrepareImagePaste prepare_image_paste = 107;
     SetTabFolded set_tab_folded = 108;
@@ -3457,6 +3458,7 @@ message Response {
     WindowScreenshot window_screenshot = 342;
     InputGiven input_given = 344;
     CanvasScrolled canvas_scrolled = 346;
+    KeypadEnterRead keypad_enter_read = 422;
   }
 
   // What a find and a viewport read answered, which the renderer now answers for itself.
@@ -4326,6 +4328,31 @@ message Paste {
 message ReadImagePasteTarget {
   KeyEvent key = 1;
   bool composing = 2;
+}
+
+// Asks whether the keypad's Enter, pressed here, is Return. It is unless something that may take
+// keys here is bound to the keypad's own. Answered with KeypadEnterRead.
+message ReadKeypadEnter {
+  KeyEvent key = 1;
+  oneof place {
+    // The window's pane with the keyboard, when it is a terminal.
+    bool terminal = 2;
+    // The Quick Terminal's pane, by its presentation.
+    uint64 quick_terminal = 3;
+    // A page, or the address field above it.
+    CanvasKeyTarget canvas = 4;
+    ZenoView view = 5;
+  }
+
+  // A view of Zeno's own, such as a banner or the omni bar.
+  message ZenoView {
+    // The actions with Binding.in_text_field that it reads, by name.
+    repeated string actions = 1;
+  }
+}
+
+message KeypadEnterRead {
+  bool is_return = 1;
 }
 
 message ImagePasteTarget {

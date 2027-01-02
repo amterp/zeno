@@ -165,7 +165,7 @@ pub(crate) fn restarts(event: input_event::Input) -> Option<bool> {
         LazyLock::new(|| ChordSet::read(["enter", "r"].map(String::from)).0);
     match crate::input::input_of(event)? {
         Input::Key(key) if key.action == KeyAction::Press => {
-            KEYS.find(&key_event(key)?).map(|chord| chord == "r")
+            key_event(key)?.bound(|key| KEYS.find(key).map(|chord| chord == "r"))
         }
         _ => None,
     }

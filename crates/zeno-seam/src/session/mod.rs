@@ -1061,7 +1061,7 @@ impl Session {
         let inputs = self.canvas_inputs.entry(daemon.clone()).or_default();
         let input = inputs.entry(pane.clone()).or_insert_with(|| {
             let (sink, held) = (Arc::clone(&backend.input), Arc::clone(&KEYS_HELD_FOR_TYPES));
-            let input = PaneInput::new(pane.clone(), sink, &pane_input(), held);
+            let input = PaneInput::new(pane.clone(), sink, &pane_input(), held).without_program();
             mirror.keep_type_keys(pane, input.type_keys());
             Arc::new(input)
         });

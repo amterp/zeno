@@ -3,8 +3,9 @@
 
 use std::sync::Arc;
 
+use zeno_core::config;
 use zeno_core::input::{
-    Binding, InputEvent, Key, KeyAction, Modifiers, PaneInput, PaneInputSettings,
+    Action, Binding, InputEvent, Key, KeyAction, Modifiers, PaneInput, PaneInputSettings,
 };
 use zeno_core::mirror::backend::PaneId;
 
@@ -63,6 +64,95 @@ fn the_keypads_enter_is_its_own_wherever_it_is_bound_and_enter_everywhere_else()
                 })
                 .collect();
             assert_eq!(heard, [does], "{held}: text on {texts:?}, type on {chords:?}");
+        }
+    }
+}
+
+/// A type that draws rows gets every key as it is, and finds its own chord in it.
+#[test]
+fn text_on_enter_leaves_the_keypads_enter_to_rows_that_bind_it() {
+    let (sink, rows) = pane(&[(Key::Enter, Modifiers::NONE)], &[]);
+    let press = event(KeyAction::Press, Key::NumpadEnter, Modifiers::NONE);
+    rows.send(&press);
+    rows.type_keys().declare_in_rows(&["NumpadEnter".to_string()]);
+    rows.send(&press);
+    let sent: Vec<_> = sink.sent().into_iter().map(|(_, event)| event).collect();
+    assert!(matches!(&sent[0], InputEvent::Bytes(bytes) if bytes == b"Enter's"), "{sent:?}");
+    assert!(matches!(&sent[1], InputEvent::Key { key, .. } if key.key == Key::NumpadEnter));
+}
+
+/// The places the keyboard can be, for what the app asks before it makes the key a Return.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Place {
+    /// The message box or a banner, which read the chord that sends.
+    Sending,
+    /// The omni bar or a sheet, which read no action's chord.
+    Field,
+    Terminal,
+    Canvas,
+    UrlCanvas,
+}
+
+const PLACES: [Place; 5] =
+    [Place::Sending, Place::Field, Place::Terminal, Place::Canvas, Place::UrlCanvas];
+
+#[test]
+fn a_chord_on_the_keypads_enter_keeps_it_only_where_something_reads_that_chord() {
+    let in_a_pane = &[Place::Terminal, Place::Canvas, Place::UrlCanvas][..];
+    for (held, prefix) in HELD {
+        let keypad = format!("{prefix}NumpadEnter");
+        let enter = format!("{prefix}enter");
+        let keymap = |action: &str, chord: &str| format!("[keymap]\n{action} = '{chord}'\n");
+        let with_arguments = format!(
+            "[[keymap.bindings]]\nchord = '{keypad}'\naction = 'notes.add'\n\
+             args = {{ count = 2 }}\n"
+        );
+        let cases: [(String, &[String], &[Place]); 9] = [
+            (String::new(), &[], &[]),
+            (keymap("core.split_right", &enter), std::slice::from_ref(&enter), &[]),
+            (keymap("core.split_right", &keypad), &[], &PLACES),
+            (keymap("notes.toggle", &keypad), &[], &PLACES),
+            (with_arguments, &[], &PLACES),
+            (keymap("core.send_message", &keypad), &[], &[Place::Sending]),
+            (keymap("core.canvas_reload", &keypad), &[], &[Place::UrlCanvas]),
+            (format!("[text]\n'{keypad}' = 'x'\n"), &[], &[Place::Terminal]),
+            (keymap("core.split_right", &enter), std::slice::from_ref(&keypad), in_a_pane),
+        ];
+        for (file, chords, kept_in) in cases {
+            let config = config::parse(&file).unwrap_or_else(|why| panic!("{file}: {why}"));
+            let sink = Arc::new(RecordingSink::default());
+            let pane = || {
+                let held = Arc::default();
+                let pane = PaneInput::new(PaneId::new("p1"), sink.clone(), &config.input, held);
+                pane.set_type_keys(chords);
+                pane
+            };
+            let (terminal, canvas) = (pane(), pane().without_program());
+            let stands = |key, place| {
+                let read_here = |action: Action| match place {
+                    Place::Sending => action == Action::SendMessage,
+                    Place::UrlCanvas => action.in_url_canvas(),
+                    Place::Field | Place::Terminal | Place::Canvas => false,
+                };
+                let pane = match place {
+                    Place::Terminal => Some(&terminal),
+                    Place::Canvas | Place::UrlCanvas => Some(&canvas),
+                    Place::Sending | Place::Field => None,
+                };
+                event(KeyAction::Press, key, held).stands_for_enter(
+                    &config.bindings,
+                    read_here,
+                    pane,
+                )
+            };
+            for place in PLACES {
+                assert_eq!(
+                    stands(Key::NumpadEnter, place),
+                    !kept_in.contains(&place),
+                    "{keypad} in {place:?}, type on {chords:?}: {file}"
+                );
+                assert!(!stands(Key::Enter, place), "no other key stands for Enter");
+            }
         }
     }
 }

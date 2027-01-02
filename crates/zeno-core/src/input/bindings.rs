@@ -1337,6 +1337,15 @@ impl Bindings {
         self.chords.get(&action).copied()
     }
 
+    /// Whether `chord` is a plugin's action's, or that of an action that `counts`.
+    pub fn binds(&self, chord: Chord, counts: impl Fn(Action) -> bool) -> bool {
+        self.all().any(|(action, bound)| bound == Some(chord) && counts(action))
+            || self.plugins().any(|(_, bound)| bound == chord)
+            || self.with_arguments.iter().any(|binding| {
+                binding.chord == chord && Action::parse_catalog(&binding.action).is_none_or(&counts)
+            })
+    }
+
     /// Rebinds one action, or says why it could not.
     pub fn bind(&mut self, action: Action, chord: &str) -> Result<(), String> {
         self.chords.insert(action, Chord::parse(chord)?);
