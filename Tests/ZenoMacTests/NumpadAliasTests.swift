@@ -46,6 +46,52 @@ struct NumpadAliasTests {
   }
 
   @MainActor
+  @Test(
+    "the keypad's Enter works a chord on Enter, whatever is held with it",
+    arguments: [["super"], ["control"], ["alt"], ["super", "shift"], []])
+  func theKeypadsEnterIsEnter(modifiers: [String]) throws {
+    let restore = editingNothing()
+    defer { restore() }
+    let target = FontSizeTarget()
+    let menu = AppMenu.build(
+      target: target,
+      bindings: [.init(action: "increase_font_size", key: "Enter", modifiers: modifiers)])
+    let flags = menuModifiers(modifiers)
+
+    #expect(menu.performKeyEquivalent(with: try keypad("\u{3}", keyCode: 0x4C, flags: flags)))
+    // Fn and Return on a keyboard with no keypad.
+    #expect(
+      menu.performKeyEquivalent(with: try press("\u{3}", keyCode: 0x4C, flags: [.function, flags])))
+    #expect(target.pressed == ["bigger", "bigger"])
+  }
+
+  @MainActor
+  @Test("a chord on the keypad's Enter is its own, and Enter's beside it stays Enter's")
+  func theKeypadsEnterCanBeBound() throws {
+    let restore = editingNothing()
+    defer { restore() }
+    let target = FontSizeTarget()
+    let menu = AppMenu.build(
+      target: target,
+      bindings: [
+        .init(action: "increase_font_size", key: "Enter", modifiers: ["control"]),
+        .init(action: "decrease_font_size", key: "NumpadEnter", modifiers: ["control"]),
+      ])
+
+    #expect(
+      menu.performKeyEquivalent(with: try keypad("\u{3}", keyCode: 0x4C, flags: .control)))
+    #expect(menu.performKeyEquivalent(with: try press("\r", keyCode: 0x24, flags: .control)))
+    #expect(target.pressed == ["smaller", "bigger"])
+    // ⌃C types the character the keypad's Enter does.
+    let controlC = try #require(
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: .control, timestamp: 0, windowNumber: 0,
+        context: nil, characters: "\u{3}", charactersIgnoringModifiers: "c", isARepeat: false,
+        keyCode: 0x08))
+    #expect(!menu.performKeyEquivalent(with: controlC))
+  }
+
+  @MainActor
   @Test("only the keypad's keys that type a main-row key's character stand for one")
   func whichKeysStandForAMainRowKey() throws {
     #expect(NumpadAlias.mainRowKey(forNumpadKeyNamed: "NumpadAdd") == "Equal")
@@ -86,9 +132,15 @@ struct NumpadAliasTests {
 private func keypad(_ characters: String, keyCode: UInt16, flags: NSEvent.ModifierFlags) throws
   -> NSEvent
 {
+  try press(characters, keyCode: keyCode, flags: flags.union(.numericPad))
+}
+
+private func press(_ characters: String, keyCode: UInt16, flags: NSEvent.ModifierFlags) throws
+  -> NSEvent
+{
   try #require(
     NSEvent.keyEvent(
-      with: .keyDown, location: .zero, modifierFlags: flags.union(.numericPad), timestamp: 0,
+      with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
       windowNumber: 0, context: nil, characters: characters,
       charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode))
 }

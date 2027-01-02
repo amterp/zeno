@@ -148,6 +148,7 @@ struct ShortcutsTests {
         == "⌃⇧⌘←")
     #expect(Shortcuts.spell(Core.Binding(action: "x", key: "KeyD", modifiers: ["super"])) == "⌘D")
     #expect(Shortcuts.spell(Core.Binding(action: "x", key: "Enter", modifiers: [])) == "↩")
+    #expect(Shortcuts.spell(Core.Binding(action: "x", key: "NumpadEnter", modifiers: [])) == "⌤")
     #expect(Shortcuts.spell(Core.Binding(action: "x", key: "", modifiers: ["super"])) == "")
     // The punctuation keys, which the core names and a keyboard prints. Left out, the row for
     // this very panel read `⌘Slash` - the wire's spelling showing through to the one person
@@ -167,6 +168,8 @@ struct ShortcutsTests {
       Shortcuts.spoken(Core.Binding(action: "x", key: "ArrowLeft", modifiers: ["control"]))
         == "Control Left Arrow")
     #expect(Shortcuts.spoken(Core.Binding(action: "x", key: "", modifiers: ["super"])) == "")
+    #expect(
+      Shortcuts.spoken(Core.Binding(action: "x", key: "NumpadEnter", modifiers: [])) == "Enter")
   }
 
   @Test(
