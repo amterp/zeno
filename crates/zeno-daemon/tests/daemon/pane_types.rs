@@ -476,13 +476,9 @@ fn a_pane_is_announced_with_its_types_keys_and_code() {
     let daemon = daemon_with(&[TYPES]);
     let mut control = daemon.connect();
     expect(&mut control, subscribe_request(), Outcome::Done);
-    for (tab, name) in [("t1", "test.shell"), ("t2", "test.row")] {
+    for (tab, name) in [("t1", "test.shell"), ("t2", "test.list")] {
         let pane = name.rsplit('.').next().unwrap();
-        let asked = Create {
-            r#type: Some(name.to_string()),
-            args_json: serde_json::json!({ "text": "" }).to_string(),
-            ..create(pane, in_new_tab(tab))
-        };
+        let asked = Create { r#type: Some(name.to_string()), ..create(pane, in_new_tab(tab)) };
         let events = make(&mut control, asked).events;
         let opened: Vec<_> = events
             .iter()
@@ -493,7 +489,8 @@ fn a_pane_is_announced_with_its_types_keys_and_code() {
             .collect();
         let [opened] = opened[..] else { panic!("{events:?}") };
         assert!(opened.type_restarts, "{opened:?}");
-        assert_eq!(opened.type_keys.is_empty(), name == "test.row", "{opened:?}");
+        assert_eq!(opened.type_keys.is_empty(), name == "test.list", "{opened:?}");
+        assert_eq!(opened.type_keys_in_rows.is_empty(), name == "test.shell", "{opened:?}");
     }
 }
 

@@ -124,6 +124,7 @@ mod tests {
         assert!(found("cmd+down", Key::ArrowDown, CMD, Some('\u{f701}')));
         assert!(found("f5", Key::F5, Modifiers::NONE, None));
         assert!(!found("1", Key::Numpad1, Modifiers::NONE, Some('1')), "the keypad is its own");
+        assert!(!found("enter", Key::NumpadEnter, Modifiers::NONE, None));
     }
 
     #[test]

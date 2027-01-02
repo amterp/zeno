@@ -129,6 +129,7 @@ pub fn only_reads(payload: &request::Payload) -> bool {
             | request::Payload::ActionUsed(_)
             | request::Payload::PaneCompaction(_)
             | request::Payload::ReadBindings(_)
+            | request::Payload::ReadKeypadEnter(_)
             | request::Payload::ReadWindow(_)
             | request::Payload::ReadAppearance(_)
             | request::Payload::ExpandLinkPreview(_)

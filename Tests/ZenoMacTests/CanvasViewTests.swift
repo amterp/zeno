@@ -1560,10 +1560,26 @@ struct CanvasViewTests {
     #expect(asked == [.reload])
     #expect(browser.steps == [.back, .forward])
 
+    func isAddressForKeypadEnter(_ responder: NSResponder?) -> Bool? {
+      guard case .canvas(let target) = KeypadEnter.place(of: responder) else { return nil }
+      return target.inAddressField
+    }
+    #expect(isAddressForKeypadEnter(browser.view) == false)
+    #expect(isAddressForKeypadEnter(canvas) == false, "a canvas whose page did not load")
+    let enter = try #require(
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: [.control, .numericPad], timestamp: 0,
+        windowNumber: 0, context: nil, characters: "\u{3}", charactersIgnoringModifiers: "\u{3}",
+        isARepeat: false, keyCode: KeypadEnter.keyCode))
+    #expect(
+      KeypadEnter.read(enter, by: canvas) === enter,
+      "the page may have the keyboard by the time the key is up")
     canvas.perform(step: .focusURL)
     #expect(canvas.strip.isEditing)
     canvas.focus(in: window)
     #expect(canvas.strip.isEditing)
+    #expect(isAddressForKeypadEnter(window.firstResponder) == true)
+    #expect(KeypadEnter.read(enter, by: window.firstResponder).keyCode == 0x24)
     canvas.strip.field.stringValue = "half typed"
     let left = canvas.strip.control(
       canvas.strip.field, textView: NSTextView(),

@@ -4747,6 +4747,12 @@ message Pane {
   // Since 1.32. What the pane's type calls the pane, kept while its code does not run. `title` is
   // only what the program in the pane says.
   string type_title = 73;
+  // Since 1.32. The chords that the type of a pane of rows has on its keys, as a keymap writes them.
+  // The type gets every key and finds them itself. They tell a client which keys it may not take
+  // for another: the keypad's Enter stands for Enter only where nothing is bound to it. Empty when
+  // the type binds none, for any other pane, and from a daemon that does not say. A client then
+  // takes the keypad's Enter for Enter.
+  repeated string type_keys_in_rows = 74;
 }
 
 // Since 1.32.

@@ -2,7 +2,7 @@
 
 use std::ops::BitOr;
 
-use super::Key;
+use super::{Action, Bindings, Chord, Key, PaneInput};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum KeyAction {
@@ -88,6 +88,37 @@ impl KeyEvent {
     /// A plain press, which every other shape is a variation on.
     pub fn press(key: Key) -> KeyEvent {
         KeyEvent { key, ..KeyEvent::default() }
+    }
+
+    /// What takes this key, by what `find` has for a key. The keypad's Enter is Enter where nothing
+    /// takes it by its own name.
+    ///
+    /// `find` has to look everywhere the key could be taken. Two lookups that each fell back to
+    /// Enter would let a chord on Enter in the first go before one on the keypad's in the second.
+    pub fn bound<T>(&self, mut find: impl FnMut(&KeyEvent) -> Option<T>) -> Option<T> {
+        find(self).or_else(|| find(&self.as_enter()?))
+    }
+
+    /// The Enter that the keypad's stands for. None for any other key.
+    fn as_enter(&self) -> Option<KeyEvent> {
+        (self.key == Key::NumpadEnter).then(|| KeyEvent { key: Key::Enter, ..self.clone() })
+    }
+
+    /// Whether this is the keypad's Enter and stands for Enter where it is pressed: nothing that may
+    /// take a key there is bound to the keypad's own. That is every action in a menu, those of the
+    /// others that are `read_here`, and the pane that the key goes to. macOS takes a global shortcut
+    /// before this is asked.
+    pub fn stands_for_enter(
+        &self,
+        bindings: &Bindings,
+        read_here: impl Fn(Action) -> bool,
+        pane: Option<&PaneInput>,
+    ) -> bool {
+        let chord = Chord::new(self.key, self.modifiers.intersection(Modifiers::CHORD));
+        let counts = |action: Action| action.hides_chord_from_panes() || read_here(action);
+        self.as_enter().is_some()
+            && !bindings.binds(chord, counts)
+            && !pane.is_some_and(|pane| pane.takes(self))
     }
 }
 

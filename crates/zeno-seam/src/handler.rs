@@ -461,6 +461,10 @@ fn about_the_whole_app(payload: &request::Payload) -> bool {
     if let request::Payload::RunAction(action) = payload {
         return action.action == "core.toggle_quick_terminal";
     }
+    if let request::Payload::ReadKeypadEnter(ask) = payload {
+        use proto::read_keypad_enter::Place;
+        return !matches!(ask.place, Some(Place::Terminal(_) | Place::Canvas(_)));
+    }
     matches!(
         payload,
         request::Payload::Startup(_)
@@ -611,6 +615,7 @@ fn route(
         request::Payload::Paste(paste) => paste_into(window, &paste),
         request::Payload::QuickTerminalInput(input) => quick_terminal_input(input),
         request::Payload::ReadImagePasteTarget(ask) => crate::image_paste::target(window, &ask),
+        request::Payload::ReadKeypadEnter(ask) => crate::keypad_enter::read(window, &ask),
         request::Payload::PrepareImagePaste(ask) => crate::image_paste::prepare(window, ask),
         request::Payload::PasteImage(image) => crate::image_paste::paste(window, image),
         request::Payload::PerformOnPane(perform) => perform_on_pane(window, &perform),
@@ -2101,11 +2106,19 @@ fn canvas_key(
     // A field in the page wants ⌘⌫ and ⌥← to edit its text, as every other macOS field does.
     let input = session::canvas_with_keyboard(window, &daemon, &pane);
     let held_for_a_type = || session::keys_held_for_types().takes(&key);
+    let of_pane = input.as_ref().filter(|_| !target.in_address_field);
     // Except a URL canvas's own chords, which are no menu's and so arrive here.
-    if input.is_some()
-        && let Some(action) = session::canvas_navigation::action_for_key(&key)
-        && session::canvas_navigation::require_url_canvas(&daemon, &pane).is_ok()
-    {
+    let takes_steps =
+        input.is_some() && session::canvas_navigation::require_url_canvas(&daemon, &pane).is_ok();
+    let action = key.bound(|key| {
+        let action = takes_steps.then(|| session::canvas_navigation::action_for_key(key));
+        match action.flatten() {
+            None if of_pane.is_some_and(|input| input.takes(key)) => Some(None),
+            None => None,
+            action => Some(action),
+        }
+    });
+    if let Some(action) = action.flatten() {
         let asked = proto::RunAction {
             action: action.catalog_id(),
             daemon_id: target.daemon_id.clone(),

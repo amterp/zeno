@@ -685,6 +685,7 @@ pub(crate) fn named(payload: &response::Payload) -> &'static str {
         response::Payload::CanvasBridgePosted(_) => "where a canvas's post was kept",
         response::Payload::CanvasForwarding(_) => "where a URL canvas loads its page from",
         response::Payload::CanvasKeyHandled(_) => "a canvas key's outcome",
+        response::Payload::KeypadEnterRead(_) => "what the keypad's Enter stands for",
         response::Payload::CopyModeResult(_) => "a copy-mode step's outcome",
         response::Payload::KeyboardMoves(_) => "how often the keyboard was moved by hand",
         response::Payload::FocusWaits(_) => "a pane a focus would wait on its daemon to reach",

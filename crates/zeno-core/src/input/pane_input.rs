@@ -25,9 +25,20 @@ pub struct PaneInput {
     typing: RwLock<Typing>,
     /// What the pane's type takes before its program.
     type_keys: Arc<TypeKeys>,
+    /// Whether the pane runs a program, which `[text]` writes to.
+    has_program: bool,
     /// Tells this input path apart from every other in [`HeldKeys`].
     id: u64,
     held: Arc<HeldKeys>,
+}
+
+/// What takes a key before the pane's program.
+enum Taken {
+    Keymap(Resolution),
+    /// The chord it is, as the type declared it.
+    Type(String),
+    /// The type too, which draws rows and gets the key as it is.
+    Rows,
 }
 
 struct Typing {
@@ -59,9 +70,17 @@ impl PaneInput {
             sink,
             typing: RwLock::new(Typing { keymap: settings.keymap(), settings: settings.clone() }),
             type_keys: Arc::default(),
+            has_program: true,
             id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
             held,
         }
+    }
+
+    /// The path into a pane with no program, such as a canvas. A chord in `[text]` keeps a key from
+    /// the pane's type there too, but writes nothing, so it does not take the key.
+    #[must_use]
+    pub fn without_program(self) -> PaneInput {
+        PaneInput { has_program: false, ..self }
     }
 
     /// Takes a reloaded config's settings for keystrokes from now on.
@@ -86,6 +105,27 @@ impl PaneInput {
         typing.keymap.is_unbound(key)
     }
 
+    /// Whether a chord on exactly `key` takes it before the pane's program.
+    pub fn takes(&self, key: &KeyEvent) -> bool {
+        self.taken_as(key).is_some()
+    }
+
+    fn taken(&self, key: &KeyEvent) -> Option<Taken> {
+        key.bound(|key| self.taken_as(key))
+    }
+
+    fn taken_as(&self, key: &KeyEvent) -> Option<Taken> {
+        let resolution = {
+            let typing = self.typing.read().expect("a panicking sender poisoned the settings");
+            typing.keymap.resolve(key)
+        };
+        if resolution != Resolution::Unbound {
+            return self.has_program.then_some(Taken::Keymap(resolution));
+        }
+        let of_rows = || self.type_keys.is_in_rows(key).then_some(Taken::Rows);
+        self.type_keys.find(key).map(Taken::Type).or_else(of_rows)
+    }
+
     /// Gives `key` to the pane's type if it is the type's, and says whether it was: declared by the
     /// type and left alone by the keymap, or pressed for a type and still down.
     ///
@@ -99,10 +139,7 @@ impl PaneInput {
             // through a reload that declares it.
             None if key.action != KeyAction::Press => return false,
             None => {
-                let Some(chord) = self.type_keys.find(key) else { return false };
-                if !self.is_unbound(key) {
-                    return false;
-                }
+                let Some(Taken::Type(chord)) = self.taken(key) else { return false };
                 self.held.press(self.id, key, chord.clone());
                 chord
             }
@@ -125,9 +162,13 @@ impl PaneInput {
         if self.send_to_type(key) {
             return false;
         }
-        let (resolution, as_alt, option_as_alt) = {
+        let resolution = match self.taken(key) {
+            Some(Taken::Keymap(resolution)) => resolution,
+            Some(Taken::Type(_) | Taken::Rows) | None => Resolution::Unbound,
+        };
+        let (as_alt, option_as_alt) = {
             let typing = self.typing.read().expect("a panicking sender poisoned the settings");
-            (typing.keymap.resolve(key), typing.settings.as_alt(key), typing.settings.option_as_alt)
+            (typing.settings.as_alt(key), typing.settings.option_as_alt)
         };
         match resolution {
             Resolution::Text(bytes) => {

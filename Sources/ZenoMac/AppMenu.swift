@@ -263,7 +263,8 @@ class LoggedMenu: NSMenu {
 /// types `+`, which no item is on: Bigger Text is on ⌘=, the key + is printed above. So a keypad
 /// chord no item takes is offered again as its main-row key, which follows whatever is bound
 /// there, rebinds included, and leaves the keymap one chord per action. Only with ⌘ or ⌃ held:
-/// a keypad key without them is typing, and belongs to the pane.
+/// a keypad key without them is typing, and belongs to the pane. The keypad's Enter types nothing,
+/// so it stands for Return whatever is held.
 @MainActor
 final class MainMenu: LoggedMenu {
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -276,7 +277,7 @@ final class MainMenu: LoggedMenu {
 /// The main-row key a numeric keypad key stands for in a chord.
 enum NumpadAlias {
   /// The keypad's keys that type what a main-row key types, by name, and + on the key it is
-  /// printed above. The keypad's * and Enter have no main-row key of their own.
+  /// printed above. The keypad's * has no main-row key of its own, and its Enter is `KeypadEnter`'s.
   static func mainRowKey(forNumpadKeyNamed name: String) -> String? {
     switch name {
     case "NumpadAdd", "NumpadEqual": return "Equal"
@@ -293,8 +294,10 @@ enum NumpadAlias {
   /// `event` as though pressed on the main-row key its keypad key stands for, or nil when it is
   /// not a keypad chord: no ⌘ or ⌃ held, or a key with no main-row counterpart.
   ///
-  /// The physical key is kept, so anything reading the key code still sees the keypad.
+  /// The physical key is kept, except Enter's, so anything reading the key code still sees the
+  /// keypad.
   static func mainRow(of event: NSEvent) -> NSEvent? {
+    if let pressed = KeypadEnter.asReturnForMenu(event) { return pressed }
     let flags = event.modifierFlags
     guard event.type == .keyDown, flags.contains(.numericPad),
       !flags.isDisjoint(with: [.command, .control]),

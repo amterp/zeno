@@ -371,12 +371,14 @@ enum SyntheticInput {
   ) {
     HeadlessScreen.shared.heldModifiers = flags.subtracting([.function, .numericPad])
     guard let window = HeadlessScreen.shared.key,
-      let event = NSEvent.keyEvent(
+      let pressed = NSEvent.keyEvent(
         with: type, location: .zero, modifierFlags: flags,
         timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
         context: nil, characters: characters, charactersIgnoringModifiers: plain,
         isARepeat: false, keyCode: code)
     else { return }
+    // AppKit calls no event monitor for an event handed to a window.
+    let event = KeypadEnter.read(pressed, by: window.firstResponder)
     // In AppKit's order, though not by its hand: it would give the key to the window it takes to
     // have the keyboard, and it knows of none here.
     handle(event) {
@@ -391,7 +393,7 @@ enum SyntheticInput {
       if type == .keyUp, flags.contains(.command) { return }
       let first = window.firstResponder
       window.sendEvent(event)
-      if type == .keyDown, ["\r", "\u{1b}"].contains(characters), passesOn(first),
+      if type == .keyDown, ["\r", "\u{1b}"].contains(event.characters), passesOn(first),
         HeadlessScreen.shared.shows(window)
       {
         _ = pressButton(for: event, in: window)

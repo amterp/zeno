@@ -346,6 +346,33 @@ struct SyntheticInputTests {
     }
   }
 
+  @Test("the keypad's Enter reaches a view of Zeno's, a button and a text field as Return")
+  func keypadEnter() async {
+    await #expect(processExitsWith: .success) {
+      try await MainActor.run {
+        startHeadless()
+        let (window, left, _) = pads()
+        window.makeFirstResponder(left)
+        var key = Zeno_InputKey()
+        key.key = "NumpadEnter"
+        _ = try SyntheticInput.give(.key(key), to: window)
+        #expect(left.heard == ["key \r"])
+
+        left.heard = []
+        key.modifiers = ["super"]
+        _ = try SyntheticInput.give(.key(key), to: window)
+        #expect(left.heard == ["cmd down", "key \r", "cmd up"])
+
+        key.modifiers = []
+        var names: [String] = []
+        RenameSheet.ask(on: window, subject: "pane", current: "") { names.append($0) }
+        _ = try SyntheticInput.give(.text("new"), to: window)
+        _ = try SyntheticInput.give(.key(key), to: window)
+        #expect(names == ["new"] && window.sheets.isEmpty)
+      }
+    }
+  }
+
   @Test("text for a named window is refused while a panel over none has the keyboard")
   func panels() async {
     await #expect(processExitsWith: .success) {

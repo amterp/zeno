@@ -189,7 +189,7 @@ impl CopyKeymap {
                 Key::End => Some(C::LineEnd),
                 Key::PageUp => Some(C::PageUp),
                 Key::PageDown => Some(C::PageDown),
-                Key::Enter => Some(C::Copy),
+                Key::Enter | Key::NumpadEnter => Some(C::Copy),
                 Key::Space => Some(C::SelectChar),
                 _ => None,
             };
@@ -1091,6 +1091,17 @@ mod tests {
         grid.info.total_rows = 9;
         grid.info.viewport_top_row = 6;
         assert_eq!(mode.sync(grid.info, false).scroll_to_row, None);
+    }
+
+    #[test]
+    fn either_enter_copies() {
+        for key in [Key::Enter, Key::NumpadEnter] {
+            assert_eq!(
+                CopyKeymap.resolve(&KeyEvent::press(key)),
+                Some(CopyCommand::Copy),
+                "{key:?}"
+            );
+        }
     }
 
     #[test]

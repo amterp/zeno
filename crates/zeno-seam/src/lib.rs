@@ -26,6 +26,7 @@ mod file_drop;
 mod handler;
 mod holding;
 mod image_paste;
+mod keypad_enter;
 mod launch_job;
 mod list_find;
 mod omni_bar;

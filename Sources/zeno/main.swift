@@ -186,6 +186,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       let zeno = ZenoWindow(renderer: renderer, executable: CommandLine.arguments[0])
       windows.adopt(zeno, arrangement: arrangement)
       AppMenu.install(target: KeyWindowActions.shared, bindings: Core.bindings())
+      KeypadEnter.install()
       Core.openWindowAsked = { [weak windows] asked in windows?.open(asked) }
       // Before the first window says where it is, since that report is measured against these.
       Displays.watch()

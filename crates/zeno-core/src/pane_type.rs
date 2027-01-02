@@ -5,6 +5,8 @@
 pub struct TypeFacts {
     /// The chords it takes before the pane's program.
     pub keys: Vec<String>,
+    /// The chords it has on the keys of its rows. It gets those keys with all the others.
+    pub keys_in_rows: Vec<String>,
     /// Every key is for the type and none for an input method: nothing in its pane of rows takes
     /// text.
     pub takes_all_keys: bool,

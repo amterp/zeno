@@ -292,6 +292,7 @@ public final class ZenoWindow: NSObject {
       guard let self else { return false }
       return speaking { focusedConversation?.host.handles(event) ?? false }
     }
+    keyboard.actionsRead = { [weak self] in self?.focusedConversation?.actionsRead ?? [] }
     keyboard.onHistoryButton = { [weak self] forward in
       BoundAction.report(BoundAction.record(mouse: forward ? "focus_forward" : "focus_back"))
       self?.speaking { Core.focusHistory(forward: forward) }

@@ -135,11 +135,11 @@ fn two_panes() -> TwoPanes {
     TwoPanes { sink, typed, plain }
 }
 
-fn event(action: KeyAction, key: Key, modifiers: Modifiers) -> KeyEvent {
+pub(crate) fn event(action: KeyAction, key: Key, modifiers: Modifiers) -> KeyEvent {
     KeyEvent { action, modifiers, ..KeyEvent::press(key) }
 }
 
-fn told(sink: &RecordingSink) -> Vec<String> {
+pub(crate) fn told(sink: &RecordingSink) -> Vec<String> {
     sink.sent()
         .iter()
         .map(|(pane, event)| match event {

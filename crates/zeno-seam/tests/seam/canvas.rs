@@ -5,8 +5,9 @@ use prost::Message;
 use zeno::proto::{
     CanvasChanged, CanvasDocument, CanvasKeyTarget, CanvasKind, CanvasPage, CanvasRendered,
     CanvasScriptError, CanvasScriptErrors, Event, FocusPane, KeyDown, KeyEvent, KeyUp, OpenCanvas,
-    OpenWindow, ReadCanvas, ReadWindow, ReloadConfig, ReportCanvasScriptErrors, Request, Response,
-    SplitPane, Startup, WriteCanvas, canvas_script_error, event, open_canvas, request, response,
+    OpenWindow, ReadCanvas, ReadKeypadEnter, ReadWindow, ReloadConfig, ReportCanvasScriptErrors,
+    Request, Response, SplitPane, Startup, WriteCanvas, canvas_script_error, event, open_canvas,
+    read_keypad_enter, request, response,
 };
 use zeno_daemon_proto::{self as daemon_proto, pane_request};
 use zeno_harness::Daemon;
@@ -296,7 +297,8 @@ return {
     zeno.canvas.write(view.pane, page)
   end,
   title = function(view) return view.fields.plain .. " " .. view.fields.command end,
-  keys = { r = count("plain"), ["cmd+l"] = count("command"), ["cmd+left"] = count("command") },
+  keys = { r = count("plain"), ["cmd+l"] = count("command"), ["cmd+left"] = count("command"),
+    ["ctrl+NumpadEnter"] = count("command") },
 }
 "#;
 
@@ -398,6 +400,53 @@ fn a_type_on_a_page_gets_its_keys_after_its_machine_was_taken_out_and_put_back()
     until("the second press to count", || counted() == "2 0", counted);
 }
 
+/// Whether the app is to take ctrl and the keypad's Enter for ctrl and Return there.
+fn is_return(place: read_keypad_enter::Place) -> bool {
+    let key = KeyEvent {
+        action: "press".into(),
+        key: "NumpadEnter".into(),
+        modifiers: vec!["control".into()],
+        ..KeyEvent::default()
+    };
+    let ask = ReadKeypadEnter { key: Some(key), place: Some(place) };
+    match answer(request::Payload::ReadKeypadEnter(ask), "") {
+        response::Payload::KeypadEnterRead(read) => read.is_return,
+        other => panic!("the keypad's Enter answered {other:?}"),
+    }
+}
+
+fn canvas_place(pane: &str, in_address_field: bool) -> read_keypad_enter::Place {
+    read_keypad_enter::Place::Canvas(CanvasKeyTarget {
+        daemon_id: "local".into(),
+        pane_id: pane.into(),
+        in_address_field,
+    })
+}
+
+#[test]
+fn the_keypads_enter_is_return_except_where_its_own_chord_is_read() {
+    use read_keypad_enter::{Place, ZenoView};
+    let _turn = zeno::testing::fresh_session();
+    let daemon = Daemon::start_built();
+    let config = daemon.zeno_config();
+    let opener = start(&config);
+    let view = |actions: &[&str]| {
+        Place::View(ZenoView { actions: actions.iter().map(ToString::to_string).collect() })
+    };
+    assert!(is_return(Place::Terminal(true)));
+    zeno::testing::declare_type_keys("local", &opener, &["ctrl+NumpadEnter".into()]);
+    assert!(!is_return(Place::Terminal(true)), "the pane's type has it");
+    assert!(is_return(view(&[])), "a view of Zeno's has no type");
+
+    let base = std::fs::read_to_string(&config).unwrap();
+    let file = format!("{base}\n[keymap]\ncore.send_message = 'ctrl+NumpadEnter'\n");
+    std::fs::write(&config, file).unwrap();
+    let reloaded = answer(request::Payload::ReloadConfig(ReloadConfig::default()), "");
+    assert!(matches!(reloaded, response::Payload::Ok(_)), "{reloaded:?}");
+    assert!(!is_return(view(&["send_message"])));
+    assert!(is_return(view(&["close_conversation"])), "nothing there sends");
+}
+
 /// The keymap comes first, then the address strip's chords, then the type's, then the page.
 #[test]
 fn a_type_on_a_page_takes_its_chords_before_the_page_does() {
@@ -463,6 +512,16 @@ fn a_type_on_a_page_takes_its_chords_before_the_page_does() {
     assert!(!key_over(&url, "press", "KeyL", &["super"], false));
     assert!(!key_over(&url, "press", "KeyR", &[], false));
     counted(&url, "2 0");
+
+    let base = std::fs::read_to_string(&config).unwrap();
+    std::fs::write(&config, format!("{base}\n[keymap]\ncore.canvas_reload = 'ctrl+enter'\n"))
+        .unwrap();
+    let reloaded = answer(request::Payload::ReloadConfig(ReloadConfig::default()), "");
+    assert!(matches!(reloaded, response::Payload::Ok(_)), "{reloaded:?}");
+    assert!(!is_return(canvas_place(&url, false)), "the type has the keypad's own");
+    assert!(is_return(canvas_place(&url, true)), "but not in the address field");
+    assert!(!key_over(&url, "press", "NumpadEnter", &["control"], false));
+    counted(&url, "2 1");
 }
 
 #[test]
